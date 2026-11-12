@@ -423,16 +423,15 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   box-shadow: 0 1px 4px color-mix(in srgb, var(--brand) 40%, transparent);
 }
 
-/* ── 몸통: 메뉴 | 본문 | 도움말 ── */
+/* ── 몸통: 메뉴 | 본문 (도움말은 팝업) ── */
 .shell {
   --nav-width: var(--side-w);
   transition: grid-template-columns .24s var(--ease);
   display: grid;
-  grid-template-columns: var(--nav-width) minmax(0, 1fr) var(--aside-w);
+  grid-template-columns: var(--nav-width) minmax(0, 1fr);
   align-items: start;
   min-height: calc(100vh - 99px);
 }
-.shell:not(:has(.help)) { grid-template-columns: var(--nav-width) minmax(0, 1fr); }
 .side {
   width: var(--side-w);
   min-width: 0;
@@ -567,16 +566,20 @@ body.menu-collapsed .side { transform: translateX(-100%); visibility: hidden; }
 .panel:has(> .search:empty) { display: none; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
 
-/* ── 오른쪽 「화면 도움말」 — 스마트 운영 가이드 카드 ── */
-.help {
-  min-width: 0;
-  padding: 20px 20px 24px 0;
-  position: sticky;
-  top: 54px;
-  max-height: calc(100vh - 54px);
-  overflow-y: auto;
+/* ── 「화면 도움말」 — 맨 위 「설명 ?」 단추로 여는 팝업(popover) ── */
+.help-trigger { gap: 6px; }
+.help-trigger__q {
+  display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 6px;
+  background: var(--brand); color: var(--brand-ink); font-size: 11.5px; font-weight: 700;
+}
+.help-pop {
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(80vh, 720px);
+  padding: 0; border: 0; background: transparent; overflow: auto;
   scrollbar-width: thin;
 }
+.help-pop::backdrop { background: rgba(15, 23, 42, .45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.help { min-width: 0; }
 .help__box {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -584,8 +587,7 @@ body.menu-collapsed .side { transform: translateX(-100%); visibility: hidden; }
   box-shadow: var(--shadow);
   overflow: hidden;
 }
-.help__box > summary {
-  cursor: pointer;
+.help__head {
   font-weight: 700;
   font-size: 13px;
   padding: 12px 16px;
@@ -596,8 +598,9 @@ body.menu-collapsed .side { transform: translateX(-100%); visibility: hidden; }
   background: linear-gradient(180deg, color-mix(in srgb, var(--brand-soft) 35%, var(--surface)) 0%, var(--surface) 100%);
   border-bottom: 1px solid var(--line-subtle);
 }
-.help__box > summary::-webkit-details-marker { display: none; }
-.help__box > summary::before {
+.help__head h2 { margin: 0; font-size: 13px; }
+.help__head .btn { margin-left: auto; }
+.help__head::before {
   content: "?";
   display: inline-grid;
   place-items: center;
@@ -610,9 +613,6 @@ body.menu-collapsed .side { transform: translateX(-100%); visibility: hidden; }
   font-weight: 700;
   box-shadow: 0 2px 6px color-mix(in srgb, var(--brand) 32%, transparent);
 }
-.help__box > summary::after { content: "▾"; margin-left: auto; color: var(--muted); font-size: 12px; }
-.help__box:not([open]) > summary { border-bottom: 0; }
-.help__box:not([open]) > summary::after { content: "▸"; }
 .help__body { padding: 14px 16px 16px; display: grid; gap: 12px; font-size: 13px; line-height: 1.5; }
 .help__item {
   padding: 10px 12px;
@@ -1414,16 +1414,12 @@ rect.viz-t-ok, rect.viz-t-warn, rect.viz-t-bad, rect.viz-t-muted { stroke: none;
 .err .grid { margin-top: 10px; }
 
 /* ── 반응형 ── */
-@media (max-width: 1180px) {
-  .shell, .shell:not(:has(.help)) { grid-template-columns: var(--nav-width) minmax(0, 1fr); }
-  .help { grid-column: 2; position: static; max-height: none; padding: 0 24px 24px; }
-}
 @media (max-width: 900px) {
   .viz-grid { grid-template-columns: minmax(0, 1fr); }
   .hdr__menu { display: inline-flex; }
   .side__close { display: flex; margin: 0 0 12px auto; }
   body.menu-open { overflow: hidden; }
-  .shell, .shell:not(:has(.help)) { grid-template-columns: minmax(0, 1fr); }
+  .shell { grid-template-columns: minmax(0, 1fr); }
   .hdr { position: static; }
   .side {
     position: fixed;
@@ -1439,7 +1435,6 @@ rect.viz-t-ok, rect.viz-t-warn, rect.viz-t-bad, rect.viz-t-muted { stroke: none;
   }
   body.menu-open .side { transform: none; visibility: visible; box-shadow: var(--shadow-lg); }
   body.menu-open::after { content: ""; position: fixed; inset: 0; z-index: 44; background: rgba(15, 23, 42, .45); backdrop-filter: blur(4px); }
-  .help { grid-column: 1; padding: 0 16px 20px; }
   .crumb { flex-basis: 100%; order: 3; margin-bottom: 6px; }
   .solo__wrap--wide .solo__grid { grid-template-columns: minmax(0, 1fr); }
   .cmd-trigger__kbd { display: none; }
