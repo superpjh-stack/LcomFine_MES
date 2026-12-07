@@ -105,10 +105,107 @@
     f.addEventListener("submit", function (e) { if (!window.confirm(f.getAttribute("data-confirm"))) e.preventDefault(); });
   });
 
+  /* 조회 맥락은 탭·사용자별로 보관한다. 업무 입력은 제출 직전에만 임시 보관하며
+     오류 복귀 한 번에 소비한다. 비밀번호·파일·hidden 값은 보관하지 않는다. */
+  var uiPrefix = "lcomfine-ui:";
+  var uiUser = document.body.dataset.uiUser;
+  var uiKey = uiPrefix + uiUser;
+  function readUI() {
+    try {
+      var value = JSON.parse(sessionStorage.getItem(uiKey) || "{}");
+      return value && Date.now() - value.at < 1800000 ? value : {};
+    } catch (e) { console.warn("화면 상태 읽기 실패", e); return {}; }
+  }
+  function writeUI(value) {
+    if (!uiUser) return;
+    value.at = Date.now();
+    try { sessionStorage.setItem(uiKey, JSON.stringify(value)); }
+    catch (e) { console.warn("화면 상태 저장 실패", e); }
+  }
+  function formAction(form) { return new URL(form.getAttribute("action") || location.href, document.baseURI).href; }
+  function clearUI() {
+    try { Object.keys(sessionStorage).filter(function (k) { return k.indexOf(uiPrefix) === 0; }).forEach(function (k) { sessionStorage.removeItem(k); }); }
+    catch (e) { console.warn("화면 상태 삭제 실패", e); }
+  }
+  if (!uiUser) clearUI();
+  var contextQuery = new URLSearchParams(location.search);
+  // 주문 상세는 같은 목록의 선택 상태이므로 쪽·정렬을 목록과 공유한다.
+  if (location.pathname === "/trk/orders") contextQuery.delete("detail");
+  var pageKey = location.pathname + (contextQuery.size ? "?" + contextQuery.toString() : "");
+  var uiState = readUI();
+  var pendingForm = uiState.pending;
+  if (pendingForm) { delete uiState.pending; writeUI(uiState); }
+  var rememberedPage = (uiState.pages || {})[pageKey];
+  var gridTables = Array.from(document.querySelectorAll("table.grid:not(.plain)")).filter(function (t) { return !t.closest(".data-table"); });
+  function rowKey(row) { return row && row.cells[0] ? row.cells[0].textContent.trim() : ""; }
+  function rememberPage() {
+    if (!uiUser) return;
+    var state = readUI();
+    state.pages = state.pages || {};
+    state.pages[pageKey] = { y: window.scrollY, tables: gridTables.map(function (t) {
+      var heads = Array.from(t.querySelectorAll("thead th"));
+      var sorted = heads.findIndex(function (th) { return !!th.dataset.sort; });
+      return { page: t.dataset.page, sort: sorted, direction: sorted >= 0 ? heads[sorted].dataset.sort : "",
+        selected: rowKey(t.querySelector("tr.is-selected")), x: t.parentElement.scrollLeft };
+    }) };
+    var keys = Object.keys(state.pages);
+    while (keys.length > 20) delete state.pages[keys.shift()];
+    writeUI(state);
+  }
+  document.addEventListener("click", function (e) {
+    var row = e.target.closest && e.target.closest("table.grid tbody tr");
+    if (row) {
+      row.closest("table").querySelectorAll("tr.is-selected").forEach(function (r) { r.classList.remove("is-selected"); });
+      row.classList.add("is-selected");
+    }
+  });
+  window.addEventListener("pagehide", rememberPage);
+  document.querySelectorAll('a[href]').forEach(function (a) {
+    var url = new URL(a.href, location.href);
+    if (url.origin !== location.origin || url.pathname !== location.pathname) return;
+    if (url.searchParams.has("edit")) {
+      new URLSearchParams(location.search).forEach(function (v, k) { if (k !== "edit" && !url.searchParams.has(k)) url.searchParams.append(k, v); });
+      a.href = url.pathname + url.search + url.hash;
+    } else if (!url.search && a.closest("form .actions") && new URLSearchParams(location.search).has("edit")) {
+      var filters = new URLSearchParams(location.search); filters.delete("edit");
+      a.href = url.pathname + (filters.size ? "?" + filters.toString() : "");
+    }
+  });
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (e.defaultPrevented || form.method.toLowerCase() !== "post") return;
+    if (new URL(formAction(form)).pathname === "/logout") { clearUI(); uiUser = ""; return; }
+    if (!uiUser || !form.closest("main") || form.hasAttribute("data-auto-submit") || form.querySelector('input[type="password"]')) return;
+    var fields = Array.from(form.elements).filter(function (el) {
+      return el.name && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !el.disabled && !/^(hidden|password|file|submit|button)$/.test(el.type);
+    }).map(function (el) {
+      return { name: el.name, value: el.value, checked: el.checked,
+        selected: el.multiple ? Array.from(el.selectedOptions).map(function (o) { return o.value; }) : null };
+    });
+    var state = readUI();
+    state.pending = { path: location.pathname, action: formAction(form), id: form.id, fields: fields, hasFile: !!form.querySelector('input[type="file"]') };
+    writeUI(state);
+    rememberPage();
+  });
+  function restoreGridState() {
+    if (!rememberedPage) return;
+    gridTables.forEach(function (table, i) {
+      var st = rememberedPage.tables[i]; if (!st) return;
+      var th = table.querySelectorAll("thead th")[st.sort];
+      if (th) { th.dataset.sort = st.direction === "asc" ? "desc" : "asc"; th.click(); }
+      table.dataset.page = st.page || "1"; applyPage(table);
+      dataRows(table).forEach(function (r) { r.classList.toggle("is-selected", !!st.selected && rowKey(r) === st.selected); });
+      table.parentElement.scrollLeft = st.x || 0;
+    });
+    if (!location.hash && !new URLSearchParams(location.search).has("edit")) {
+      requestAnimationFrame(function () { window.scrollTo(0, rememberedPage.y || 0); });
+    }
+  }
+
   /* 목록 머리행 클릭 정렬 */
   function dataRows(table) {
     return Array.prototype.slice.call(table.tBodies[0] ? table.tBodies[0].rows : []).filter(function (r) {
-      return !r.querySelector(".empty");
+      return !r.querySelector(".empty") && r.dataset.filtered !== "true";
     });
   }
   document.querySelectorAll("table.grid:not(.plain) thead th").forEach(function (th) {
@@ -158,6 +255,8 @@
   }
   /* 대시보드의 접힌 데이터 표(`details.data-table`)는 쪽 넘김 없이 표 전체 — 차트와 같은 숫자를 한눈에 */
   document.querySelectorAll("table.grid:not(.plain)").forEach(function (t) { if (!t.closest(".data-table")) applyPage(t); });
+
+  restoreGridState();
 
   /* 홈 수주 진행보드 — 전체 페이지를 흔들지 않고 보드 조각만 30초마다 갱신한다.
      탭이 백그라운드일 때는 요청을 멈추고, 다시 돌아오면 즉시 한 번 확인한다. */
@@ -336,15 +435,78 @@
   }
   window.lcomfinePopup = popup;
 
-  /* 쓰기 결과 · 입력 검증 실패 알림 — 서버가 `#popup-layer` 의 data-flash 에 JSON 으로 싣는다 */
+  function successNotice(message) {
+    var notice = document.createElement("div");
+    notice.className = "save-notice";
+    notice.setAttribute("role", "status");
+    notice.setAttribute("aria-live", "polite");
+    var text = document.createElement("span"); text.textContent = message;
+    var close = document.createElement("button"); close.type = "button"; close.className = "btn btn-sm";
+    close.textContent = "닫기"; close.setAttribute("aria-label", "저장 안내 닫기");
+    close.addEventListener("click", function () { notice.remove(); });
+    notice.append(text, close); document.body.appendChild(notice);
+    // 자동으로 사라지지 않아 읽는 시간이 부족한 사용자도 결과를 확인할 수 있다.
+  }
+  function showFormErrors(flash) {
+    var form = pendingForm && pendingForm.path === location.pathname && Array.from(document.querySelectorAll("main form")).find(function (f) {
+      return formAction(f) === pendingForm.action && (!pendingForm.id || f.id === pendingForm.id);
+    });
+    if (!form) return false;
+    var used = {};
+    pendingForm.fields.forEach(function (field) {
+      var inputs = Array.from(form.elements).filter(function (el) { return el.name === field.name && !/^(hidden|password|file|submit|button)$/.test(el.type); });
+      var index = used[field.name] || 0; used[field.name] = index + 1;
+      var input = inputs[index]; if (!input) return;
+      if (input.multiple && field.selected) Array.from(input.options).forEach(function (o) { o.selected = field.selected.indexOf(o.value) >= 0; });
+      else if (/^(checkbox|radio)$/.test(input.type)) input.checked = field.checked;
+      else input.value = field.value;
+    });
+    for (var parent = form.parentElement; parent; parent = parent.parentElement) { if (parent.tagName === "DETAILS") parent.open = true; }
+    var summary = document.createElement("div"); summary.className = "form-errors"; summary.setAttribute("role", "alert"); summary.tabIndex = -1;
+    var title = document.createElement("strong"); title.textContent = flash.message || "입력값을 확인해 주세요"; summary.appendChild(title);
+    var hint = document.createElement("p"); hint.textContent = "입력한 내용을 유지했습니다. 아래 항목을 확인해 주세요." + (pendingForm.hasFile ? " 첨부 파일은 다시 선택해 주세요." : ""); summary.appendChild(hint);
+    function clean(text) { return (text || "").replace(/\([^)]*\)/g, "").replace(/[\s*]/g, ""); }
+    (flash.fields || []).forEach(function (field, i) {
+      var label = (field.name || "입력") + ": " + (field.reason || "확인해 주세요");
+      var matches = Array.from(form.elements).filter(function (el) {
+        if (!el.name || /^(hidden|submit|button)$/.test(el.type)) return false;
+        var labels = Array.from(el.labels || []);
+        return el.name === field.name || el.dataset.errorName === field.name || labels.some(function (l) {
+          var text = l.querySelector("span");
+          return clean(text ? text.textContent : l.textContent) === clean(field.name);
+        });
+      });
+      var line = document.createElement("p");
+      if (matches.length === 1) {
+        var input = matches[0];
+        var id = "field-error-" + i;
+        var error = document.createElement("span"); error.className = "field-error"; error.id = id; error.textContent = field.reason || "확인해 주세요";
+        input.insertAdjacentElement("afterend", error); input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), id].filter(Boolean).join(" "));
+        var jump = document.createElement("button"); jump.type = "button"; jump.className = "field-error-link"; jump.textContent = label;
+        jump.addEventListener("click", function () { input.focus(); }); line.appendChild(jump);
+        input.addEventListener("input", function () {
+          input.removeAttribute("aria-invalid"); error.remove();
+          var refs = (input.getAttribute("aria-describedby") || "").split(" ").filter(function (x) { return x !== id; });
+          if (refs.length) input.setAttribute("aria-describedby", refs.join(" ")); else input.removeAttribute("aria-describedby");
+        }, { once: true });
+      } else line.textContent = label;
+      summary.appendChild(line);
+    });
+    form.prepend(summary);
+    requestAnimationFrame(function () { if (!scan) summary.focus(); });
+    return true;
+  }
+  /* 성공은 작업을 막지 않는 안내, 입력 오류는 해당 폼에서 수정한다. */
   if (layer && layer.dataset.flash) {
     try {
       var f = JSON.parse(layer.dataset.flash);
       var body = f.message || "";
-      if (f.fields && f.fields.length) {
-        body += "\n" + f.fields.map(function (x) { return "· " + (x.name || "입력") + ": " + (x.reason || ""); }).join("\n");
+      if (f.kind === "ok") successNotice(body);
+      else if (f.kind !== "warn" || !showFormErrors(f)) {
+        if (f.fields && f.fields.length) body += "\n" + f.fields.map(function (x) { return "· " + (x.name || "입력") + ": " + (x.reason || ""); }).join("\n");
+        if (body) popup(f.title || "알림", body, f.kind);
       }
-      if (body) popup(f.title || "알림", body, f.kind);
     } catch (e) { console.warn("알림 파싱 실패", e); }
   }
 
@@ -576,6 +738,57 @@
     if (toField && toField.parentNode === f) {
       f.insertBefore(box, toField.nextSibling);
     }
+  });
+
+  /* 작업 변경·새로고침 전에 아직 저장하지 않은 생산 입력을 확인한다. */
+  document.querySelectorAll("form[data-unsaved-guard]").forEach(function (form) {
+    var dirty = !!form.querySelector(".form-errors");
+    form.addEventListener("input", function () { dirty = true; });
+    form.addEventListener("change", function () { dirty = true; });
+    form.addEventListener("submit", function (e) { if (!e.defaultPrevented) dirty = false; });
+    window.addEventListener("beforeunload", function (e) {
+      if (dirty) { e.preventDefault(); e.returnValue = ""; }
+    });
+  });
+
+  document.querySelectorAll("[data-assignee-form]").forEach(function (form) {
+    var role = form.querySelector("[data-assignee-role]"), person = form.querySelector("[data-assignee-user]");
+    if (!role || !person) return;
+    if (form.hasAttribute("data-handover-form")) { person.required = true; person.options[0].textContent = "받을 담당자를 선택하세요"; }
+    function filterPeople() {
+      Array.from(person.options).forEach(function (opt) {
+        var unavailable = !!opt.value && opt.dataset.role !== role.value;
+        opt.hidden = unavailable; opt.disabled = unavailable;
+        if (unavailable && opt.selected) person.value = "";
+      });
+    }
+    role.addEventListener("change", filterPeople); filterPeople();
+  });
+  document.querySelectorAll("[data-exception-table]").forEach(function (box) {
+    var table = box.querySelector("table"), rows = Array.from(table.tBodies[0].rows);
+    box.querySelectorAll("[data-exception-kind]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var kind = button.dataset.exceptionKind, count = 0;
+        rows.forEach(function (row) {
+          var excluded = kind !== "all" && row.dataset.exception !== kind;
+          row.dataset.filtered = String(excluded); row.hidden = excluded;
+          if (!excluded) count++;
+        });
+        box.querySelectorAll("[data-exception-kind]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === button)); });
+        box.querySelector("[data-exception-count]").textContent = "표시된 행 중 " + count + "행";
+        table.dataset.page = "1"; applyPage(table);
+      });
+    });
+  });
+  document.querySelectorAll("[data-artwork-zoom]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var dialog = document.createElement("dialog"); dialog.className = "artwork-lightbox"; dialog.setAttribute("aria-label", "시안 이미지 확대");
+      var close = document.createElement("button"); close.type = "button"; close.className = "btn"; close.textContent = "확대 닫기";
+      close.addEventListener("click", function () { dialog.close(); });
+      dialog.append(close, button.querySelector("img").cloneNode(true)); document.body.appendChild(dialog);
+      dialog.addEventListener("close", function () { dialog.remove(); button.focus(); });
+      dialog.showModal(); close.focus();
+    });
   });
 
   /* 첫 입력 포커스 — 스캔칸이 없고 다른 것이 포커스를 갖지 않았을 때 본문의 첫 입력칸 */

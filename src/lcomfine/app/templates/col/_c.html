@@ -5,22 +5,27 @@
 {% if not rows %}
 <p class="empty" role="status">오류 행 없음</p>
 {% else %}
+<div data-exception-table>
+<div class="exception-filters" role="group" aria-label="표시된 행의 오류 구분">
+{% for key,label in [('all','전체'),('unmapped','거래처 미연결'),('invalid','입력 오류'),('normal','정상')] %}<button type="button" class="btn btn-sm" data-exception-kind="{{ key }}" aria-pressed="{{ 'true' if key == 'all' else 'false' }}">{{ label }}</button>{% endfor %}<span data-exception-count role="status"></span>
+</div>
 <div class="grid-wrap grid-wrap--tall"><table class="grid">
-  <thead><tr><th class="num">엑셀 행</th>{% for f, label in fields.items() %}<th>{{ label }}{% if cmap.get(f) %} <span class="muted">← {{ cmap[f] }}</span>{% endif %}</th>{% endfor %}<th>오류</th></tr></thead>
+  <thead><tr><th class="num">엑셀 행</th><th>오류 · 다음 행동</th>{% for f, label in fields.items() %}<th>{{ label }}{% if cmap.get(f) %} <span class="muted">← {{ cmap[f] }}</span>{% endif %}</th>{% endfor %}</tr></thead>
   <tbody>
   {% for r in rows %}
-  <tr data-row="{{ r.row_no }}"{% if r.error %} class="is-error"{% endif %}>
+  <tr data-row="{{ r.row_no }}" data-exception="{{ r.exception_kind | default('invalid' if r.error else 'normal') }}"{% if r.error %} class="is-error"{% endif %}>
     <td class="num">{{ r.row_no }}</td>
+    <td class="wrap">{{ r.error | txt("정상 · 반영 가능") }}{% if r.exception_kind | default('') == 'unmapped' and screen_visible('COL-030') %}{% set code = r.cells.customer_code if r.cells is defined else r.raw.get(cmap.get('customer_code',''), '') %}<br><a class="btn btn-sm" href="{{ nav.path_of('COL-030') }}?code={{ (code or '') | urlencode }}">이 거래처 코드 연결</a>{% endif %}</td>
     {% for f in fields %}
       {% set v = (r.cells[f] if r.cells is defined else (r.raw.get(cmap[f]) if cmap.get(f) else none)) %}
       <td>{{ v | txt }}</td>
     {% endfor %}
-    <td class="wrap">{{ r.error | txt("") }}</td>
   </tr>
   {% endfor %}
   </tbody>
 </table></div>
-{% if rows | length >= limit %}<p class="muted">처음 {{ limit }}행만 보인다 — 전부 저장되어 있다.</p>{% endif %}
+{% if rows | length >= limit %}<p class="muted">최대 {{ limit }}행 표시 · 필터는 표시된 행에 적용됩니다. 미리보기는 저장되지 않습니다.</p>{% endif %}
+</div>
 {% endif %}
 {%- endmacro %}
 

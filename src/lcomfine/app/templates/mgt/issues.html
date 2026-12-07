@@ -1,8 +1,31 @@
 {% extends "base.html" %}{% import "_macros.html" as ui %}{% import "home/_forms.html" as f with context %}
-{% block body %}{% call ui.screen_head(screen.name) %}<span class="tag">근거 → 담당 → 기한 → 완료</span>{% endcall %}
-<section class="panel panel--grid"><h2>위험 목록 <small class="muted">{{ rows|length }}건</small></h2>{% if rows %}<div class="grid-wrap"><table class="grid"><thead><tr><th>위험</th><th>관측값</th><th>근거</th><th>담당</th><th>상태</th><th>조치</th></tr></thead><tbody>
-{% for r in rows %}<tr><td><span class="chip chip--{{ 'danger' if r.severity=='위험' else 'warn' }}">{{ r.severity }}</span> {{ r.title }}<br><code>{{ r.issue_key }}</code></td><td>{{ r.observed_value|txt }}</td><td>{{ r.source_screen }} · {{ r.last_seen_at }}</td><td>{{ r.owner_role|txt }}</td><td>{{ r.status }}</td><td>
-{% for a in actions.get(r.id,[]) %}<div><strong>{{ a.owner_role }}</strong> {{ a.action_text }} · {{ a.due_date }} · {{ a.status }}{% if fn_allowed.get('F-MGT-032') %}<form method="post" action="/mgt/issues/actions/{{ a.id }}" class="inline"><select name="status"><option>대기</option><option>진행</option><option>완료</option><option>취소</option></select><button class="btn btn-sm">변경</button></form>{% endif %}</div>{% endfor %}
-{% if r.status!='해결' and fn_allowed.get('F-MGT-031') %}<details><summary class="btn btn-sm">조치 배정</summary><form method="post" action="/mgt/issues/{{ r.id }}/actions"><div class="form-grid">{% set role_opts=[] %}{% for x in roles %}{% set _=role_opts.append((x.code,x.name)) %}{% endfor %}{{ f.select('owner_role','담당 부서',role_opts,required=true) }}{{ f.input('owner_user_id','담당자 ID',type='number') }}{{ f.input('due_date','기한',type='date',required=true) }}{{ f.input('action_text','조치 내용',required=true) }}</div><button class="btn btn-primary">배정</button></form></details>{% endif %}
-{% if r.status!='해결' and fn_allowed.get('F-MGT-033') %}<form method="post" action="/mgt/issues/{{ r.id }}/delete"><input name="close_reason" required placeholder="강제 종료 사유"><button class="btn btn-sm" data-confirm="해결 처리할까요?">해결</button></form>{% endif %}</td></tr>{% endfor %}
-</tbody></table></div>{% else %}{{ ui.empty('현재 표시할 위험이 없습니다') }}{% endif %}</section>{% endblock %}
+{% macro assignee_fields(role='', person=none) %}
+<label class="field"><span>담당 부서</span><select name="owner_role" data-assignee-role required>{% for r in roles %}<option value="{{ r.code }}"{% if r.code == role %} selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></label>
+<label class="field"><span>받을 담당자</span><select name="owner_user_id" data-assignee-user><option value="">부서 공용 · 담당자 미배정</option>{% for p in assignees %}<option value="{{ p.user_id }}" data-role="{{ p.role_code }}"{% if p.user_id == person %} selected{% endif %}>{{ p.user_name }} ({{ p.login_id }})</option>{% endfor %}</select></label>
+{% endmacro %}
+{% block body %}{% call ui.screen_head("담당 조치 · 인수인계") %}<span class="tag">담당 → 기한 → 인계 기록</span>{% endcall %}
+<nav class="status-pills" aria-label="담당 구분">{% for key,label in [('all','담당 범위 전체'),('mine','내 담당'),('unassigned','담당자 미배정')] %}<a class="status-pill{% if scope==key %} is-active{% endif %}" href="?scope={{ key }}">{{ label }}</a>{% endfor %}</nav>
+<p class="muted">기존 위험·조치에 연결된 업무입니다. 인계하면 담당자가 바뀌고 상태는 ‘대기’가 됩니다. 받은 담당자는 ‘진행’으로 바꿔 업무를 시작하세요.</p>
+{% for r in rows %}
+<section class="panel handover-issue" id="issue-{{ r.id }}">
+<div class="task-inbox__head"><h2>{{ r.title }}</h2>{{ ui.chip(r.status) }}</div>
+<p><span class="chip chip--{{ 'bad' if r.severity=='위험' else 'warn' }}">{{ r.severity }}</span> <code>{{ r.issue_key }}</code> · 관측값 {{ r.observed_value|txt }} · 근거 {{ r.source_screen }}</p>
+{% for a in actions.get(r.id,[]) %}
+<article class="handover-action" id="action-{{ a.id }}">
+<div class="handover-action__head"><strong>{{ a.user_name or '담당자 미배정' }} · {{ a.owner_role }}</strong><span>기한 {{ a.due_date }} · {{ ui.chip(a.status) }}</span></div>
+<p class="handover-text">{{ a.action_text }}</p>
+{% if a.can_change and fn_allowed.get('F-MGT-032') %}
+<form method="post" id="action-state-{{ a.id }}" action="/mgt/issues/actions/{{ a.id }}" class="actions"><label class="field"><span>업무 상태</span><select name="status">{% for state in states %}<option{% if state == a.status %} selected{% endif %}>{{ state }}</option>{% endfor %}</select></label><button class="btn btn-sm">상태 저장</button></form>
+{% if a.status in ('대기','진행') and r.status!='해결' %}
+<details class="handover-form"><summary class="btn btn-sm">담당자에게 인계</summary>
+<form method="post" id="handover-{{ a.id }}" action="/mgt/issues/actions/{{ a.id }}" data-assignee-form data-handover-form>
+<input type="hidden" name="operation" value="handover"><input type="hidden" name="expected_version" value="{{ a.updated_at or a.created_at }}">
+<div class="form-grid">{{ assignee_fields(a.owner_role,a.owner_user_id) }}<label class="field field--wide"><span>인계 메모</span><textarea name="handover_note" required maxlength="500" rows="3" placeholder="현재 진행 상황 / 남은 일 / 다음 확인 사항"></textarea></label></div>
+<p class="muted">기존 조치와 기한을 유지하며 인계 메모를 덧붙입니다.</p><button class="btn btn-primary" data-confirm="선택한 담당자에게 이 업무를 인계할까요?">인계하기</button>
+</form></details>{% endif %}{% endif %}
+{% if a.history %}<details class="handover-history"><summary>최근 상태·인계 기록 {{ a.history | length }}건</summary>{% for h in a.history %}<p><small>{{ h.changed_at | dt }} · {{ h.login_id }}</small><br>{{ h.detail }}</p>{% endfor %}</details>{% endif %}
+</article>{% else %}<p class="muted">이 구분에 표시할 조치가 없습니다.</p>{% endfor %}
+{% if r.status!='해결' and fn_allowed.get('F-MGT-031') %}<details><summary class="btn">＋ 조치 배정</summary><form method="post" id="assign-{{ r.id }}" data-assignee-form action="/mgt/issues/{{ r.id }}/actions"><div class="form-grid">{{ assignee_fields(user.role_code) }}{{ f.input('due_date','기한',type='date',required=true) }}{{ f.textarea('action_text','조치 내용') }}</div><button class="btn btn-primary">배정</button></form></details>{% endif %}
+{% if r.status!='해결' and fn_allowed.get('F-MGT-033') and (user.role_code in ('ST','ADM') or r.owner_role in (none,user.role_code)) %}<details class="handover-history"><summary>위험 해결 처리</summary><form method="post" action="/mgt/issues/{{ r.id }}/delete"><label class="field"><span>강제 종료 사유</span><input name="close_reason" required></label><button class="btn btn-sm" data-confirm="이 위험을 해결 처리할까요?">해결</button></form></details>{% endif %}
+</section>{% else %}<section class="panel">{{ ui.empty('이 구분에 표시할 담당 조치가 없습니다.') }}</section>{% endfor %}
+{% endblock %}

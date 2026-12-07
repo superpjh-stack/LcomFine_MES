@@ -78,14 +78,14 @@
   </div>
   {% if rows %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>의뢰번호</th><th>의뢰일</th><th>거래처</th><th>제품</th><th class="num">수량</th><th>납기</th><th class="num">D-day</th>
+    <thead><tr><th>의뢰번호</th><th>의뢰일</th><th>거래처</th><th>제품</th><th class="num">수량</th><th>납기</th><th class="num">납기 상태</th>
       <th>상태</th><th class="num">지시</th><th class="num">출하</th><th></th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr>
       <td><code>{{ r.request_no }}</code></td><td>{{ r.request_date | dt }}</td><td>{{ r.customer_name }}</td>
       <td><code>{{ r.item_code }}</code> {{ r.item_name }}</td><td class="num">{{ r.qty | num(3) }}</td>
-      <td>{{ r.due_date | dt }}</td><td class="num">{{ r.d_day }}</td><td>{{ ui.chip(r.status) }}</td>
+      <td>{{ r.due_date | dt }}</td><td class="num">{% if r.shipped_qty >= r.qty %}{{ ui.chip("출하완료") }}{% elif r.status == "취소" %}{{ ui.chip("취소") }}{% else %}{{ ui.due_chip(r.d_day) }}{% endif %}</td><td>{{ ui.chip(r.status) }}</td>
       <td class="num">{{ r.order_count | num }}</td><td class="num">{{ r.shipped_qty | num(3) }}</td>
       <td><a class="btn btn-sm" href="{{ nav.path_of('TRK-010') }}?request={{ r.request_no }}">진행</a>
         {% if can_order and r.status in ("확인대기", "확정", "지시완료") %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of('WO-020') }}?request_no={{ r.request_no }}">지시서 작성</a>{% endif %}

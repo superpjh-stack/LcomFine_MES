@@ -46,14 +46,14 @@
   </div>
   {% if rows %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>의뢰번호</th><th>거래처</th><th>제품</th><th>납기</th><th class="num">D-day</th><th>구분</th><th>멈춘 단계</th><th>단계</th>
+    <thead><tr><th>의뢰번호</th><th>거래처</th><th>제품</th><th>납기</th><th class="num">납기 상태</th><th>구분</th><th>멈춘 단계</th><th>단계</th>
       <th class="num">남은 수량</th><th>출하 확정일</th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr data-bucket="{{ r.bucket }}">
       <td><a href="{{ nav.path_of('TRK-010') }}?request={{ r.request_no }}"><code>{{ r.request_no }}</code></a></td>
       <td>{{ r.customer_name }}</td><td><code>{{ r.item_code }}</code> {{ r.item_name }}</td><td>{{ r.due_date | dt }}</td>
-      <td class="num">{{ r.d_day }}</td>
+      <td class="num">{% if r.bucket in ("완료", "지연 완료") %}{{ ui.chip("출하완료") }}{% else %}{{ ui.due_chip(r.d_day) }}{% endif %}</td>
       <td><span class="chip chip--{{ 'bad' if r.bucket in ('지연', '지연 완료') else ('warn' if r.bucket in ('D-3', 'D-7') else 'ok') }}">{{ r.bucket }}</span></td>
       <td>{{ r.current or "-" }}</td><td>{{ st.bar(r) }}</td><td class="num">{{ r.remaining | num(3) }}</td><td>{{ r.shipment_on | dt }}</td>
     </tr>

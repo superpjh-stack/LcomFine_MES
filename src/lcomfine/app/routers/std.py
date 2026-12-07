@@ -307,18 +307,33 @@ def artworks(request: Request, item: str | None = None, use: str | None = None, 
     """F-STD-043 — 제품별 시안 목록. 시안 이미지를 제품에 연결해 작업지시와 함께 볼 수 있게 한다."""
     rows = conn.q(
         """select a.id, a.item_id, i.item_code, i.item_name, a.title, a.version, a.file_name, a.content_type, a.image,
-                  a.note, a.use_yn, a.updated_at, a.created_at
+                  a.note, a.use_yn, a.updated_at, a.created_at,
+                  (select count(*) from work_order w where w.artwork_id=a.id and w.status <> '취소') as linked_orders
              from artwork a join item i on i.id = a.item_id
             where (%(item)s::bigint is null or a.item_id = %(item)s) and (%(u)s::text is null or a.use_yn = %(u)s)
             order by i.item_code, a.version desc limit 200""",
         {"item": ref_id(item, "제품", required=False), "u": s(use, "사용 여부")})
     for r in rows:
         r["src"] = data_uri(r["content_type"], r.pop("image"))
+    compare_ids = request.query_params.getlist("compare")
+    if len(compare_ids) > 2:
+        raise bad("시안 비교", "두 시안만 선택해 주세요")
+    picked = []
+    for value in compare_ids:
+        aid = pk(value)
+        row = next((r for r in rows if r["id"] == aid), None)
+        if row is None: raise bad("시안 비교", "현재 조회 목록에 없는 시안입니다. 제품과 사용 여부를 확인하세요")
+        if row not in picked: picked.append(row)
+    if len(picked) == 2 and picked[0]["item_id"] != picked[1]["item_id"]:
+        raise bad("시안 비교", "같은 제품의 시안 두 개를 선택해 주세요")
+    if compare_ids and len(picked) != 2:
+        raise bad("시안 비교", "서로 다른 두 시안을 선택해 주세요")
+    picked.sort(key=lambda row: row["version"])
     ed = edit_row("artwork", edit)
     if ed:
         ed.pop("image", None)
     return templating.render(request, "std/artworks.html",
-                             {"rows": rows, "edit": ed, "items": items_for_select(),
+                             {"rows": rows, "edit": ed, "items": items_for_select(), "comparison": picked,
                               "form": {"item": item or "", "use": use or ""}}, screen_id="STD-040")
 
 

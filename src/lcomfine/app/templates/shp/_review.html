@@ -1,0 +1,24 @@
+{% set review_lines = lines.get(review.id, []) %}
+<section class="panel shipment-review" id="shipment-review" data-shipment-review="{{ review.id }}">
+  <div class="task-inbox__head"><h2>출하 전 최종 확인</h2><a class="btn btn-sm" href="{{ request.url.remove_query_params(['review', 'no']).replace(fragment='') }}">목록으로</a></div>
+  <div class="shipment-review__identity"><div><span class="eyebrow">받는 거래처</span><h3>{{ review.customer_name }}</h3><p><code>{{ review.shipment_no }}</code> · 의뢰 {{ review.request_no | txt }}</p></div><div>출하 수량 합<strong class="num">{{ review_lines | sum(attribute='qty') | num(3) }}</strong><span>납기 {{ review.due_date | dt }}</span></div></div>
+  <p>{{ ui.chip('확정 가능' if review.ready else '확인 필요') }} <span class="muted">{{ now }} 조회 기준 · 확정할 때 검사·재고를 다시 확인합니다.</span></p>
+  <div class="grid-wrap"><table class="grid plain"><thead><tr><th>제품 / LOT</th><th>위치</th><th class="num">출하 수량</th><th>검사 / 재고</th><th>확인할 사항</th></tr></thead><tbody>
+  {% for ln in review_lines %}<tr><td data-label="제품 / LOT"><strong>{{ ln.item_name }}</strong><br><code>{{ ln.lot_no }}</code></td><td data-label="위치">{{ ln.location_code }}</td><td class="num" data-label="출하 수량">{{ ln.qty | num(3) }}</td><td data-label="검사 / 재고">{{ ln.judgement }} · {{ ln.stock_status | txt }}</td><td data-label="확인할 사항">{% if ln.reasons %}<ul class="shipment-reasons">{% for reason in ln.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% else %}<span class="chip chip--ok">검사·재고 조건 충족</span>{% endif %}</td></tr>{% else %}<tr><td colspan="5">할당된 LOT가 없습니다.</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if review.note %}<p>출하 메모: {{ review.note }}</p>{% endif %}
+  {% if not review.ready %}
+  <div class="form-errors"><strong>현재 확정할 수 없습니다.</strong><p>표에 표시된 검사·재고 사유를 담당 부서와 확인한 뒤 다시 조회하세요.</p></div>
+  <div class="actions"><a class="btn" href="{{ request.url }}">상태 다시 확인</a>{% if screen_visible('QC-020') %}<a class="btn" href="{{ nav.path_of('QC-020') }}">제품검사 판정 보기</a>{% endif %}{% if screen_visible('INV-010') %}<a class="btn" href="{{ nav.path_of('INV-010') }}">재고 확인</a>{% endif %}</div>
+  {% elif fn_allowed.get('F-SHP-021') %}
+  <form method="post" action="{{ nav.path_of('SHP-020') }}/{{ review.id }}/confirm" class="shipment-final-form">
+    <fieldset class="shipment-checks"><legend>실물과 출하 지시를 대조해 주세요</legend>
+      <label><input type="checkbox" required> 거래처가 {{ review.customer_name }}인지 확인했습니다.</label>
+      <label><input type="checkbox" required> 위 제품과 LOT 번호를 실물과 대조했습니다.</label>
+      <label><input type="checkbox" required> LOT별 출하 수량과 합계 {{ review_lines | sum(attribute='qty') | num(3) }}을 확인했습니다.</label>
+    </fieldset>
+    <p class="muted">확정하면 현재고와 할당 수량이 줄어듭니다. 확정 후 변경은 반품·정정 기록으로 남깁니다.</p>
+    <button class="btn btn-primary" type="submit" data-confirm="{{ review.shipment_no }} · {{ review.customer_name }} · 합계 {{ review_lines | sum(attribute='qty') | num(3) }}을 출하 확정할까요? 확정 후에는 반품·정정 기록으로 변경합니다.">확인한 출하 확정</button>
+  </form>
+  {% else %}<p class="muted">조회 권한입니다. 최종 확정은 출하 담당자가 진행합니다.</p>{% endif %}
+</section>

@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from typing import Callable
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
@@ -140,10 +141,25 @@ def cards_for(user: rbac.User) -> list[dict]:
                 n = conn.q1(cd.sql)["n"] if cd.sql else None
             allowed = rbac.can(user, cd.screen_id)
             sc = nav.by_id(cd.screen_id)
-            items.append({"title": cd.title, "count": n, "note": note, "screen": sc,
+            items.append({"key": cd.key, "title": cd.title, "count": n, "note": note, "screen": sc,
                           "href": (sc.path + (f"?{cd.query}" if cd.query else "")) if allowed else None})
         out.append({"dept": name, "cards": items})
     return out
+
+
+def pending_tasks(user: rbac.User) -> list[dict]:
+    """부서 미처리 알림 중 현재 권한으로 열 수 있는 업무만 보여 준다."""
+    screens = {sc.path: sc for sc in nav.SCREENS}
+    tasks = []
+    for row in notify.unread(user):
+        link = urlsplit(row["link"] or "")
+        sc = screens.get(link.path)
+        if link.scheme or link.netloc or not sc or not rbac.can(user, sc.screen_id):
+            continue
+        tasks.append({**row, "screen_name": sc.name,
+                      "urgent": row["event_key"] == "due_d3_unshipped"})
+    # 납기 알림 우선, 나머지는 기존 최신순. 알림은 작업 완료를 단정하지 않는다.
+    return sorted(tasks, key=lambda row: not row["urgent"])
 
 
 def due_soon() -> list[dict]:
@@ -254,8 +270,14 @@ def my_work(request: Request, user: rbac.User = rbac.require_screen("HOME-010"))
                    (user.login_id,))
     for t in today:
         t["screen_name"] = nav.by_id(t["screen_id"]).name if t["screen_id"] else "-"
+    tasks = pending_tasks(user)
+    assigned = conn.q("""select a.id,a.issue_id,a.action_text,a.due_date,a.status from management_action a
+                         join management_issue i on i.id=a.issue_id
+                         where a.owner_user_id=%s and a.owner_role=%s and a.status in ('대기','진행')
+                           and i.status <> '해결' order by a.due_date,a.id limit 5""", (user.id,user.role_code)) if rbac.can(user,"MGT-030") else []
     return templating.render(request, "home/index.html",
                              {"groups": cards_for(user), "due": due_soon(), "today": today,
+                              "tasks": tasks[:3], "task_count": len(tasks), "assigned": assigned,
                               "can_due": rbac.can(user, "TRK-020"), "can_trk": rbac.can(user, "TRK-010")},
                              screen_id="HOME-010")
 

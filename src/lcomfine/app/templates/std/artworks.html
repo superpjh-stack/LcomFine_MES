@@ -18,6 +18,15 @@
   <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.item or form.use %}<a class="btn btn-ghost" href="{{ nav.path_of('STD-040') }}">초기화</a>{% endif %}</div>
 </form>
 
+<section class="panel artwork-compare">
+  <h2>시안 두 차수 비교</h2><p class="muted">같은 제품의 시안을 골라 비교하세요. ‘사용’ 표시는 사용 가능 여부이며 최종 승인 표시가 아닙니다.</p>
+  <form class="filters" method="get" aria-label="시안 비교 선택">
+    <input type="hidden" name="item" value="{{ form.item }}"><input type="hidden" name="use" value="{{ form.use }}">
+    {% for label in ['이전 시안','비교 시안'] %}{% set idx=loop.index0 %}<label class="field field--grow"><span>{{ label }}</span><select name="compare" required><option value="">시안 선택</option>{% for r in rows %}<option value="{{ r.id }}"{% if comparison|length > idx and comparison[idx].id == r.id %} selected{% endif %}>{{ r.item_code }} · {{ r.version }}차 · {{ r.title }}</option>{% endfor %}</select></label>{% endfor %}<button class="btn btn-primary">나란히 비교</button>
+  </form>
+  {% if comparison %}<div class="artwork-pair">{% for r in comparison %}<article><h3>{{ r.version }}차 · {{ r.title }}</h3><p>{{ r.item_name }} · {{ f.use_chip(r.use_yn) }} <span class="chip chip--{{ 'warn' if r.linked_orders else 'muted' }}">생산지시 연결 {{ r.linked_orders }}건</span></p>{% if r.src %}<button type="button" class="artwork-zoom" data-artwork-zoom aria-label="{{ r.version }}차 시안 확대"><img src="{{ r.src }}" alt="{{ r.title }} · {{ r.version }}차"></button>{% else %}{{ ui.empty('이미지 없음') }}{% endif %}<p>{{ r.note or '등록된 메모 없음' }}</p><small class="muted">등록 {{ r.created_at | dt }} · 수정 {{ r.updated_at | dt }}</small></article>{% endfor %}</div>{% endif %}
+</section>
+
 {% if edit %}
 {% call f.form_box("시안 수정 — 차수 " ~ edit.version, "/std/artworks/" ~ edit.id, "F-STD-042", open=true, enctype="multipart/form-data", cancel=nav.path_of("STD-040"), icon="✎", id="art-form") %}
   {{ f.input("title", "시안 이름", edit.title, required=true) }}
@@ -38,13 +47,14 @@
   <h2>시안 목록 <small class="muted">{{ rows | length }}건</small></h2>
   {% if rows %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>시안</th><th>제품</th><th>시안 이름</th><th class="num">차수</th><th>파일</th><th>사용</th><th></th></tr></thead>
+    <thead><tr><th>시안</th><th>제품</th><th>시안 이름</th><th class="num">차수</th><th>파일</th><th>사용</th><th>생산 연결</th><th></th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr>
       <td>{% if r.src %}<img src="{{ r.src }}" alt="{{ r.title }}" width="96" style="max-height:96px;object-fit:contain">{% endif %}</td>
       <td><code>{{ r.item_code }}</code> {{ r.item_name }}</td><td>{{ r.title }}</td><td class="num">{{ r.version }}</td>
       <td>{{ r.file_name }} <small class="muted">{{ r.content_type }}</small></td><td>{{ f.use_chip(r.use_yn) }}</td>
+      <td>{{ r.linked_orders }}건</td>
       <td>{{ f.edit_link("F-STD-042", "edit=" ~ r.id) }}</td>
     </tr>
     {% endfor %}

@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import HTTPException
 
@@ -61,7 +62,16 @@ def saved(request, message: str = "저장했습니다", *, back: str | None = No
     if not wants_html(request):
         return JSONResponse({"ok": True, "message": message, **(data or {})})
     flash(request, "알림", message, kind="ok")
-    return RedirectResponse(back or request.headers.get("referer") or "/", status_code=303)
+    target = back or request.headers.get("referer") or "/"
+    # 같은 목록으로 저장 후 복귀할 때 조회 조건은 보존하고 수정 모드만 종료한다.
+    ref = urlsplit(request.headers.get("referer") or "")
+    dest = urlsplit(target)
+    if (back and not dest.query and not dest.scheme and not dest.netloc
+            and ref.path == dest.path and ref.netloc == request.url.netloc
+            and ref.scheme == request.url.scheme):
+        query = urlencode([(k, v) for k, v in parse_qsl(ref.query, keep_blank_values=True) if k != "edit"])
+        target = urlunsplit(("", "", dest.path, query, dest.fragment))
+    return RedirectResponse(target, status_code=303)
 
 
 def err(status: int, code: str, message: str, **extra: Any) -> HTTPException:

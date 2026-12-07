@@ -48,6 +48,11 @@
     {{ ui.kpi("오류·미매핑 행", preview.errors | num) }}
   </div>
   <p class="muted form-note">반영하려면 같은 파일을 다시 골라 「반영」을 누릅니다. 거래처 코드 미매핑은 <a href="{{ nav.path_of('COL-030') }}">거래처 코드 매핑</a>에서 매핑하면 반영 뒤에도 다시 해석됩니다.</p>
+  <div class="exception-summary">
+    <article><strong>거래처 미연결 {{ preview.summary.unmapped }}행</strong><p>거래처 코드를 MES 거래처에 연결한 뒤 다시 검증하세요. 한 행에 다른 입력 오류도 함께 있을 수 있습니다.</p>{% if screen_visible('COL-030') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-030') }}">거래처 코드 연결</a>{% endif %}</article>
+    <article><strong>입력 오류 {{ preview.summary.invalid }}행</strong><p>아래 행 번호와 오류 사유를 보고 ERP 원본의 숫자·날짜·필수값을 수정한 뒤 다시 올리세요.</p></article>
+    <article><strong>정상 {{ preview.summary.normal }}행</strong><p>현재 검증에서 오류가 없는 행입니다. 미리보기만으로 반영되지는 않습니다.</p></article>
+  </div>
   {{ c.row_table(preview["items"], fields, cmap, limit) }}
 </section>
 {% endif %}
@@ -87,6 +92,6 @@
 
 <section class="panel">
   <h2>오류 행{% if shown %} — <code>{{ shown.batch_no }}</code> {{ shown.period_from | dt }} ~ {{ shown.period_to | dt }} <small class="muted">{{ shown.error_count }}행 / {{ shown.row_count }}행</small>{% endif %}</h2>
-  {% if shown %}{{ c.row_table(error_rows, fields, cmap, limit) }}{% else %}{{ ui.empty("미수집 — 올라온 회차가 없습니다") }}{% endif %}
+  {% if shown %}<p class="muted">거래처 미연결 {{ shown.unmapped_count }}행 · 그 외 입력 오류 {{ shown.error_count - shown.unmapped_count }}행. 미연결은 거래처 코드 매핑에서, 입력 오류는 ERP 원본에서 수정합니다.</p>{% if screen_visible('COL-030') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-030') }}">거래처 코드 연결</a>{% endif %}{{ c.row_table(error_rows, fields, cmap, limit) }}{% else %}{{ ui.empty("미수집 — 올라온 회차가 없습니다") }}{% endif %}
 </section>
 {% endblock %}

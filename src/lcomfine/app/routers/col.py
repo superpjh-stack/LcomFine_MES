@@ -170,8 +170,20 @@ def _batch(batch_id: int) -> dict:
 
 
 def _error_rows(batch_id: int, limit: int = PREVIEW_LIMIT) -> list[dict]:
-    return conn.q("""select row_no, raw, parsed, error, updated_at from erp_upload_row
+    rows = conn.q("""select row_no, raw, parsed, error, updated_at from erp_upload_row
                       where batch_id = %s and error is not null order by row_no limit %s""", (batch_id, limit))
+    for row in rows: row["exception_kind"] = exception_kind(row["error"])
+    return rows
+
+
+def exception_kind(error: str | None) -> str:
+    if not error: return "normal"
+    if erp_upload.UNMAPPED_PREFIX in error: return "unmapped"
+    return "invalid"
+
+
+def exception_summary(rows: list[dict]) -> dict:
+    return {key: sum(exception_kind(r.get("error")) == key for r in rows) for key in ("normal", "unmapped", "invalid")}
 
 
 def _preview_items(validated: list[dict], cmap: dict[str, str]) -> list[dict]:
@@ -179,7 +191,7 @@ def _preview_items(validated: list[dict], cmap: dict[str, str]) -> list[dict]:
     items = []
     for r in sorted(validated, key=lambda r: (r["error"] is None, r["row_no"])):
         items.append({"row_no": r["row_no"], "error": r["error"],
-                      "cells": {f: (r["raw"].get(col) if col else None) for f, col in
+                      "exception_kind": exception_kind(r["error"]), "cells": {f: (r["raw"].get(col) if col else None) for f, col in
                                 ((f, cmap.get(f)) for f in erp_upload.FIELDS)}})
     return items[:PREVIEW_LIMIT]
 
@@ -263,7 +275,7 @@ async def upload(request: Request, action: str | None = Form(None), period_from:
         if http.wants_html(request):
             ctx = _uploads_ctx()
             ctx.update(headers=headers, form={"period_from": period_from or "", "period_to": period_to or ""},
-                       preview={"file": name, "rows": len(validated), "errors": errors, "items": _preview_items(validated, cmap)})
+                       preview={"file": name, "rows": len(validated), "errors": errors, "summary": exception_summary(validated), "items": _preview_items(validated, cmap)})
             return templating.render(request, "col/uploads.html", ctx, screen_id="COL-010")
         return http.saved(request, f"미리보기 — 반영하지 않았습니다 · {len(validated)}행 · 오류 {errors}행",
                           data={"applied": False, "file": name, "rows": len(validated), "errors": errors,

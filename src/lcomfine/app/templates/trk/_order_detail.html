@@ -1,0 +1,30 @@
+{% import "_macros.html" as ui %}
+<aside class="panel order-detail" id="order-detail" aria-label="선택한 주문 상세" data-request="{{ detail.request_no }}">
+  <div class="task-inbox__head"><span class="eyebrow">선택한 주문</span><a class="btn btn-sm" href="{{ request.url.remove_query_params(['detail', 'request']).replace(fragment='') }}">상세 닫기</a></div>
+  <h2>{{ detail.customer_name }}</h2>
+  <p class="order-detail__product">{{ detail.item_name }} <code>{{ detail.item_code }}</code></p>
+  <p><code>{{ detail.request_no }}</code> {{ ui.chip(detail.status) }}</p>
+  <div class="order-detail__due"><span>약속 납기 <strong>{{ detail.due_date | dt }}</strong></span>{% if detail.status == '취소' %}{{ ui.chip('취소') }}{% elif detail.done %}{{ ui.chip('출하완료') }}{% else %}{{ ui.due_chip(detail.d_day) }}{% endif %}</div>
+  <div class="order-quantities">
+    {{ ui.kpi("의뢰 수량", detail.qty | num(3)) }}
+    {{ ui.kpi("확정 출하", (detail.shipment_qty or 0) | num(3)) }}
+    {{ ui.kpi("미출하 잔량", ([detail.remaining, 0] | max) | num(3)) }}
+  </div>
+  <p>지금 단계 <strong>{{ detail.current or "-" }}</strong></p>
+  <p class="muted">수량이 기록된 마지막 단계입니다. 일부 물량만 진행됐을 수 있으며, 작업 중단 사유나 완료 예정일을 뜻하지 않습니다.</p>
+  <ol class="order-timeline">
+    {% for stage in detail.stages %}
+    <li class="{{ 'is-recorded' if stage.reached else '' }}"><span class="order-timeline__dot" aria-hidden="true"></span><div><strong>{{ stage.label }}</strong> <span class="chip chip--{{ 'ok' if stage.reached else 'muted' }}">{{ '기록 있음' if stage.reached else '수량 기록 없음' }}</span><p>{{ stage.dept }} · {{ stage.on | dt }} · 수량 {{ stage.qty | num(3) if stage.qty is not none else '-' }}</p></div></li>
+    {% endfor %}
+  </ol>
+  <div class="order-next">
+    <h3>이 주문의 다음 업무</h3>
+    {% if can_edit_request %}<a class="btn" href="{{ nav.path_of('WO-010') }}?edit={{ detail.id }}">생산의뢰 확인·수정</a>{% endif %}
+    {% if can_create_shipment and not detail.done and detail.status != '취소' %}<a class="btn btn-primary" href="{{ nav.path_of('SHP-010') }}?request_no={{ detail.request_no | urlencode }}">출하 가능 물량 확인</a>{% endif %}
+    {% if screen_visible('TRK-030') %}<a class="btn" href="{{ nav.path_of('TRK-030') }}?customer={{ detail.customer_id }}">거래처 종합 보기</a>{% endif %}
+  </div>
+  <details class="order-evidence"><summary>지시별 수량 근거 · {{ orders_of | length }}건</summary>
+    {% for w in orders_of %}<div class="order-evidence__row"><strong>{{ w.work_order_no }}</strong><p>지시 {{ w.order_qty | num(3) }} · 양품 {{ w.daily_good_qty | num(3) }} · 입고 {{ w.receipt_qty | num(3) }} · 출하 {{ w.shipped_qty | num(3) }}</p>{% if screen_visible('PRD-010') %}<a class="btn btn-sm" href="{{ nav.path_of('PRD-010') }}?view=focus&amp;wo={{ w.work_order_no | urlencode }}">생산 작업 보기</a>{% endif %}</div>{% else %}<p class="muted">등록된 생산지시가 없습니다.</p>{% endfor %}
+  </details>
+  <small class="muted">{{ now }} 조회 기준 · 주문·생산·검사·입고·출하 기록</small>
+</aside>

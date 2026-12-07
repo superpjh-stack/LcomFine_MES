@@ -380,6 +380,25 @@ def update_order(request: Request, id: str, due_date: str | None = Form(None), n
 
 # ── SHP-020 출하 확정 ───────────────────────────────────────────────────────
 
+def confirmation_reasons(line: dict, judgement: dict | None) -> list[str]:
+    """최종 확정 시 서버가 재검사할 조건을 조회 화면에도 설명한다."""
+    reasons = []
+    if judgement is None:
+        reasons.append("검사 미판정")
+    elif judgement["result"] != "합격":
+        reasons.append(_judge_label(judgement))
+    if line["stock_id"] is None:
+        reasons.append("재고 행 없음")
+    else:
+        if line["stock_status"] != "가용":
+            reasons.append(f"재고 상태 {line['stock_status']}")
+        if line["stock_qty"] < line["qty"]:
+            reasons.append("현재고 부족")
+        if line["stock_allocated_qty"] < line["qty"]:
+            reasons.append("할당 수량 부족")
+    return reasons
+
+
 @router.get(P_CONFIRM, response_class=HTMLResponse)
 def confirm_screen(request: Request, no: str | None = None,
                    user: rbac.User = rbac.require_screen("SHP-020")) -> HTMLResponse:
@@ -404,13 +423,30 @@ def confirm_screen(request: Request, no: str | None = None,
         for ln in lines.get(r["id"], []):
             j = judge.get(ln["product_lot_id"])
             ln["judgement"] = _judge_label(j)
-            ln["ok"] = j is not None and j["result"] == "합격" and ln["stock_status"] == "가용"
+            ln["reasons"] = confirmation_reasons(ln, j)
+            ln["ok"] = not ln["reasons"]
             if not ln["ok"]:
                 blockers.append(ln["lot_no"])
         r["blockers"] = blockers
+        r["ready"] = bool(lines.get(r["id"])) and not blockers
+    readiness = request.query_params.get("readiness", "")
+    if readiness not in ("", "ready", "blocked"):
+        raise http.validation_error("출하 구분은 전체·확정 가능·확인 필요 중에서 선택해 주세요")
+    review_id = request.query_params.get("review")
+    review = None
+    if review_id:
+        review_key = _path_id(review_id)
+        review = next((r for r in pending if r["id"] == review_key), None)
+    elif q and len(pending) == 1:
+        review = pending[0]
+    counts = {"all": len(pending), "ready": sum(r["ready"] for r in pending),
+              "blocked": sum(not r["ready"] for r in pending)}
+    if readiness:
+        pending = [r for r in pending if r["ready"] == (readiness == "ready")]
     return templating.render(request, "shp/confirm.html",
                              {"pending": pending, "confirmed": confirmed, "lines": lines, "form": {"no": q or ""},
-                              "adjust_kinds": ADJUST_KINDS},
+                              "adjust_kinds": ADJUST_KINDS, "readiness": readiness, "counts": counts,
+                              "review": review, "review_missing": bool(review_id and not review)},
                              screen_id="SHP-020")
 
 

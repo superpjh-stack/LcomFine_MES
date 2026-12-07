@@ -16,7 +16,7 @@
 {% block head %}{% endblock %}
 {% if false %}{% block help %}{% endblock %}{% endif %}
 </head>
-<body data-grid-page-size="{{ grid_page_size }}">
+<body data-grid-page-size="{{ grid_page_size }}" data-ui-user="{{ user.id if user else '' }}">
 <a class="skip" href="#main">본문으로 건너뛰기</a>
 <header class="hdr">
   <button type="button" class="btn btn-ghost hdr__menu" data-menu-toggle aria-controls="side-menu" aria-expanded="true">메뉴</button>

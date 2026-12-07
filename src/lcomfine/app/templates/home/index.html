@@ -2,7 +2,7 @@
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
 {% block help %}
-{{ ui.help_item("이 화면에서 할 일", "내 부서가 처리할 대기 건을 숫자로 봅니다. 카드 제목을 누르면 조건이 걸린 처리 화면이 열립니다.") }}
+{{ ui.help_item("이 화면에서 할 일", "내 부서가 처리할 대기 건을 숫자로 봅니다. 카드에서 해당 업무 화면으로 이동합니다. 조건이 연결된 카드는 대기 건을 바로 보여 줍니다.") }}
 {{ ui.help_item("숫자 보는 법", "화면을 열 때마다 새로 셉니다. 「미수집」은 셀 데이터가 아직 없다는 뜻이고, 0 으로 바꿔 적지 않습니다.") }}
 {{ f.next("HOME-020", "다른 부서가 보낸 알림 확인") }}
 {{ f.next("TRK-020", "납기 임박 · 지연 전체 보기") }}
@@ -14,43 +14,70 @@
   {% set prog = dash_screens | selectattr("screen_id", "equalto", "RPT-070") | first %}{% if prog %}<a class="btn btn-primary" href="{{ prog.path }}">수주별 진행현황 보기 →</a>{% endif %}
 {% endcall %}
 
+<section class="work-brief" aria-label="업무 시작 안내">
+  <div><strong>오늘은 여기서 시작하세요</strong><p>납기 주의 건과 부서 미처리 알림을 확인한 뒤 업무를 이어가세요.</p></div>
+  <div class="work-brief__links"><span class="muted">{{ now }} 조회 기준</span><div><a class="btn btn-sm" href="#due-tasks">납기 주의 건</a> <a class="btn btn-sm" href="#pending-tasks">부서 알림 {{ task_count }}건</a></div></div>
+</section>
+
 {% for g in groups %}
-<section class="panel" data-dept="{{ g.dept }}">
-  <h2>{{ g.dept }}</h2>
+<section class="panel task-overview" data-dept="{{ g.dept }}">
+  <h2>{{ g.dept }} 업무 현황</h2>
   <div class="kpis">
     {% for c in g.cards %}
-    <div class="kpi kpi--hero" data-card="{{ c.title }}">
+    <div class="kpi kpi--hero task-card" data-card="{{ c.title }}">
       <span class="kpi__label">{% if c.href %}<a href="{{ c.href }}">{{ c.title }} <span aria-hidden="true">→</span></a>{% else %}{{ c.title }}{% endif %}</span>
       <strong class="kpi__value num">{% if c.count is none %}<span class="kpi__none">미수집</span>{% elif c.count is string %}{{ ui.undecided_text(c.count) }}{% else %}{{ c.count | num }}{% endif %}</strong>
+      <span class="task-card__state">{% if c.count is number %}{% if c.count > 0 %}<span class="chip chip--warn">확인할 항목 있음</span>{% else %}<span class="chip chip--muted">해당 항목 없음</span>{% endif %}{% else %}<span class="muted">집계 기준 확인 필요</span>{% endif %}</span>
       {% if c.screen.screen_id == "RPT-080" %}
       <span class="kpi__note">{% if c.href %}<a href="{{ c.href }}">{{ c.screen.name }} 대시보드 →</a>{% else %}{{ c.screen.name }} 대시보드{% endif %}</span>
       {% else %}
       <span class="kpi__note">{{ c.screen.name }}{% if c.note %} · {{ c.note }}{% endif %}{% if not c.href %} · 이 부서는 열 수 없는 화면{% endif %}</span>
       {% endif %}
+      {% if c.href %}<a class="btn btn-sm task-card__action" href="{{ c.href }}">{{ c.screen.name }} 열기 →</a>{% endif %}
     </div>
     {% endfor %}
   </div>
 </section>
 {% endfor %}
 
-<section class="panel">
-  <h2>납기 임박·지연 <small class="muted">D-7 이내 · 미출하</small>{% if can_due %} <a class="btn btn-sm" href="{{ nav.path_of('TRK-020') }}">납기 현황</a>{% endif %}</h2>
+{% if screen_visible('MGT-030') %}
+<section class="panel"><div class="task-inbox__head"><h2>내 담당 조치 · 인수인계</h2><a class="btn btn-sm" href="{{ nav.path_of('MGT-030') }}?scope=mine">내 담당 전체 보기</a></div>
+{% for a in assigned %}<article class="task-inbox__row"><div><strong>{{ a.action_text.split('\n')[0] }}</strong><p class="muted">기한 {{ a.due_date | dt }} · {{ a.status }}</p></div><a class="btn btn-sm" href="{{ nav.path_of('MGT-030') }}?scope=mine#action-{{ a.id }}">확인·인계</a></article>{% else %}<p class="muted">현재 나에게 배정된 미완료 조치가 없습니다.</p>{% endfor %}<small class="muted">기한순 최대 5건 · 위험·조치에 연결된 업무</small>
+</section>{% endif %}
+
+<section class="panel task-inbox" id="pending-tasks">
+  <div class="task-inbox__head"><h2>부서 미처리 알림 <small class="muted">{{ task_count }}건</small></h2><a class="btn btn-sm" href="{{ nav.path_of('HOME-020') }}">알림함 전체 보기</a></div>
+  <p class="muted">납기 알림 우선 · 나머지는 최신순. 내용은 알림 발생 당시 기준이며, 현재 상태는 업무 화면에서 확인하세요.</p>
+  {% for task in tasks %}
+  <article class="task-inbox__row">
+    <div><span class="chip chip--{{ 'warn' if task.urgent else 'muted' }}">{{ '납기 확인' if task.urgent else '미처리 알림' }}</span>
+      <p>{{ task.message }}</p><small class="muted">{{ task.created_at | dt }} · {{ task.screen_name }}</small></div>
+    <a class="btn btn-sm" href="{{ task.link }}">업무 확인 →</a>
+  </article>
+  {% else %}{{ ui.empty("현재 권한으로 확인할 미처리 부서 알림이 없습니다. 업무 현황도 확인해 주세요.") }}{% endfor %}
+  {% if task_count > 3 %}<p class="muted">우선 3건 표시 · 나머지는 알림함에서 확인하세요.</p>{% endif %}
+</section>
+
+<section class="panel" id="due-tasks">
+  <h2>납기 임박·지연 <small class="muted">D-7 이내 · 미출하 · 빠른 납기순 최대 50건</small>{% if can_due %} <a class="btn btn-sm" href="{{ nav.path_of('TRK-020') }}">납기 현황</a>{% endif %}</h2>
   {% if due %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>의뢰번호</th><th>거래처</th><th>제품</th><th>납기</th><th class="num">D-day</th><th class="num">의뢰 수량</th><th class="num">출하</th><th>상태</th></tr></thead>
+    <thead><tr><th>의뢰번호</th><th>거래처</th><th>제품</th><th>납기</th><th class="num">납기 상태</th><th class="num">의뢰 수량</th><th class="num">출하</th><th>상태</th></tr></thead>
     <tbody>
     {% for r in due %}
     <tr>
       <td>{% if can_trk %}<a href="{{ nav.path_of('TRK-010') }}?request={{ r.request_no }}"><code>{{ r.request_no }}</code></a>{% else %}<code>{{ r.request_no }}</code>{% endif %}</td>
       <td>{{ r.customer_name }}</td><td><code>{{ r.item_code }}</code> {{ r.item_name }}</td><td>{{ r.due_date | dt }}</td>
-      <td class="num">{% if r.d_day < 0 %}<span class="chip chip--bad">지연 {{ -r.d_day }}일</span>{% else %}D-{{ r.d_day }}{% endif %}</td>
+      <td class="num">{{ ui.due_chip(r.d_day) }}</td>
       <td class="num">{{ r.qty | num(3) }}</td><td class="num">{{ r.shipped_qty | num(3) }}</td><td>{{ ui.chip(r.status) }}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% else %}{{ ui.empty("납기 7일 이내 미출하 의뢰가 없습니다.") }}{% endif %}
 </section>
+
+
 
 <section class="panel">
   <h2>오늘 처리한 건 <small class="muted">{{ user.login_id }}</small></h2>
@@ -64,6 +91,6 @@
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% else %}{{ ui.empty("오늘 처리한 기록이 아직 없습니다.") }}{% endif %}
 </section>
 {% endblock %}

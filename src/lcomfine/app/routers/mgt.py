@@ -217,8 +217,25 @@ def issue_list(request: Request, user: rbac.User=rbac.require_screen("MGT-030"))
     ids=[r["id"] for r in rows]
     actions=conn.q("select a.*,u.user_name from management_action a left join sys_user u on u.user_id=a.owner_user_id where a.issue_id=any(%s) order by a.due_date,a.id",(ids or [0],))
     by_issue={i:[] for i in ids}
-    for a in actions: by_issue[a["issue_id"]].append(a)
-    return templating.render(request,"mgt/issues.html",{"rows":rows,"actions":by_issue,"roles":rbac.roles()},screen_id="MGT-030")
+    scope = choice(request.query_params.get("scope"), "담당 구분", ("mine", "unassigned", "all"), required=False) or "all"
+    for a in actions:
+        a["can_change"] = user.role_code in ("ST", "ADM") or a["owner_role"] == user.role_code
+        if scope == "mine" and a["owner_user_id"] != user.id:
+            continue
+        if scope == "unassigned" and (a["owner_user_id"] is not None or a["status"] not in ("대기", "진행")):
+            continue
+        by_issue[a["issue_id"]].append(a)
+    if scope != "all":
+        rows = [r for r in rows if by_issue[r["id"]]]
+    assign_roles = [r for r in rbac.roles() if user.role_code in ("ST", "ADM") or r.code == user.role_code]
+    users = conn.q("select user_id, user_name, login_id, role_code from sys_user where status='정상' and role_code=any(%s) order by role_code,user_name,user_id",
+                   ([r.code for r in assign_roles],))
+    targets = [f"management_action:{a['id']}" for a in actions]
+    history = conn.q("select target,changed_at,login_id,detail from sys_change_log where target=any(%s) and function_id='F-MGT-032' order by id desc limit 200", (targets,)) if targets else []
+    for a in actions:
+        a["history"] = [h for h in history if h["target"] == f"management_action:{a['id']}"][:5]
+    return templating.render(request,"mgt/issues.html",{"rows":rows,"actions":by_issue,"roles":assign_roles,
+                             "assignees":users,"scope":scope,"states":ACTION_STATES},screen_id="MGT-030")
 
 
 def _can_assign(user, owner_role):
@@ -237,6 +254,12 @@ def action_create(request: Request,id: str,owner_role: str|None=Form(None),owner
         if not str(owner_user_id).isdigit(): raise bad("담당자","목록에서 고른 값이 아닙니다")
         uid=int(owner_user_id)
     with conn.tx() as cur:
+        cur.execute("select owner_role from management_issue where id=%s for update", (issue_id,))
+        issue = cur.fetchone()
+        if issue is None: raise http.not_found()
+        if user.role_code not in GLOBAL_ISSUE_ROLES and issue["owner_role"] != user.role_code:
+            cur.execute("select 1 from management_action where issue_id=%s and owner_role=%s", (issue_id,user.role_code))
+            if cur.fetchone() is None: raise http.forbidden("담당 범위 밖 위험입니다")
         cur.execute("select role_code from sys_role where role_code=%s and use_yn='Y'",(role,))
         if cur.fetchone() is None: raise bad("담당 부서","없는 부서입니다")
         if uid is not None:
@@ -251,16 +274,43 @@ def action_create(request: Request,id: str,owner_role: str|None=Form(None),owner
 
 
 @router.post("/mgt/issues/actions/{id}")
-def action_update(request: Request,id: str,status: str|None=Form(None),user: rbac.User=rbac.require_fn("F-MGT-032")):
-    action_id=pk(id); state=choice(status,"상태",ACTION_STATES)
+def action_update(request: Request,id: str,status: str|None=Form(None),
+                  operation: str=Form("status"), owner_role: str|None=Form(None), owner_user_id: str|None=Form(None),
+                  handover_note: str|None=Form(None), expected_version: str|None=Form(None),
+                  user: rbac.User=rbac.require_fn("F-MGT-032")):
+    action_id=pk(id)
+    op = choice(operation,"동작",("status","handover"))
+    state = choice(status,"상태",ACTION_STATES) if op == "status" else "대기"
+    detail = f"조치 상태 · {state}"
     with conn.tx() as cur:
-        cur.execute("select owner_role from management_action where id=%s",(action_id,)); row=cur.fetchone()
+        cur.execute("select * from management_action where id=%s for update",(action_id,)); row=cur.fetchone()
         if row is None: raise http.not_found()
         if user.role_code not in ("ST","ADM") and row["owner_role"] != user.role_code:
             raise http.forbidden("담당 부서는 자기 조치만 변경할 수 있습니다")
+        if op == "handover":
+            cur.execute("select status from management_issue where id=%s", (row["issue_id"],))
+            if cur.fetchone()["status"] == "해결":
+                raise bad("인수인계", "해결된 위험의 조치는 인계할 수 없습니다")
+            if row["status"] in ("완료", "취소"):
+                raise bad("인수인계", "완료·취소된 조치는 인계할 수 없습니다")
+            if expected_version != str(row["updated_at"] or row["created_at"]):
+                raise bad("인수인계", "다른 사용자가 조치를 변경했습니다. 새로 조회한 뒤 인계해 주세요")
+            role = need(owner_role,"담당 부서"); _can_assign(user,role)
+            uid = pk(need(owner_user_id,"받을 담당자"))
+            memo = need(handover_note,"인계 메모")
+            if len(memo) > 500:
+                raise bad("인계 메모","500자 이내로 입력해 주세요")
+            cur.execute("select u.user_name from sys_user u join sys_role r on r.role_code=u.role_code and r.use_yn='Y' where u.user_id=%s and u.role_code=%s and u.status='정상'", (uid,role))
+            recipient = cur.fetchone()
+            if recipient is None:
+                raise bad("받을 담당자","담당 부서의 정상 사용자를 선택해 주세요")
+            detail = f"인수인계 · {row['owner_role']}/{row['owner_user_id'] or '미배정'} → {role}/{uid} ({recipient['user_name']}) · {memo}"
+            cur.execute("""update management_action set owner_role=%s,owner_user_id=%s,
+                           action_text=action_text || %s where id=%s""",
+                        (role,uid,f"\n\n[인계 {user.name} → {recipient['user_name']}] {memo}",action_id))
         management.transition_action(cur,action_id,state,user)
-    resp=http.saved(request,"조치 상태를 변경했습니다",back="/mgt/issues",data={"id":action_id})
-    audit.log_change(request,user,"F-MGT-032",f"management_action:{action_id}",f"조치 상태 · {state}")
+    resp=http.saved(request,"조치를 인계했습니다" if op == "handover" else "조치 상태를 변경했습니다",back="/mgt/issues",data={"id":action_id})
+    audit.log_change(request,user,"F-MGT-032",f"management_action:{action_id}",detail)
     return resp
 
 

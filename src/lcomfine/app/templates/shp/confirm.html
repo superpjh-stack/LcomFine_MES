@@ -23,6 +23,14 @@
   <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.no %}<a class="btn btn-ghost" href="{{ nav.path_of('SHP-020') }}">초기화</a>{% endif %}</div>
 </form>
 
+<div class="shipment-buckets" aria-label="출하 준비 상태">
+  {% for key, title, count in [('', '전체 지시', counts.all), ('ready', '확정 가능', counts.ready), ('blocked', '확인 필요', counts.blocked)] %}
+  <a class="shipment-bucket{% if readiness == key %} is-active{% endif %}" href="{{ request.url.remove_query_params('review').include_query_params(readiness=key).replace(fragment='') }}"{% if readiness == key %} aria-current="page"{% endif %}><span>{{ title }}</span><strong>{{ count }}</strong></a>
+  {% endfor %}
+</div>
+{% if review_missing %}<p class="form-errors" role="status">선택한 출하는 현재 조회 조건의 확정 대상에 없습니다. 이미 확정되었거나 취소되었을 수 있으니 최근 확정 목록과 조회 조건을 확인하세요.</p>{% endif %}
+{% if review %}{% include "shp/_review.html" %}{% endif %}
+
 <section class="panel panel--grid">
   <h2>확정 대상 <small class="muted">상태 지시 · {{ pending | length }}건 — 검사 판정 확인 후 확정</small></h2>
   {% if pending %}
@@ -33,17 +41,13 @@
     {% set ls = lines.get(r.id, []) %}
     <tr>
       <td><code>{{ r.shipment_no }}</code></td><td>{{ r.customer_name }}</td><td>{{ r.request_no | txt }}</td><td>{{ r.due_date | dt }}</td>
-      <td>{% for ln in ls %}{{ ln.lot_no }} {{ ln.qty | num(3) }} · {{ ui.chip(ln.judgement) }} · {{ ui.chip(ln.stock_status) }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+      <td>{% for ln in ls %}{{ ln.lot_no }} {{ ln.qty | num(3) }} · {{ ui.chip(ln.judgement) }} · {{ ui.chip(ln.stock_status) }}{% if ln.reasons %}<p class="shipment-reasons">{{ ln.reasons | join(" · ") }}</p>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
       <td class="num">{{ ls | sum(attribute="qty") | num(3) }}</td>
       <td>
-        {% if fn_allowed.get("F-SHP-021") %}
-          {% if r.blockers %}
-          <span class="chip chip--bad" title="{{ r.blockers | join(', ') }}">확정 불가 {{ r.blockers | length }} LOT</span>
-          {% endif %}
-          <form method="post" action="{{ nav.path_of('SHP-020') }}/{{ r.id }}/confirm" class="inline">
-            <button type="submit" class="btn btn-sm btn-primary" data-confirm="{{ r.shipment_no }} 를 확정할까요? 확정 후에는 고칠 수 없고 반품·정정 행으로만 남깁니다.">확정</button>
-          </form>
-        {% endif %}
+        {% if r.blockers %}<span class="chip chip--bad">확정 불가 {{ r.blockers | length }} LOT</span>
+        {% elif not r.ready %}<span class="chip chip--bad">할당 LOT 없음</span>
+        {% else %}<span class="chip chip--ok">확정 가능</span>{% endif %}
+        <a class="btn btn-sm{% if r.ready %} btn-primary{% endif %}" href="{{ request.url.include_query_params(review=r.id).replace(fragment='shipment-review') }}">{{ '확인 후 확정' if r.ready and fn_allowed.get('F-SHP-021') else '상세 확인' }}</a>
       </td>
     </tr>
     {% endfor %}

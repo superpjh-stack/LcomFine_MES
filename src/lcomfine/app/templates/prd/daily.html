@@ -10,6 +10,7 @@
 {% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
+  <a class="btn btn-primary" href="{{ request.url.include_query_params(view='focus') }}">현장 집중 화면</a>
   <a class="btn" href="{{ nav.path_of('PRD-020') }}?date={{ f.date or today }}">출력</a>
 {% endcall %}
 

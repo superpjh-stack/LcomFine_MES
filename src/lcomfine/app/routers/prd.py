@@ -83,10 +83,46 @@ def _sum(rows: list[dict], *keys: str) -> dict:
 @router.get(nav.path_of("PRD-010"), response_class=HTMLResponse)
 def daily(request: Request, user: rbac.User = rbac.require_screen("PRD-010")):
     f = {k: qs(request, k) for k in ("date", "equipment", "wo")}
+    if qs(request, "view") == "focus":
+        return daily_focus(request, user, f)
     rows = _daily_rows(f)
     return templating.render(request, "prd/daily.html", {
         "rows": rows, "f": f, "equipments": equipments(), "work_orders": open_work_orders(),
         "today": date.today().isoformat(), "can_w": rbac.can(user, "PRD-010", "W")}, screen_id="PRD-010")
+
+
+def daily_focus(request: Request, user: rbac.User, f: dict):
+    """선택한 지시 × 일자 × 설비의 한 행을 입력한다. 기존 등록·수정 API를 쓴다."""
+    choices, eqs = open_work_orders(), equipments()
+    picked_id = qs(request, "work_order")
+    selected = None
+    if picked_id:
+        wid = path_id(picked_id)
+        selected = next((w for w in choices if w["id"] == wid), None)
+        if selected is None:
+            raise _bad("작업지시", "현재 작업 가능한 지시가 아닙니다. 목록에서 다시 선택해 주세요.")
+    elif f["wo"]:
+        selected = next((w for w in choices if w["work_order_no"] == f["wo"]), None)
+    f["date"] = f["date"] or date.today().isoformat()
+    day = date_in(f["date"], "일자", required=True)
+    if selected and not f["equipment"]:
+        f["equipment"] = selected["equipment_code"] or ""
+    eq = next((e for e in eqs if e["code"] == f["equipment"]), None)
+    existing = None
+    if selected and eq:
+        existing = conn.q1("""select * from production_daily
+                               where work_order_id = %s and work_date = %s and equipment_code = %s""",
+                            (selected["id"], day, eq["code"]))
+    spec = None
+    if selected and rbac.can(user, "STD-010"):
+        spec = conn.q1("""select s.title, s.revision, s.content from work_order w
+                           join spec_sheet s on s.id = w.spec_sheet_id where w.id = %s""", (selected["id"],))
+    return templating.render(request, "prd/focus.html", {
+        "f": f, "work_orders": choices, "equipments": eqs, "selected": selected, "equipment": eq,
+        "existing": existing, "spec": spec,
+        "can_save": rbac.can_do(user, "F-PRD-012" if existing else "F-PRD-011"),
+        "can_print_order": rbac.can_do(user, "F-WO-024"),
+    }, screen_id="PRD-010")
 
 
 @router.post("/prd/daily")

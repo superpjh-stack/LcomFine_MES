@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
-{% import "trk/_stages.html" as st %}
 {% block help %}
 {{ ui.help_item("이 화면에서 할 일", "생산의뢰 번호 하나로 지금 어느 단계인지와 남은 수량을 봅니다. 고객이 납기를 물으면 생산부에 묻지 않고 바로 답할 수 있습니다.") }}
 {{ ui.help_item("단계", "의뢰 → 지시 → 생산 → 검사 → 제품 입고 → 출하. 도달한 단계는 초록색으로 표시됩니다.") }}
@@ -13,7 +12,7 @@
 {{ ui.screen_head(screen.name) }}
 
 {{ ui.step_guide([
-  ("의뢰번호 · 거래처 · 제품 검색", "목록에서 의뢰번호를 클릭하면 상단에 6단계 상세 진행표가 열립니다"),
+  ("의뢰번호 · 거래처 · 제품 검색", "목록에서 의뢰번호를 누르면 주문 상세와 다음 업무가 열립니다"),
   ("현재 공정 및 남은 수량 파악", "의뢰 → 지시 → 생산 → 검사 → 제품 입고 → 출하 단계별 수량 · 일자 확인"),
   ("납기 지연 · 거래처 종합 점검", "납기 임박·지연은 TRK-020, 거래처별 미수·재고 종합은 TRK-030에서 확인")
 ], next_screen_id="TRK-020", next_label="납기 현황(TRK-020) 보기") }}
@@ -28,41 +27,26 @@
   <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.request or form.q or form.customer or form.item %}<a class="btn btn-ghost" href="{{ nav.path_of('TRK-010') }}">초기화</a>{% endif %}</div>
 </form>
 
-{% if detail %}
-<section class="panel" data-request="{{ detail.request_no }}">
-  <h2>{{ detail.request_no }} · {{ detail.customer_name }} · <code>{{ detail.item_code }}</code> {{ detail.item_name }}</h2>
-  <p>지금 단계 <strong>{{ detail.current or "-" }}</strong> · 남은 수량 <strong class="num">{{ detail.remaining | num(3) }}</strong>
-    · 납기 {{ detail.due_date | dt }} (남은 일수 {{ detail.d_day }}) · {{ ui.chip(detail.status) }}</p>
-  {{ st.bar(detail, true) }}
-  <div class="grid-wrap"><table class="grid plain">
-    <thead><tr><th>단계</th><th class="num">수량</th><th>날짜</th><th>담당 부서</th></tr></thead>
-    <tbody>
-    {% for s in detail.stages %}
-    <tr{% if not s.reached %} class="dim"{% endif %}><td>{{ s.label }}</td><td class="num">{{ s.qty | num(3) if s.qty is not none else "-" }}</td>
-      <td>{{ s.on | dt }}</td><td>{{ s.dept }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
-  <h3>지시별</h3>
-  {{ ui.table([("work_order_no", "지시번호"), {"key": "order_qty", "label": "지시", "num": true}, {"key": "daily_good_qty", "label": "일보 완료", "num": true}, {"key": "receipt_qty", "label": "제품 입고", "num": true}, {"key": "shipped_qty", "label": "출하", "num": true}, ("status", "상태")], orders_of) }}
-</section>
-{% endif %}
+<div class="order-workspace{% if detail %} has-detail{% endif %}">
 
 <section class="panel panel--grid">
   <h2>의뢰 목록 <small class="muted">{{ rows | length }}건</small></h2>
   {% if rows %}
-  <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>의뢰번호</th><th>거래처</th><th>제품</th><th class="num">의뢰 수량</th><th>납기</th><th>단계</th><th>지금</th><th class="num">남은 수량</th><th>상태</th></tr></thead>
+  <div class="grid-wrap"><table class="grid order-list">
+    <thead><tr><th>주문 · 거래처</th><th>제품</th><th>납기</th><th>진행 상태</th><th class="num">미출하 잔량</th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr>
-      <td><a href="?request={{ r.request_no }}"><code>{{ r.request_no }}</code></a></td><td>{{ r.customer_name }}</td>
-      <td><code>{{ r.item_code }}</code> {{ r.item_name }}</td><td class="num">{{ r.qty | num(3) }}</td><td>{{ r.due_date | dt }}</td>
-      <td>{{ st.bar(r) }}</td><td>{{ r.current or "-" }}</td><td class="num">{{ r.remaining | num(3) }}</td><td>{{ ui.chip(r.status) }}</td>
+      <td><a href="{{ request.url.include_query_params(detail=r.request_no).replace(fragment='order-detail') }}" data-order-detail><code>{{ r.request_no }}</code></a><small>{{ r.customer_name }}</small></td>
+      <td>{{ r.item_name }}<small><code>{{ r.item_code }}</code> · 의뢰 {{ r.qty | num(3) }}</small></td>
+      <td>{{ r.due_date | dt }}<small>{% if r.status == '취소' %}{{ ui.chip('취소') }}{% elif r.done %}{{ ui.chip('출하완료') }}{% else %}{{ ui.due_chip(r.d_day) }}{% endif %}</small></td>
+      <td>{{ r.current or "수량 기록 없음" }}<small>{{ ui.chip(r.status) }}</small></td><td class="num">{{ ([r.remaining, 0] | max) | num(3) }}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
   {% else %}{{ ui.empty() }}{% endif %}
 </section>
+{% if detail %}{% include "trk/_order_detail.html" %}{% endif %}
+</div>
 {% endblock %}

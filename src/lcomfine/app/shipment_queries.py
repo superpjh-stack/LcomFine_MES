@@ -108,7 +108,8 @@ def _order_lines(order_ids: list[int]) -> dict[int, list[dict]]:
         return {}
     rows = conn.q(
         """select l.shipment_order_id, l.id, l.product_lot_id, l.location_id, l.qty, p.lot_no, i.item_code, i.item_name,
-                  loc.location_code, s.id as stock_id, s.status as stock_status
+                  loc.location_code, s.id as stock_id, s.status as stock_status,
+                  s.qty as stock_qty, s.allocated_qty as stock_allocated_qty
              from shipment_line l
              join product_lot p on p.id = l.product_lot_id
              join item i on i.id = p.item_id
