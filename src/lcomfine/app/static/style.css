@@ -2532,3 +2532,20 @@ div.home-order:hover { border-color: var(--line); background: var(--surface); tr
   .note__go > * { flex:1; }
   .note__go .btn { width:100%; min-height:44px; justify-content:center; display:inline-flex; align-items:center; }
 }
+
+/* BAS-010 품목 관리 */
+.status-pill b { margin-left:3px; }
+html:has(#item-form) { scroll-padding-top:170px; }  /* 고정 머리에 폼이 가리지 않게 — .panel--form 이 overflow:hidden 이라 scroll-margin 은 듣지 않는다 */
+.item-cell { white-space:normal; overflow-wrap:anywhere; }
+.item-cell strong, .item-cell small { display:block; }
+.item-cell strong { font-size:14.5px; }
+.grid.item-grid td { height:auto; padding-block:8px; }
+.item-ready, .item-actions { display:flex; gap:6px; align-items:center; }
+@media (max-width:700px) {
+  .grid.item-grid, .item-grid tbody { display:block; width:100%; min-width:0; }
+  .item-grid thead { display:none; }
+  .item-grid tr:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:14px 12px; border-bottom:1px solid var(--line); }
+  .grid.item-grid td { display:block; padding:0; border:0; white-space:normal; background:none; }
+  .item-grid td.item-cell, .item-grid td:last-child { flex-basis:100%; overflow-wrap:anywhere; }
+  .item-actions .btn { min-height:44px; padding-inline:16px; display:inline-flex; align-items:center; }
+}

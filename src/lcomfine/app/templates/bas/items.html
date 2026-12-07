@@ -4,6 +4,23 @@
 {# help 블록을 채우지 않는다 — 기본 목록(기능 이름 · 내 권한)의 본보기 화면 (tests/test_arch_layout.py) #}
 {% block body %}
 {% set TYPES = [("제품", "제품"), ("원자재", "원자재")] %}
+{% set path = nav.path_of('BAS-010') %}
+{% set keep = {} %}{% for k, v in form.items() if v %}{% set _ = keep.update({k: v}) %}{% endfor %}
+{% set back = path ~ ("?" ~ (keep | urlencode) if keep else "") %}
+{% macro pill(label, n, cond) %}
+{% set on = cond.get("item_type", "") == form.item_type and cond.get("use", "") == form.use and cond.get("missing", "") == form.missing %}
+{% set query = dict(cond, q=form.q) if form.q else cond %}
+<a class="status-pill{{ ' is-active' if on }}" href="{{ path }}{% if query %}?{{ query | urlencode }}{% endif %}"{% if on %} aria-current="true"{% endif %}>{{ label }} <b class="num">{{ n | num }}</b></a>
+{% endmacro %}
+{% macro unit_input(value="") %}
+<label class="field"><span>단위</span><input type="text" name="unit" list="item-units" value="{{ value or '' }}" placeholder="{{ ('예: ' ~ units[:3] | join(', ')) if units else '' }}"></label>
+<datalist id="item-units">{% for u in units %}<option value="{{ u }}">{% endfor %}</datalist>
+{% endmacro %}
+{% macro ready(label, n, screen_id, item_id) %}
+{% set cls = "chip chip--" ~ ("ok" if n else "warn") %}{% set text = label ~ (" ✓" if n else " 없음") %}
+{% if item_id and screen_visible(screen_id) %}<a class="{{ cls }}" href="{{ nav.path_of(screen_id) }}?item={{ item_id }}">{{ text }}</a>{% else %}<span class="{{ cls }}">{{ text }}</span>{% endif %}
+{% endmacro %}
+
 {% call ui.screen_head(screen.name) %}
   {% if fn_allowed.get("F-BAS-011") and not edit %}<a class="btn btn-primary" href="#item-form">＋ 품목 등록</a>{% endif %}
 {% endcall %}
@@ -13,57 +30,66 @@
   ("② 규격·단위 관리", "규격·단위·사용 여부를 관리해 입고·생산·출하의 기준이 되게 합니다.")
 ], "STD-010", "작업사양서 관리로 이동") }}
 
-<nav class="status-pills" aria-label="품목 구분 빠른 필터">
-  <a class="status-pill {{ 'is-active' if not form.item_type else '' }}" href="{{ nav.path_of('BAS-010') }}">전체</a>
-  {% for val, label in TYPES %}
-  <a class="status-pill {{ 'is-active' if form.item_type == val else '' }}" href="{{ nav.path_of('BAS-010') }}?item_type={{ val }}">{{ label }}</a>
-  {% endfor %}
-</nav>
-
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field field--grow"><span>검색</span><input type="search" name="q" value="{{ form.q }}" placeholder="품목 코드 · 품목명"></label>
-  {{ f.select("item_type", "구분", TYPES, form.item_type, blank="전체") }}
-  {{ f.select("use", "사용 여부", [("Y", "사용"), ("N", "사용 중지")], form.use, blank="전체") }}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.q or form.item_type or form.use %}<a class="btn btn-ghost" href="{{ nav.path_of('BAS-010') }}">초기화</a>{% endif %}</div>
-</form>
-
 {% if edit %}
-{% call f.form_box("품목 수정 — " ~ edit.item_code, "/bas/items/" ~ edit.id, "F-BAS-012", open=true, cancel=nav.path_of("BAS-010"), icon="✎", id="item-form") %}
-  {{ f.input("item_code", "품목 코드", edit.item_code, readonly=true) }}
+{% call f.form_box("품목 수정 — " ~ edit.item_name ~ " (" ~ edit.item_code ~ ")", "/bas/items/" ~ edit.id, "F-BAS-012", open=true, cancel=back, icon="✎", id="item-form") %}
+  {{ f.input("item_code", "품목 코드 (바꿀 수 없음)", edit.item_code, readonly=true) }}
   {{ f.input("item_name", "품목명", edit.item_name, required=true) }}
   {{ f.select("item_type", "구분", TYPES, edit.item_type, required=true, blank=none) }}
   {{ f.input("spec", "규격", edit.spec) }}
-  {{ f.input("unit", "단위", edit.unit) }}
+  {{ unit_input(edit.unit) }}
   {{ f.input("note", "비고", edit.note) }}
   {{ f.use_select(edit.use_yn) }}
 {% endcall %}
 {% else %}
 {% call f.form_box("품목 등록", "/bas/items", "F-BAS-011", open=(flash and flash.kind == "warn"), id="item-form") %}
-  {{ f.input("item_code", "품목 코드", required=true) }}
+  {{ f.input("item_code", "품목 코드", required=true, placeholder="등록 후에는 바꿀 수 없습니다") }}
   {{ f.input("item_name", "품목명", required=true) }}
-  {{ f.select("item_type", "구분", TYPES, "", required=true) }}
+  {{ f.select("item_type", "구분", TYPES, form.item_type, required=true) }}
   {{ f.input("spec", "규격") }}
-  {{ f.input("unit", "단위") }}
+  {{ unit_input() }}
   {{ f.input("note", "비고") }}
 {% endcall %}
 {% endif %}
 
+<nav class="status-pills" aria-label="품목 빠른 필터">
+  {{ pill("전체", counts.total, {}) }}
+  {% for val, label in TYPES %}{{ pill(label, counts.product if val == "제품" else counts.material, {"item_type": val}) }}{% endfor %}
+  {% if counts.stopped or form.use == "N" %}{{ pill("사용 중지", counts.stopped, {"use": "N"}) }}{% endif %}
+  {% if counts.no_unit or form.missing %}{{ pill("단위 미입력", counts.no_unit, {"missing": "unit"}) }}{% endif %}
+</nav>
+
+<form class="filters" method="get" role="search" aria-label="조회 조건">
+  <label class="field field--grow"><span>품목 찾기</span><input type="search" name="q" value="{{ form.q }}" placeholder="품목명 · 품목 코드 · 규격 일부만 입력해도 됩니다"></label>
+  {% for k in ("item_type", "use", "missing") if form[k] %}<input type="hidden" name="{{ k }}" value="{{ form[k] }}">{% endfor %}
+  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if keep %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
+</form>
+
 <section class="panel panel--grid">
-  <h2>품목 목록 <small class="muted">{{ rows | length }}건</small></h2>
+  <h2>품목 목록 <small class="muted">{{ rows | length | num }}건{% if rows | length == 1000 %}(최대 1,000건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
   {% if rows %}
-  <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>품목 코드</th><th>품목명</th><th>구분</th><th>규격</th><th>단위</th><th>사용</th><th>비고</th><th></th></tr></thead>
+  <div class="grid-wrap"><table class="grid item-grid">
+    <thead><tr><th>품목</th><th>구분</th><th>단위</th><th>생산 준비</th><th>사용</th>{% if fn_allowed.get("F-BAS-012") or fn_allowed.get("F-BAS-013") %}<th>관리</th>{% endif %}</tr></thead>
     <tbody>
     {% for r in rows %}
-    <tr>
-      <td><code>{{ r.item_code }}</code></td><td>{{ r.item_name }}</td><td>{{ r.item_type }}</td>
-      <td>{{ r.spec | txt }}</td><td>{{ r.unit | txt }}</td><td>{{ f.use_chip(r.use_yn) }}</td><td>{{ r.note | txt }}</td>
-      <td>{% if fn_allowed.get("F-BAS-012") %}<a class="btn btn-sm" href="?edit={{ r.id }}">수정</a>{% endif %}
-          {{ f.del_btn("/bas/items/" ~ r.id ~ "/delete", "F-BAS-013") }}</td>
+    <tr class="{{ 'is-selected' if edit and edit.id == r.id }}{{ ' dim' if r.use_yn != 'Y' }}">
+      <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }}{% if r.spec %} · {{ r.spec }}{% endif %}</small>{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}</td>
+      <td>{{ r.item_type }}</td>
+      <td>{% if r.unit and r.unit.strip() %}{{ r.unit }}{% else %}<span class="chip chip--warn">단위 미입력</span>{% endif %}</td>
+      <td>{% if r.item_type == "제품" %}<span class="item-ready">{{ ready("사양", r.spec_n, "STD-010", r.id) }}{{ ready("시안", r.artwork_n, "STD-040", r.id) }}{{ ready("판", r.plate_n, "STD-030", none) }}</span>{% else %}<span class="muted">-</span>{% endif %}</td>
+      <td>{{ f.use_chip(r.use_yn) }}</td>
+      {% if fn_allowed.get("F-BAS-012") or fn_allowed.get("F-BAS-013") %}
+      <td><span class="item-actions">
+        {% if fn_allowed.get("F-BAS-012") %}<a class="btn btn-sm" href="{{ path }}?{{ dict(keep, edit=r.id) | urlencode }}#item-form" aria-label="{{ r.item_name }} 수정">수정</a>{% endif %}
+        {% if r.use_yn != "Y" and fn_allowed.get("F-BAS-012") %}<form method="post" action="/bas/items/{{ r.id }}" class="inline">{% for k in ("item_name", "item_type", "spec", "unit", "note") %}<input type="hidden" name="{{ k }}" value="{{ r[k] or '' }}">{% endfor %}<input type="hidden" name="use_yn" value="Y"><button type="submit" class="btn btn-sm">다시 사용</button></form>{% endif %}
+        {% if not r.used %}{{ f.del_btn("/bas/items/" ~ r.id ~ "/delete", "F-BAS-013", confirm="「" ~ r.item_name ~ "」 품목을 삭제할까요? 되돌릴 수 없습니다.") }}
+        {% elif r.use_yn == "Y" %}{{ f.del_btn("/bas/items/" ~ r.id ~ "/delete", "F-BAS-013", label="사용 중지", confirm="「" ~ r.item_name ~ "」 품목을 사용 중지할까요? 입고·출하 지시에서 고를 수 없게 됩니다. 기존 기록은 남고, 언제든 다시 사용할 수 있습니다.") }}{% endif %}
+      </span></td>
+      {% endif %}
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% elif keep %}{{ ui.empty("미수집 — 조건에 맞는 품목이 없습니다. 검색어를 줄이거나 「초기화」를 눌러 주세요.") }}
+  {% else %}{{ ui.empty("미수집 — 등록된 품목이 없습니다.") }}{% endif %}
 </section>
 {% endblock %}

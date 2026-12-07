@@ -42,6 +42,18 @@ def referencing(cur, table: str, id_: int) -> list[str]:
     return sorted(set(hits))
 
 
+def referenced_ids(table: str, ids: list[int]) -> set[int]:
+    """목록용 — 주어진 행 중 어딘가에서 쓰이고 있는 것(`referencing` 과 같은 FK). 지우면 「사용 중지」가 될 행이다."""
+    hits: set[int] = set()
+    for fk in conn.q("""select c.conrelid::regclass::text as tbl, a.attname as col
+                          from pg_constraint c
+                          join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+                         where c.contype = 'f' and c.confrelid = %s::regclass and array_length(c.conkey, 1) = 1""", (table,)):
+        hits.update(r["id"] for r in conn.q(
+            f'select distinct "{fk["col"]}" as id from {fk["tbl"]} where "{fk["col"]}" = any(%s)', (ids,)))
+    return hits
+
+
 def remove_or_disable(cur, table: str, id_: int, user, *, extra_refs: list[str] | None = None) -> str:
     """참조가 있으면 `use_yn = 'N'`(사용 중지), 없으면 지운다. 반환 = 「사용 중지」 | 「삭제」."""
     refs = referencing(cur, table, id_) + list(extra_refs or [])
@@ -59,19 +71,34 @@ ITEM_TYPES = ("제품", "원자재")
 
 @router.get(nav.path_of("BAS-010"), response_class=HTMLResponse)
 def items(request: Request, q: str | None = None, item_type: str | None = None, use: str | None = None,
-          edit: str | None = None, user: rbac.User = rbac.require_screen("BAS-010")):
-    """F-BAS-014 품목 조회 — 코드·이름·사용 여부로 검색."""
+          missing: str | None = None, edit: str | None = None, user: rbac.User = rbac.require_screen("BAS-010")):
+    """F-BAS-014 품목 조회 — 코드·이름·규격·사용 여부로 검색. `missing=unit` 은 단위가 빈 품목만. 사용 중지는 맨 뒤."""
+    miss = choice(missing, "빠진 정보", ("unit",), required=False)
+    search = "(%(q)s::text is null or item_code ilike %(q)s or item_name ilike %(q)s or spec ilike %(q)s)"
+    params = {"q": like(q), "t": s(item_type, "구분"), "u": s(use, "사용 여부"), "m": miss}
     rows = conn.q(
-        """select id, item_code, item_name, item_type, spec, unit, note, use_yn, updated_at
-             from item
-            where (%(q)s::text is null or item_code ilike %(q)s or item_name ilike %(q)s)
-              and (%(t)s::text is null or item_type = %(t)s)
-              and (%(u)s::text is null or use_yn = %(u)s)
-            order by item_code limit 1000""",
-        {"q": like(q), "t": s(item_type, "구분"), "u": s(use, "사용 여부")})
+        f"""select i.id, i.item_code, i.item_name, i.item_type, i.spec, i.unit, i.note, i.use_yn, i.updated_at,
+                   (select count(*) from spec_sheet x where x.item_id = i.id and x.use_yn = 'Y') as spec_n,
+                   (select count(*) from artwork x where x.item_id = i.id and x.use_yn = 'Y') as artwork_n,
+                   (select count(*) from plate x where x.item_id = i.id and x.use_yn = 'Y') as plate_n
+              from item i
+             where {search}
+               and (%(t)s::text is null or item_type = %(t)s)
+               and (%(u)s::text is null or use_yn = %(u)s)
+               and (%(m)s::text is null or coalesce(trim(unit), '') = '')
+             order by use_yn desc, item_code limit 1000""", params)
+    used = referenced_ids("item", [r["id"] for r in rows])
+    for r in rows:
+        r["used"] = r["id"] in used
+    counts = conn.q1(f"""select count(*) as total, count(*) filter (where item_type = '제품') as product,
+                                count(*) filter (where item_type = '원자재') as material,
+                                count(*) filter (where use_yn = 'N') as stopped,
+                                count(*) filter (where coalesce(trim(unit), '') = '') as no_unit
+                           from item where {search}""", params)
+    units = [r["unit"] for r in conn.q("select distinct unit from item where coalesce(trim(unit), '') <> '' order by unit")]
     return templating.render(request, "bas/items.html",
-                             {"rows": rows, "edit": edit_row("item", edit), "types": ITEM_TYPES,
-                              "form": {"q": q or "", "item_type": item_type or "", "use": use or ""}},
+                             {"rows": rows, "edit": edit_row("item", edit), "types": ITEM_TYPES, "counts": counts, "units": units,
+                              "form": {"q": q or "", "item_type": item_type or "", "use": use or "", "missing": miss or ""}},
                              screen_id="BAS-010")
 
 
