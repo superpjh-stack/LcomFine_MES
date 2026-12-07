@@ -2345,18 +2345,12 @@ div.home-order:hover { border-color: var(--line); background: var(--surface); tr
 }
 
 /* 1차 UX — 업무 우선순위, 입력 피드백, 목록 맥락 */
-.work-brief { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:20px 24px; border:1px solid var(--line); border-left:4px solid var(--brand); border-radius:var(--r-lg); background:var(--surface); }
-.work-brief strong { font-size:20px; }
-.work-brief p { margin:6px 0 0; }
-.work-brief > span { font-size:13px; flex-shrink:0; }
 .task-inbox__head { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .task-inbox__head h2 { margin:0; }
 .task-inbox__row { display:flex; justify-content:space-between; align-items:center; gap:20px; padding:16px 0; border-top:1px solid var(--line); }
 .task-inbox__row p { margin:8px 0 4px; font-weight:600; overflow-wrap:anywhere; }
 .task-inbox__row > a { flex-shrink:0; }
 .task-card { display:flex; flex-direction:column; align-items:flex-start; gap:8px; }
-.task-card__action { margin-top:auto; white-space:normal; text-align:left; }
-.task-card__state { font-size:13px; }
 .save-notice { position:fixed; z-index:140; bottom:24px; right:24px; display:flex; align-items:center; gap:16px; max-width:min(560px, calc(100vw - 32px)); padding:16px 20px; border:1px solid var(--ok); border-left:4px solid var(--ok); border-radius:var(--r-lg); background:var(--surface); color:var(--ink); box-shadow:var(--shadow-md); }
 .save-notice > span { overflow-wrap:anywhere; }
 .save-notice .btn { flex-shrink:0; }
@@ -2368,8 +2362,6 @@ div.home-order:hover { border-color: var(--line); background: var(--surface); tr
 .grid tbody tr.is-selected > td { background:var(--brand-soft); }
 .grid tbody tr.is-selected > td:first-child { box-shadow:inset 3px 0 var(--brand); }
 @media (max-width:900px) {
-  .work-brief { align-items:flex-start; flex-direction:column; }
-  .work-brief > span { flex-shrink:1; }
   .task-inbox__head { flex-wrap:wrap; }
   .save-notice { bottom:16px; right:16px; }
 }
@@ -2378,13 +2370,7 @@ div.home-order:hover { border-color: var(--line); background: var(--surface); tr
   .task-inbox__row > a { width:100%; }
 }
 
-.work-brief__links { display:grid; gap:8px; flex-shrink:0; font-size:13px; }
 #due-tasks, #pending-tasks { scroll-margin-top:120px; }
-@media (max-width:560px) {
-  .task-overview .task-card { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px 12px; padding:14px; }
-  .task-overview .task-card .kpi__value { grid-column:2; grid-row:1 / 3; font-size:28px; }
-  .task-overview .task-card .kpi__note, .task-overview .task-card__action { grid-column:1 / -1; }
-}
 
 /* 2차 UX: 주문 상세, 현장 집중 입력, 출하 전 검토 */
 .eyebrow { color:var(--muted); font-size:13px; font-weight:600; }
@@ -2501,3 +2487,48 @@ div.home-order:hover { border-color: var(--line); background: var(--surface); tr
 }
 
 [data-exception-table] .grid td.wrap { min-width:240px; max-width:400px; }
+
+/* HOME-010 내 할 일 — 급한 순 목록 */
+.todos { list-style:none; margin:0; padding:0; }
+.todo { display:grid; grid-template-columns:120px minmax(0,1fr) 190px 120px; align-items:center; gap:16px; padding:12px; border-top:1px solid var(--line); border-left:4px solid transparent; }
+.todo--late { border-left-color:var(--bad); }
+.todo--soon { border-left-color:var(--warn); }
+.todo:hover { background:var(--hover); }
+.todo__due, .todo__main, .todo__kind { display:grid; gap:3px; justify-items:start; min-width:0; }
+.todo__main strong { font-size:15.5px; }
+.todo__main > * { overflow-wrap:anywhere; }
+.todo__kind { font-size:13.5px; }
+.todo__go { justify-content:center; text-align:center; white-space:nowrap; }
+.todo-sum { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0 14px; }
+.todo-panel .kpi-more { margin-top:12px; }
+.task-card.is-picked { border-color:var(--brand); }
+.task-card__links { display:flex; flex-wrap:wrap; gap:4px 14px; margin-top:auto; font-size:13px; }
+.panel--fold:has(> .fold-body) { padding:0; }
+.fold-body { padding:14px 20px 18px; }
+@media (max-width:700px) {
+  .todo { grid-template-columns:minmax(0,1fr) auto; gap:8px 12px; padding:12px 8px; }
+  .todo__main { grid-column:1 / -1; grid-row:1; }
+  .todo__due, .todo__kind { grid-column:1; }
+  .todo__due { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+  .todo__go { grid-column:2; grid-row:2 / 4; min-height:44px; display:inline-flex; align-items:center; }
+}
+
+/* HOME-020 알림함 — 종류별 묶음 */
+.note-jump { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 16px; }
+.note-jump strong { font-size:17px; }
+.note-jump__links { display:flex; flex-wrap:wrap; gap:6px; }
+.note-kind { scroll-margin-top:120px; }
+.note-kind--urgent { border-left:4px solid var(--bad); }
+.notes { list-style:none; margin:0; padding:0; }
+.note { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 4px; border-top:1px solid var(--line); }
+.note:hover { background:var(--hover); }
+.note__main { display:grid; gap:3px; min-width:0; overflow-wrap:anywhere; }
+.note__main strong { font-weight:600; }
+.note__main .muted { font-size:13px; }
+.note__go { display:flex; gap:8px; flex-shrink:0; }
+.note__go .btn { white-space:nowrap; }
+@media (max-width:700px) {
+  .note { align-items:stretch; flex-direction:column; gap:10px; }
+  .note__go > * { flex:1; }
+  .note__go .btn { width:100%; min-height:44px; justify-content:center; display:inline-flex; align-items:center; }
+}

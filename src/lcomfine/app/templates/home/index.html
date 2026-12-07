@@ -2,7 +2,7 @@
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
 {% block help %}
-{{ ui.help_item("이 화면에서 할 일", "내 부서가 처리할 대기 건을 숫자로 봅니다. 카드에서 해당 업무 화면으로 이동합니다. 조건이 연결된 카드는 대기 건을 바로 보여 줍니다.") }}
+{{ ui.help_item("이 화면에서 할 일", "맨 위 목록을 위에서부터 처리합니다. 오른쪽 단추를 누르면 그 건의 처리 화면이 열립니다. 한 가지 업무만 보려면 아래 카드의 「이것만 보기」를 누릅니다.") }}
 {{ ui.help_item("숫자 보는 법", "화면을 열 때마다 새로 셉니다. 「미수집」은 셀 데이터가 아직 없다는 뜻이고, 0 으로 바꿔 적지 않습니다.") }}
 {{ f.next("HOME-020", "다른 부서가 보낸 알림 확인") }}
 {{ f.next("TRK-020", "납기 임박 · 지연 전체 보기") }}
@@ -10,43 +10,63 @@
 {% block body %}
 {% set seen = [] %}{% for node in bundles %}{% for m in node.menus %}{% for x in m.screens %}{% set _ = seen.append(x.screen_id) %}{% endfor %}{% endfor %}{% endfor %}
 {% call ui.screen_head(screen.name, sub=user.role_name) %}
-  <a class="btn" href="{{ nav.path_of('HOME-020') }}">알림함</a>
+  <a class="btn" href="{{ nav.path_of('HOME-020') }}">알림함{% if task_count %} {{ task_count | num }}{% endif %}</a>
   {% set prog = dash_screens | selectattr("screen_id", "equalto", "RPT-070") | first %}{% if prog %}<a class="btn btn-primary" href="{{ prog.path }}">수주별 진행현황 보기 →</a>{% endif %}
 {% endcall %}
 
-<section class="work-brief" aria-label="업무 시작 안내">
-  <div><strong>오늘은 여기서 시작하세요</strong><p>납기 주의 건과 부서 미처리 알림을 확인한 뒤 업무를 이어가세요.</p></div>
-  <div class="work-brief__links"><span class="muted">{{ now }} 조회 기준</span><div><a class="btn btn-sm" href="#due-tasks">납기 주의 건</a> <a class="btn btn-sm" href="#pending-tasks">부서 알림 {{ task_count }}건</a></div></div>
+{% macro work_row(r) %}
+<li class="todo{% if r.d_day is not none and r.d_day < 0 %} todo--late{% elif r.d_day is not none and r.d_day <= 3 %} todo--soon{% endif %}" data-work="{{ r.key }}">
+  <span class="todo__due">{% if r.d_day is none %}<span class="muted">납기 없음</span>{% else %}{{ ui.due_chip(r.d_day) }}<small class="muted">{{ r.due_date | dt }}</small>{% endif %}</span>
+  <span class="todo__main"><strong>{{ r.what or r.title }}</strong><span class="muted">{{ [r.who, r.ref] | select | join(" · ") }}</span></span>
+  <span class="todo__kind">{% if groups | length > 1 %}<small class="muted">{{ r.dept }}</small>{% endif %}{{ r.title }}</span>
+  <a class="btn btn-sm todo__go" href="{{ r.href }}" aria-label="{{ r.ref }} {{ r.verb }}">{{ r.verb }} →</a>
+</li>
+{% endmacro %}
+{% macro card(c) %}
+<div class="kpi task-card{% if picked and picked.key == c.key %} is-picked{% endif %}" data-card="{{ c.title }}">
+  <span class="kpi__label">{{ c.title }}</span>
+  <strong class="kpi__value num">{% if c.count is none %}<span class="kpi__none">미수집</span>{% elif c.count is string %}{{ ui.undecided_text(c.count) }}{% else %}{{ c.count | num }}{% endif %}</strong>
+  {% if c.note and c.screen.screen_id != "RPT-080" %}<span class="kpi__note">{{ c.note }}</span>{% endif %}
+  <span class="task-card__links">{% if c.count is number and c.count > 0 %}<a href="{{ nav.path_of('HOME-010') }}?task={{ c.key }}#work"{% if picked and picked.key == c.key %} aria-current="true"{% endif %}>이것만 보기</a>{% endif %}
+  {% if c.href %}<a href="{{ c.href }}">{{ c.screen.name }} →</a>{% else %}<span class="muted">이 부서는 열 수 없는 화면</span>{% endif %}</span>
+</div>
+{% endmacro %}
+
+<section class="panel todo-panel" id="work">
+  <div class="task-inbox__head">
+    <h2>{{ picked.title if picked else ("급한 일부터 처리하세요" if work else "처리할 일") }} <small class="muted">{{ work | length | num }}건</small></h2>
+    {% if picked %}<a class="btn btn-sm" href="{{ nav.path_of('HOME-010') }}">← 전체 할 일</a>{% endif %}
+  </div>
+  {% if work %}
+  <p class="todo-sum">{% if urgency.late %}<span class="chip chip--bad">지연 {{ urgency.late | num }}건</span> {% endif %}{% if urgency.today %}<span class="chip chip--warn">오늘 납기 {{ urgency.today | num }}건</span> {% endif %}{% if urgency.soon %}<span class="chip chip--warn">3일 안에 {{ urgency.soon | num }}건</span> {% endif %}<span class="muted">{{ now }} 기준 · 납기가 빠른 순</span></p>
+  <ol class="todos">{% for r in work[:3] %}{{ work_row(r) }}{% endfor %}</ol>
+  {% if work | length > 3 %}
+  <details class="kpi-more"><summary>{{ ([work | length, 100] | min) - 3 }}건 더 보기</summary>
+    <ol class="todos" start="4">{% for r in work[3:100] %}{{ work_row(r) }}{% endfor %}</ol>
+    {% if work | length > 100 %}<p class="muted">급한 순 100건까지 보여 줍니다. 나머지는 아래 업무별 화면에서 확인하세요.</p>{% endif %}
+  </details>
+  {% endif %}
+  {% else %}{{ ui.empty("지금 건별로 처리할 일이 없습니다. 아래 업무별 현황을 확인하세요.") }}{% endif %}
 </section>
 
 {% for g in groups %}
+{% set ns = namespace(on=[], off=[]) %}
+{% for c in g.cards %}{% if c.count is number and c.count == 0 or c.count is none %}{% set ns.off = ns.off + [c] %}{% else %}{% set ns.on = ns.on + [c] %}{% endif %}{% endfor %}
 <section class="panel task-overview" data-dept="{{ g.dept }}">
-  <h2>{{ g.dept }} 업무 현황</h2>
-  <div class="kpis">
-    {% for c in g.cards %}
-    <div class="kpi kpi--hero task-card" data-card="{{ c.title }}">
-      <span class="kpi__label">{% if c.href %}<a href="{{ c.href }}">{{ c.title }} <span aria-hidden="true">→</span></a>{% else %}{{ c.title }}{% endif %}</span>
-      <strong class="kpi__value num">{% if c.count is none %}<span class="kpi__none">미수집</span>{% elif c.count is string %}{{ ui.undecided_text(c.count) }}{% else %}{{ c.count | num }}{% endif %}</strong>
-      <span class="task-card__state">{% if c.count is number %}{% if c.count > 0 %}<span class="chip chip--warn">확인할 항목 있음</span>{% else %}<span class="chip chip--muted">해당 항목 없음</span>{% endif %}{% else %}<span class="muted">집계 기준 확인 필요</span>{% endif %}</span>
-      {% if c.screen.screen_id == "RPT-080" %}
-      <span class="kpi__note">{% if c.href %}<a href="{{ c.href }}">{{ c.screen.name }} 대시보드 →</a>{% else %}{{ c.screen.name }} 대시보드{% endif %}</span>
-      {% else %}
-      <span class="kpi__note">{{ c.screen.name }}{% if c.note %} · {{ c.note }}{% endif %}{% if not c.href %} · 이 부서는 열 수 없는 화면{% endif %}</span>
-      {% endif %}
-      {% if c.href %}<a class="btn btn-sm task-card__action" href="{{ c.href }}">{{ c.screen.name }} 열기 →</a>{% endif %}
-    </div>
-    {% endfor %}
-  </div>
+  <h2>{{ g.dept }} 업무별 현황</h2>
+  {% if ns.on %}<div class="kpis">{% for c in ns.on %}{{ card(c) }}{% endfor %}</div>{% endif %}
+  {% if ns.off %}<details class="kpi-more"><summary>대기 없음 · 미수집 {{ ns.off | length }}개</summary><div class="kpis">{% for c in ns.off %}{{ card(c) }}{% endfor %}</div></details>{% endif %}
 </section>
 {% endfor %}
 
-{% if screen_visible('MGT-030') %}
+{% if assigned %}
 <section class="panel"><div class="task-inbox__head"><h2>내 담당 조치 · 인수인계</h2><a class="btn btn-sm" href="{{ nav.path_of('MGT-030') }}?scope=mine">내 담당 전체 보기</a></div>
-{% for a in assigned %}<article class="task-inbox__row"><div><strong>{{ a.action_text.split('\n')[0] }}</strong><p class="muted">기한 {{ a.due_date | dt }} · {{ a.status }}</p></div><a class="btn btn-sm" href="{{ nav.path_of('MGT-030') }}?scope=mine#action-{{ a.id }}">확인·인계</a></article>{% else %}<p class="muted">현재 나에게 배정된 미완료 조치가 없습니다.</p>{% endfor %}<small class="muted">기한순 최대 5건 · 위험·조치에 연결된 업무</small>
+{% for a in assigned %}<article class="task-inbox__row"><div><strong>{{ a.action_text.split('\n')[0] }}</strong><p class="muted">기한 {{ a.due_date | dt }} · {{ a.status }}</p></div><a class="btn btn-sm" href="{{ nav.path_of('MGT-030') }}?scope=mine#action-{{ a.id }}">확인·인계</a></article>{% endfor %}<small class="muted">기한순 최대 5건 · 위험·조치에 연결된 업무</small>
 </section>{% endif %}
 
-<section class="panel task-inbox" id="pending-tasks">
-  <div class="task-inbox__head"><h2>부서 미처리 알림 <small class="muted">{{ task_count }}건</small></h2><a class="btn btn-sm" href="{{ nav.path_of('HOME-020') }}">알림함 전체 보기</a></div>
+<details class="panel panel--fold task-inbox" id="pending-tasks">
+  <summary><h2>부서 미처리 알림</h2><small class="muted">{{ task_count | num }}건</small></summary>
+  <div class="fold-body">
   <p class="muted">납기 알림 우선 · 나머지는 최신순. 내용은 알림 발생 당시 기준이며, 현재 상태는 업무 화면에서 확인하세요.</p>
   {% for task in tasks %}
   <article class="task-inbox__row">
@@ -55,11 +75,14 @@
     <a class="btn btn-sm" href="{{ task.link }}">업무 확인 →</a>
   </article>
   {% else %}{{ ui.empty("현재 권한으로 확인할 미처리 부서 알림이 없습니다. 업무 현황도 확인해 주세요.") }}{% endfor %}
-  {% if task_count > 3 %}<p class="muted">우선 3건 표시 · 나머지는 알림함에서 확인하세요.</p>{% endif %}
-</section>
+  {% if task_count > 3 %}<p class="muted">우선 3건 표시 · 나머지는 <a href="{{ nav.path_of('HOME-020') }}">알림함</a>에서 확인하세요.</p>{% endif %}
+  </div>
+</details>
 
-<section class="panel" id="due-tasks">
-  <h2>납기 임박·지연 <small class="muted">D-7 이내 · 미출하 · 빠른 납기순 최대 50건</small>{% if can_due %} <a class="btn btn-sm" href="{{ nav.path_of('TRK-020') }}">납기 현황</a>{% endif %}</h2>
+<details class="panel panel--fold" id="due-tasks"{% if not work and not picked %} open{% endif %}>
+  <summary><h2>전체 납기 임박·지연</h2><small class="muted">7일 이내 · 미출하 {{ due | length }}건{% if due | length == 50 %}(최대 50건){% endif %}</small></summary>
+  <div class="fold-body">
+  {% if can_due %}<p><a class="btn btn-sm" href="{{ nav.path_of('TRK-020') }}">납기 현황 →</a></p>{% endif %}
   {% if due %}
   <div class="grid-wrap"><table class="grid">
     <thead><tr><th>의뢰번호</th><th>거래처</th><th>제품</th><th>납기</th><th class="num">납기 상태</th><th class="num">의뢰 수량</th><th class="num">출하</th><th>상태</th></tr></thead>
@@ -75,12 +98,12 @@
     </tbody>
   </table></div>
   {% else %}{{ ui.empty("납기 7일 이내 미출하 의뢰가 없습니다.") }}{% endif %}
-</section>
+  </div>
+</details>
 
-
-
-<section class="panel">
-  <h2>오늘 처리한 건 <small class="muted">{{ user.login_id }}</small></h2>
+<details class="panel panel--fold">
+  <summary><h2>오늘 처리한 건</h2><small class="muted">{{ today | length }}건</small></summary>
+  <div class="fold-body">
   {% if today %}
   <div class="grid-wrap"><table class="grid">
     <thead><tr><th>시각</th><th>화면</th><th>내용</th></tr></thead>
@@ -92,5 +115,6 @@
     </tbody>
   </table></div>
   {% else %}{{ ui.empty("오늘 처리한 기록이 아직 없습니다.") }}{% endif %}
-</section>
+  </div>
+</details>
 {% endblock %}

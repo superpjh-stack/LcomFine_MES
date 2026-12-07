@@ -8,9 +8,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Callable
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
@@ -72,7 +72,7 @@ CARDS: dict[str, tuple[Card, ...]] = {
     "SL": (
         Card("sl_confirm", "단가·납기 확인이 필요한 의뢰", "WO-010", "status=확인대기",
              "select count(*) as n from production_request where status = '확인대기'"),
-        Card("sl_due_d3", "납기 D-3 미출하", "TRK-020", "bucket=D-3", _DUE_D3),
+        Card("sl_due_d3", "납기 D-3 미출하", "TRK-020", "", _DUE_D3),
         Card("sl_ship_ready", "판정 끝난 출하 대기", "SHP-010", "", _AVAILABLE_PRODUCT, "가용 제품 LOT"),
     ),
     "PR": (
@@ -145,6 +145,105 @@ def cards_for(user: rbac.User) -> list[dict]:
                           "href": (sc.path + (f"?{cd.query}" if cd.query else "")) if allowed else None})
         out.append({"dept": name, "cards": items})
     return out
+
+
+@dataclass(frozen=True)
+class Work:
+    """카드 한 장의 「건별 할 일」 — 조건은 같은 카드의 건수 질의와 같다(tests/test_home_worklist.py 가 대조한다)."""
+    verb: str                # 쓰기 권한이 있을 때의 단추 글자
+    query: str               # 그 건을 여는 조회 인자 — {ref} 는 번호, {item_id} 는 제품
+    sql: str                 # ref · request_id · item_id · what · who · due_date 를 내는 SELECT
+    screen_id: str = ""      # 비우면 카드의 처리 화면
+
+
+def _req_sql(cond: str) -> str:
+    return f"""select r.request_no as ref, r.id as request_id, r.item_id, null as what, null as who, null::date as due_date
+                 from production_request r where {cond}"""
+
+
+def _wo_sql(cond: str) -> str:
+    return f"""select w.work_order_no as ref, w.request_id, w.item_id, i.item_name as what, null as who, null::date as due_date
+                 from work_order w join item i on i.id = w.item_id where w.status in ('발행', '진행') and {cond}"""
+
+
+def _product_lot_sql(cond: str) -> str:
+    return f"""select p.lot_no as ref, w.request_id, p.item_id, i.item_name as what, null as who, null::date as due_date
+                 from product_lot p join work_order w on w.id = p.work_order_id join item i on i.id = p.item_id
+                where exists (select 1 from lot_stock s where s.lot_kind = '제품' and s.lot_id = p.id and {cond})"""
+
+
+_SHIP_READY = Work("출하 지시", "lot={ref}", _product_lot_sql("s.status = '가용' and s.qty - s.allocated_qty > 0"))
+
+#: 카드 key → 건별 할 일. 여기 없는 카드(회계부)는 건수 한 줄로 목록에 선다.
+WORKS: dict[str, Work] = {
+    "sl_confirm": Work("의뢰 확인", "q={ref}&status=확인대기", _req_sql("r.status = '확인대기'")),
+    "sl_due_d3": Work("진행 확인", "request={ref}", _req_sql(
+        f"r.status <> '취소' and r.due_date <= current_date + 3 and {_SHIPPED} < r.qty"), "TRK-010"),
+    "sl_ship_ready": _SHIP_READY,
+    "pr_wait_order": Work("지시서 작성", "request_no={ref}", _req_sql("r.status = '확정'")),
+    "pr_wait_issue": Work("자재 불출", "wo={ref}", _wo_sql(
+        """not exists (select 1 from material_issue_line l join material_issue h on h.id = l.issue_id
+                        and h.canceled_at is null where l.work_order_id = w.id)""")),
+    "pr_incoming": Work("입고검사", "lot={ref}&status=검사대기",
+        """select m.lot_no as ref, null::bigint as request_id, m.item_id, i.item_name as what, rc.supplier_name as who,
+                  null::date as due_date
+             from material_lot m join item i on i.id = m.item_id join material_receipt rc on rc.id = m.receipt_id
+            where exists (select 1 from lot_stock s where s.lot_kind = '원자재' and s.lot_id = m.id
+                             and s.status = '검사대기' and s.qty > 0)"""),
+    "pr_product": Work("제품검사", "lot={ref}&status=검사대기", _product_lot_sql("s.status = '검사대기' and s.qty > 0")),
+    "pr_no_daily": Work("일보 입력", "view=focus&wo={ref}", _wo_sql(
+        "not exists (select 1 from production_daily d where d.work_order_id = w.id)")),
+    "sh_wait_confirm": Work("출하 확정", "no={ref}",
+        """select o.shipment_no as ref, o.request_id, null::bigint as item_id, null as what, c.customer_name as who, o.due_date
+             from shipment_order o join customer c on c.id = o.customer_id where o.status = '지시'"""),
+    "sh_judged": _SHIP_READY,
+    "ds_no_artwork": Work("시안 등록", "item={item_id}", _req_sql(
+        """r.status <> '취소' and not exists (select 1 from artwork a where a.item_id = r.item_id and a.use_yn = 'Y')""")),
+    "ds_plate": Work("판 준비", "", _wo_sql(
+        "not exists (select 1 from plate p where p.item_id = w.item_id and p.use_yn = 'Y')")),
+}
+
+
+def work_list(user: rbac.User, groups: list[dict], task: str = "") -> list[dict]:
+    """건별 할 일 — 급한 순(지연 → 납기 빠른 순 → 납기 없음). task = 카드 key 면 그 업무만 전부.
+
+    전체 보기에서는 한 건이 한 줄이다: 같은 번호(지시 · LOT · 의뢰)는 앞 단계 업무만, 「납기 D-3」은 같은 의뢰의
+    다른 할 일이 없을 때만 남긴다. 열 수 없는 화면의 일은 넣지 않는다."""
+    reqs = {r["id"]: r for r in conn.q(
+        f"""select r.id, r.request_no, c.customer_name, i.item_name, r.due_date, {_SHIPPED} < r.qty as unshipped
+              from production_request r join customer c on c.id = r.customer_id join item i on i.id = r.item_id""")}
+    today, rows, seen = date.today(), [], set()
+    for g in groups:
+        for c in g["cards"]:
+            if task and c["key"] != task:
+                continue
+            w = WORKS.get(c["key"])
+            base = {"key": c["key"], "title": c["title"], "dept": g["dept"], "request_no": None, "due_date": None, "d_day": None}
+            if w is None:                                   # 건별로 펼칠 수 없는 카드 — 건수 한 줄
+                if isinstance(c["count"], int) and c["count"] > 0 and c["href"]:
+                    rows.append({**base, "ref": f"{c['count']:,}건", "what": c["screen"].name, "who": None,
+                                 "href": c["href"], "verb": "확인"})
+                continue
+            sid = w.screen_id or c["screen"].screen_id
+            if not rbac.can(user, sid):
+                continue
+            verb = w.verb if rbac.can(user, sid, "W") or sid.startswith("TRK") else "보기"
+            for r in conn.q(w.sql):
+                if not task and r["ref"] in seen and c["key"] != "sl_due_d3":
+                    continue
+                seen.add(r["ref"])
+                rq = reqs.get(r["request_id"]) or {}
+                # 이미 다 출하한 의뢰의 납기는 급하지 않다 — 출하 지시는 자기 납기를 쓴다
+                due = r["due_date"] or (rq.get("due_date") if rq.get("unshipped") else None)
+                query = w.query.format(ref=quote(str(r["ref"]), safe=""), item_id=r["item_id"])
+                rows.append({**base, "ref": r["ref"], "request_no": rq.get("request_no"),
+                             "what": r["what"] or rq.get("item_name"), "who": r["who"] or rq.get("customer_name"),
+                             "due_date": due, "d_day": (due - today).days if due else None, "verb": verb,
+                             "href": nav.path_of(sid) + (f"?{query}" if query else "")})
+    if not task:
+        busy = {r["request_no"] for r in rows if r["key"] != "sl_due_d3"}
+        rows = [r for r in rows if r["key"] != "sl_due_d3" or r["request_no"] not in busy]
+    return sorted(rows, key=lambda r: (r["d_day"] is None, r["d_day"] or 0))
 
 
 def pending_tasks(user: rbac.User) -> list[dict]:
@@ -263,48 +362,115 @@ def home_progress(limit: int = 10, *, customer_id: int | None = None, status: st
 
 
 @router.get(nav.path_of("HOME-010"), response_class=HTMLResponse)
-def my_work(request: Request, user: rbac.User = rbac.require_screen("HOME-010")):
-    """F-HOME-011 내 할 일 — 부서별 대기 카드 · 납기 임박·지연 · 오늘 처리한 건(자기 로그인의 변경 로그)."""
+def my_work(request: Request, task: str | None = None, user: rbac.User = rbac.require_screen("HOME-010")):
+    """F-HOME-011 내 할 일 — 급한 순 할 일 목록(`?task=` 카드 key 로 한 업무만) · 부서별 대기 카드 · 납기 임박·지연 · 오늘 처리한 건(자기 로그인의 변경 로그)."""
     today = conn.q("""select changed_at, function_id, screen_id, target, detail from sys_change_log
                        where login_id = %s and changed_at >= current_date order by id desc limit 100""",
                    (user.login_id,))
     for t in today:
         t["screen_name"] = nav.by_id(t["screen_id"]).name if t["screen_id"] else "-"
     tasks = pending_tasks(user)
+    groups = cards_for(user)
+    picked = next((c for g in groups for c in g["cards"] if c["key"] == task), None) if task else None
+    if task and picked is None:
+        raise bad("업무", "내 부서의 업무가 아닙니다")
+    work = work_list(user, groups, task or "")
+    urgency = {"late": sum(1 for r in work if r["d_day"] is not None and r["d_day"] < 0),
+               "today": sum(1 for r in work if r["d_day"] == 0),
+               "soon": sum(1 for r in work if r["d_day"] is not None and 1 <= r["d_day"] <= 3)}
     assigned = conn.q("""select a.id,a.issue_id,a.action_text,a.due_date,a.status from management_action a
                          join management_issue i on i.id=a.issue_id
                          where a.owner_user_id=%s and a.owner_role=%s and a.status in ('대기','진행')
                            and i.status <> '해결' order by a.due_date,a.id limit 5""", (user.id,user.role_code)) if rbac.can(user,"MGT-030") else []
     return templating.render(request, "home/index.html",
-                             {"groups": cards_for(user), "due": due_soon(), "today": today,
+                             {"groups": groups, "work": work, "urgency": urgency, "picked": picked, "due": due_soon(), "today": today,
                               "tasks": tasks[:3], "task_count": len(tasks), "assigned": assigned,
                               "can_due": rbac.can(user, "TRK-020"), "can_trk": rbac.can(user, "TRK-010")},
                              screen_id="HOME-010")
 
 
 # ── HOME-020 알림함 ─────────────────────────────────────────────────────
+#: 알림함의 묶음 — 이 순서로 보인다(급한 것 먼저). (이벤트 키, 제목, 무엇을 하면 되는지)
+INBOX_KINDS: tuple[tuple[str, str, str], ...] = (
+    ("due_d3_unshipped", "납기 임박·지연", "어느 단계에서 멈췄는지 확인하세요"),
+    ("erp_upload_error", "ERP 업로드 오류", "오류 행과 미매핑 거래처를 확인하세요"),
+    ("shipment_ordered", "출하 지시", "출하를 확정하세요"),
+    ("request_created", "새 생산의뢰", "의뢰 내용을 확인하고 준비하세요"),
+    ("order_issued", "새 생산지시", "자재 불출을 준비하세요"),
+    ("material_received", "원자재 입고", "입고검사를 하세요"),
+    ("product_received", "제품 입고", "제품검사를 하세요"),
+    ("judged", "판정 완료", "판정 결과를 확인하세요"),
+    ("shipment_confirmed", "출하 완료", "출하 내역을 확인하세요"),
+)
+
+
+def _ago(at: datetime) -> str:
+    """알림이 온 때 — 오늘이면 시각, 일주일 안이면 며칠 전, 그 밖은 날짜."""
+    at = at.astimezone()
+    days = (date.today() - at.date()).days
+    if days <= 0:
+        return f"오늘 {at:%H:%M}"
+    return "어제" if days == 1 else f"{days}일 전" if days <= 7 else f"{at:%Y-%m-%d}"
+
+
+def inbox(user: rbac.User, rows: list[dict]) -> list[dict]:
+    """미처리 알림(최신순)을 종류별로 나누고, 같은 건(link)은 가장 최근 한 줄로 묶는다 — 납기 알림은 날마다 다시 온다.
+    열 수 없는 화면의 알림도 남긴다(처리는 할 수 있다) — 바로가기만 뺀다."""
+    screens = {sc.path: sc for sc in nav.SCREENS}
+    merged: dict[tuple, dict] = {}
+    for r in rows:
+        key = (r["event_key"], r["link"] or f"#{r['id']}")
+        if key in merged:
+            merged[key]["times"] += 1
+            continue
+        link = urlsplit(r["link"] or "")
+        sc = None if link.scheme or link.netloc else screens.get(link.path)
+        ok = sc is not None and rbac.can(user, sc.screen_id)
+        merged[key] = {**r, "times": 1, "ago": _ago(r["created_at"]),
+                       "href": r["link"] if ok else None, "screen_name": sc.name if ok else None}
+    known = {k for k, _, _ in INBOX_KINDS}
+    kinds = INBOX_KINDS + tuple((k, EVENT_NAMES.get(k, k), "") for k in dict.fromkeys(m["event_key"] for m in merged.values())
+                                if k not in known)
+    out = [{"key": k, "title": title, "hint": hint, "rows": [m for m in merged.values() if m["event_key"] == k]}
+           for k, title, hint in kinds]
+    for g in out:
+        if g["key"] == "due_d3_unshipped" and g["rows"]:          # 늦은 것부터 — 납기는 문장이 아니라 의뢰에서 읽는다
+            no = {m["id"]: parse_qs(urlsplit(m["link"] or "").query).get("request", [""])[0] for m in g["rows"]}
+            due = {r["request_no"]: r["due_date"] for r in conn.q(
+                "select request_no, due_date from production_request where request_no = any(%s)", (list(no.values()),))}
+            g["rows"].sort(key=lambda m: due.get(no[m["id"]], date.max))
+    return [g for g in out if g["rows"]]
+
+
 @router.get(nav.path_of("HOME-020"), response_class=HTMLResponse)
 def notifications(request: Request, user: rbac.User = rbac.require_screen("HOME-020")):
-    """F-HOME-021 — 내 부서의 알림(안 읽음 = notify.unread · 처리됨 = 최근 50)."""
+    """F-HOME-021 — 내 부서의 알림(안 읽음 = notify.unread 를 종류별 · 건별로 묶음 · 처리됨 = 최근 50)."""
     unread = notify.unread(user)
+    kinds = inbox(user, unread)
     done = conn.q("""select id, event_key, link, message, created_at, handled_at, handled_by from notification
                       where to_role = %s and handled_at is not null order by handled_at desc, id desc limit 50""",
                   (user.role_code,))
-    return templating.render(request, "home/notifications.html", {"unread_rows": unread, "done": done},
+    return templating.render(request, "home/notifications.html",
+                             {"kinds": kinds, "total": sum(len(g["rows"]) for g in kinds), "raw_total": len(unread), "done": done,
+                              "receives": any(user.role_code in roles for roles in notify.EVENTS.values())},
                              screen_id="HOME-020")
 
 
 @router.post("/home/notifications/{id}/handle")
-def notification_handle(request: Request, id: str, user: rbac.User = rbac.require_fn("F-HOME-022")):
-    """F-HOME-022 — 자기 부서 알림 1행을 처리한다(notify.handle). 다른 부서 · 없는 ID 404 · 이미 처리 200."""
+def notification_handle(request: Request, id: str, upto: str = Form(""),
+                        user: rbac.User = rbac.require_fn("F-HOME-022")):
+    """F-HOME-022 — 자기 부서 알림 1행을 처리한다(notify.handle). 다른 부서 · 없는 ID 404 · 이미 처리 200.
+    `upto=same` 이면 같은 건(종류 · link)의 **그보다 앞서 온** 알림도 함께 닫는다 — 화면에서 한 줄로 묶인 것 · 뒤에 온 것은 남긴다."""
     nid = pk(id)
     with conn.tx() as cur:
         try:
             notify.handle(cur, nid, user)
         except LookupError:
             raise http.not_found("이 부서의 알림이 아닙니다") from None
-    resp = http.saved(request, "알림을 처리했습니다", back=nav.path_of("HOME-020"), data={"id": nid})
-    audit.log_change(request, user, "F-HOME-022", f"notification:{nid}", "알림 처리")
+        n = 1 + (notify.handle_earlier(cur, nid, user) if upto == "same" else 0)
+    msg = "알림을 처리했습니다" + (f" — 같은 알림 {n}개" if n > 1 else "")
+    resp = http.saved(request, msg, back=nav.path_of("HOME-020"), data={"id": nid, "handled": n})
+    audit.log_change(request, user, "F-HOME-022", f"notification:{nid}", "알림 처리" + (f" (같은 건 {n}개)" if n > 1 else ""))
     return resp
 
 

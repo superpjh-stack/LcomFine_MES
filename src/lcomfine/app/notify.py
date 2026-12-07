@@ -74,6 +74,17 @@ def handle(cur, notification_id: int, user) -> None:
                 (user.login_id, notification_id))
 
 
+def handle_earlier(cur, notification_id: int, user) -> int:
+    """그 알림과 같은 건(부서 · 이벤트 · link)의 **먼저 온** 미처리 알림을 닫는다 — 알림함이 한 줄로 묶어 보인 것. 반환 = 닫은 행 수."""
+    cur.execute(
+        """update notification o set handled_at = now(), handled_by = %s
+             from notification n
+            where n.id = %s and n.to_role = %s and o.to_role = n.to_role and o.event_key = n.event_key
+              and o.link = n.link and o.handled_at is null and (o.created_at, o.id) < (n.created_at, n.id)""",
+        (user.login_id, notification_id, user.role_code))
+    return cur.rowcount
+
+
 def handle_by_link(cur, link: str, user) -> int:
     """같은 부서의 미처리 알림 중 `link` 가 같은 것을 전부 처리한다. 반환 = 처리한 행 수."""
     cur.execute(

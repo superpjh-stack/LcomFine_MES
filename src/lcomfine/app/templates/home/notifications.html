@@ -2,7 +2,7 @@
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
 {% block help %}
-{{ ui.help_item("이 화면에서 할 일", "앞 단계 부서가 일을 끝내면 내 부서로 알림이 옵니다. 바로가기로 처리 화면을 열어 일을 마친 뒤 「처리」를 누릅니다.") }}
+{{ ui.help_item("이 화면에서 할 일", "위에서부터 「열기」로 업무를 처리합니다. 더 볼 필요가 없는 알림은 「확인 완료」로 닫습니다. 같은 건으로 여러 번 온 알림은 한 줄로 묶여 있고, 함께 닫힙니다.") }}
 {{ ui.help_rule("알림은 부서 단위로 옵니다. 한 사람이 처리하면 같은 부서의 다른 사람에게도 「처리됨」으로 바뀝니다.") }}
 {{ f.next("HOME-030", "내 부서가 받는 알림 종류 보기") }}
 {{ f.next("HOME-010", "부서 대기 건수 보기") }}
@@ -10,37 +10,52 @@
 {% block body %}
 {{ ui.screen_head(screen.name, [(nav.path_of('HOME-030'), "알림 설정")], sub=user.role_name) }}
 
-<section class="panel">
-  <h2>안 읽음 <small class="muted">{{ unread_rows | length }}건</small></h2>
-  {% if unread_rows %}
-  <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>발생</th><th>알림</th><th>바로가기</th><th></th></tr></thead>
-    <tbody>
-    {% for n in unread_rows %}
-    <tr>
-      <td>{{ n.created_at | dt }}</td><td>{{ n.message }}</td>
-      <td>{% if n.link %}<a href="{{ n.link }}">{{ n.link }}</a>{% else %}-{% endif %}</td>
-      <td>{% if fn_allowed.get("F-HOME-022") %}
-        <form method="post" action="/home/notifications/{{ n.id }}/handle" class="inline"><button type="submit" class="btn btn-sm">처리</button></form>
-      {% endif %}</td>
-    </tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
-</section>
+{% macro note_row(n) %}
+<li class="note" id="note-{{ n.id }}">
+  <span class="note__main"><strong>{{ n.message }}</strong>
+    <span class="muted">{{ n.ago }}{% if n.times > 1 %} · 같은 알림 {{ n.times }}번{% endif %}</span></span>
+  <span class="note__go">
+    {% if n.href %}<a class="btn btn-sm" href="{{ n.href }}">{{ n.screen_name }} 열기 →</a>{% endif %}
+    {% if fn_allowed.get("F-HOME-022") %}<form method="post" action="/home/notifications/{{ n.id }}/handle" class="inline">{% if n.times > 1 %}<input type="hidden" name="upto" value="same">{% endif %}<button type="submit" class="btn btn-sm">확인 완료</button></form>{% endif %}
+  </span>
+</li>
+{% endmacro %}
 
-<section class="panel">
-  <h2>처리됨 <small class="muted">최근 50</small></h2>
+{% if kinds %}
+<nav class="note-jump" aria-label="알림 종류">
+  <span><strong>확인할 알림 {{ total | num }}건</strong>{% if raw_total > total %} <small class="muted">받은 알림 {{ raw_total | num }}개를 같은 건끼리 묶음</small>{% endif %}</span>
+  <span class="note-jump__links">{% for g in kinds %}<a class="btn btn-sm" href="#kind-{{ g.key }}">{{ g.title }} {{ g.rows | length | num }}</a>{% endfor %}</span>
+</nav>
+<p class="muted">「확인 완료」를 누르면 우리 부서 모두에게서 닫힙니다.</p>
+
+{% for g in kinds %}
+<section class="panel note-kind{% if g.key == 'due_d3_unshipped' or g.key == 'erp_upload_error' %} note-kind--urgent{% endif %}" id="kind-{{ g.key }}">
+  <h2>{{ g.title }} <small class="muted">{{ g.rows | length | num }}건{% if g.hint %} · {{ g.hint }}{% endif %}</small></h2>
+  <ul class="notes">{% for n in g.rows[:3] %}{{ note_row(n) }}{% endfor %}</ul>
+  {% if g.rows | length > 3 %}
+  <details class="kpi-more"><summary>{{ g.rows | length - 3 }}건 더 보기</summary>
+    <ul class="notes">{% for n in g.rows[3:] %}{{ note_row(n) }}{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+{% endfor %}
+{% else %}
+<section class="panel">{{ ui.empty("확인할 알림이 없습니다. 모두 처리했습니다." if receives else "이 부서는 받는 알림이 없습니다.") }}</section>
+{% endif %}
+
+<details class="panel panel--fold">
+  <summary><h2>처리됨</h2><small class="muted">최근 {{ done | length }}건</small></summary>
+  <div class="fold-body">
   {% if done %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>발생</th><th>알림</th><th>처리</th><th>처리자</th></tr></thead>
+    <thead><tr><th>알림</th><th>온 날</th><th>처리한 때</th><th>처리한 사람</th></tr></thead>
     <tbody>
     {% for n in done %}
-    <tr class="dim"><td>{{ n.created_at | dt }}</td><td>{{ n.message }}</td><td>{{ n.handled_at | dt }}</td><td>{{ n.handled_by }}</td></tr>
+    <tr class="dim"><td>{{ n.message }}</td><td>{{ n.created_at | dt }}</td><td>{{ n.handled_at | dt }}</td><td>{{ n.handled_by }}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
-</section>
+  {% else %}{{ ui.empty("처리한 알림이 아직 없습니다.") }}{% endif %}
+  </div>
+</details>
 {% endblock %}

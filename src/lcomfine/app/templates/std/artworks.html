@@ -35,8 +35,8 @@
   {{ f.use_select(edit.use_yn) }}
 {% endcall %}
 {% else %}
-{% call f.form_box("시안 등록", "/std/artworks", "F-STD-041", open=(flash and flash.kind == "warn"), enctype="multipart/form-data", id="art-form") %}
-  {{ f.item_select(items) }}
+{% call f.form_box("시안 등록", "/std/artworks", "F-STD-041", open=(flash and flash.kind == "warn") or (form.item and not rows), enctype="multipart/form-data", id="art-form") %}
+  {{ f.item_select(items, form.item) }}
   {{ f.input("title", "시안 이름", required=true) }}
   <label class="field"><span>시안 이미지 <b aria-hidden="true">*</b></span><input type="file" name="image" required accept="image/png,image/jpeg,image/gif,image/webp"></label>
   {{ f.input("note", "비고") }}
