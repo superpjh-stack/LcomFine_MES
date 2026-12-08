@@ -75,7 +75,7 @@
       <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }}{% if r.spec %} · {{ r.spec }}{% endif %}</small>{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}</td>
       <td>{{ r.item_type }}</td>
       <td>{% if r.unit and r.unit.strip() %}{{ r.unit }}{% else %}<span class="chip chip--warn">단위 미입력</span>{% endif %}</td>
-      <td>{% if r.item_type == "제품" %}<span class="item-ready">{{ ready("사양", r.spec_n, "STD-010", r.id) }}{{ ready("시안", r.artwork_n, "STD-040", r.id) }}{{ ready("판", r.plate_n, "STD-030", none) }}</span>{% else %}<span class="muted">-</span>{% endif %}</td>
+      <td>{% if r.item_type == "제품" %}<span class="item-ready">{{ ready("사양", r.spec_n, "STD-010", r.id) }}{{ ready("시안", r.artwork_n, "STD-040", r.id) }}{{ ready("판", r.plate_n, "STD-030", r.id) }}</span>{% else %}<span class="muted">-</span>{% endif %}</td>
       <td>{{ f.use_chip(r.use_yn) }}</td>
       {% if fn_allowed.get("F-BAS-012") or fn_allowed.get("F-BAS-013") %}
       <td><span class="item-actions">

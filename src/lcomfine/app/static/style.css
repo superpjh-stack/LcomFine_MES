@@ -1953,6 +1953,28 @@ rect.viz-t-ok, rect.viz-t-warn, rect.viz-t-bad, rect.viz-t-muted { stroke: none;
 }
 .date-presets .btn:hover { color: var(--brand); border-color: var(--brand); background: var(--brand-soft); }
 
+/* 종이 출력 양식(STD-050 표준견본서) — 종이는 테마와 상관없이 흰 바탕에 검은 글자 */
+.sheet-page { background:#e9ebee; }
+.sheet-bar { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; max-width:210mm; margin:16px auto 0; padding:0 12px; }
+.sheet-bar .muted { color:#4a5260; }
+.sheet { display:flex; flex-direction:column; gap:10px; box-sizing:border-box; width:100%; max-width:210mm; min-height:280mm; margin:12px auto 24px; padding:14mm; background:#fff; color:#111; }
+.sheet h1 { margin:0 0 4mm; text-align:center; font-size:26px; letter-spacing:.3em; color:#111; }
+.sheet h2 { margin:4mm 0 0; font-size:16px; color:#111; }
+.sheet p { margin:0; }
+.sheet__table { width:100%; border-collapse:collapse; font-size:14px; }
+.sheet__table th, .sheet__table td { border:1px solid #555; padding:7px 10px; text-align:left; vertical-align:top; overflow-wrap:anywhere; color:#111; background:#fff; }
+.sheet__table th { width:24mm; background:#f1f1f1; font-weight:600; }
+.sheet__paste { flex:1; min-height:60mm; margin-top:4mm; border:1px dashed #777; color:#777; display:grid; place-items:center; }
+.sheet__stop { text-align:center; font-weight:700; color:#a00; }
+.sheet__foot { font-size:12px; color:#555; }
+@media (max-width:700px) { .sheet { min-height:0; padding:16px; } }
+@media print {
+  .sheet-page { background:#fff; }
+  .sheet-bar { display:none; }
+  .sheet { margin:0; padding:0; max-width:none; min-height:calc(100vh - 2mm); }
+  .sheet__table tr { break-inside:avoid; }
+}
+
 /* ── 업무별 유스케이스 (/guide/usecases · D-530) — 부서 줄은 중립 · 브랜드 레드는 번호 · 현재 표시에만 · 알림은 남색(--viz-1) 점선 ── */
 .uc-lead { margin: 0 0 12px; max-width: 72ch; }
 .uc-note { margin: 4px 0 10px; font-size: 13px; }
@@ -2567,3 +2589,26 @@ html:has(#spec-form) { scroll-padding-top:170px; }
   .kv-editor__row { grid-template-columns:minmax(0,1fr) auto; }
   .kv-editor__row textarea { grid-column:1 / -1; grid-row:2; }
 }
+
+/* STD-030 판관리 */
+html:has(#plate-form), html:has(#plate-usage) { scroll-padding-top:170px; }
+
+/* STD-040 시안등록 */
+html:has(#art-form), html:has(#art-compare) { scroll-padding-top:170px; }
+.artwork-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:16px; }
+.artwork-card { display:flex; flex-direction:column; gap:6px; border:1px solid var(--line); border-radius:var(--r); padding:12px; min-width:0; }
+.artwork-card h3, .artwork-card p { margin:0; overflow-wrap:anywhere; }
+.artwork-card .artwork-zoom img { height:180px; }
+.artwork-card .item-actions { margin-top:auto; padding-top:8px; flex-wrap:wrap; }
+.image-drop { border:2px dashed var(--line); border-radius:var(--r); padding:14px; }
+.image-drop.is-over { border-color:var(--accent, currentColor); background:var(--bg); }
+.image-drop p { margin:6px 0 0; }
+.image-drop img { display:block; max-width:100%; max-height:260px; margin-top:10px; object-fit:contain; }
+.image-drop img[hidden] { display:none; }
+
+/* STD-050 표준견본서 */
+html:has(#sample-form) { scroll-padding-top:170px; }
+.sample-actions { flex-wrap:wrap; }
+
+/* STD-060 예외제품관리 */
+html:has(#exc-form) { scroll-padding-top:170px; }

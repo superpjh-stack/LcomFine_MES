@@ -1,65 +1,131 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
+{% set path = nav.path_of('STD-040') %}
+{% set keep = {"view": view} %}{% for k, v in form.items() if v %}{% set _ = keep.update({k: v}) %}{% endfor %}
+{% set back = path ~ "?" ~ (keep | urlencode) %}
+{% set can_new, can_edit = fn_allowed.get("F-STD-041"), fn_allowed.get("F-STD-042") %}
+{% macro pill(label, n, cond, on) %}
+{% set query = dict(cond) %}{% if form.q %}{% set _ = query.update(q=form.q) %}{% endif %}{% if form.item %}{% set _ = query.update(item=form.item) %}{% endif %}
+<a class="status-pill{{ ' is-active' if on }}" href="{{ path }}?{{ query | urlencode }}"{% if on %} aria-current="true"{% endif %}>{{ label }} <b class="num">{{ n | num }}</b></a>
+{% endmacro %}
+{% macro act(label, edit, name, cls="") %}<a class="btn btn-sm {{ cls }}" href="{{ path }}?{{ dict(keep, edit=edit) | urlencode }}#art-form" aria-label="{{ name }} {{ label }}">{{ label }}</a>{% endmacro %}
+{% macro image_input(required, now="") %}
+<div class="field--wide image-drop" data-image-drop data-max-bytes="{{ max_bytes }}">
+  <label class="field"><span>시안 이미지{% if required %} <b aria-hidden="true">*</b>{% else %} (바꿀 때만 고르세요){% endif %}</span>
+    <input type="file" name="image"{% if required %} required{% endif %} accept="image/png,image/jpeg,image/gif,image/webp"></label>
+  <p class="muted">파일을 고르거나 이 칸에 끌어다 놓으세요 · PNG · JPEG · GIF · WEBP · {{ max_bytes // 1048576 }}MB 이하</p>
+  <p class="field-error" data-image-error role="alert" hidden></p>
+  <img data-image-preview alt="미리보기"{% if now %} src="{{ now }}"{% else %} hidden{% endif %}>
+</div>
+{% endmacro %}
 {% block help %}
 {{ ui.help_item("이 화면에서 할 일", "시안 이미지를 제품에 연결합니다. 생산지시서를 만들 때 이 시안을 불러와 함께 봅니다.") }}
+{{ ui.help_item("등록하는 법", "「등록할 제품」에서 제품을 고르거나 위 칸에서 제품을 찾아 「시안 등록」을 누르고 이미지를 올립니다.") }}
+{{ ui.help_item("시안이 바뀌었을 때", "「새 차수」로 올리면 이전 시안이 남습니다. 「이전과 비교」를 누르면 두 시안을 나란히 봅니다.") }}
 {{ ui.help_rule("PNG · JPEG · GIF · WEBP 이미지만, 5MB 이하로 올릴 수 있습니다.") }}
 {{ ui.help_rule("차수는 제품마다 저장할 때 자동으로 붙습니다. 사용 중지 시안은 생산지시서에서 불러오지 않습니다.") }}
 {{ f.next("WO-020", "시안을 불러와 생산지시서 작성") }}
 {% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
-  {% if fn_allowed.get("F-STD-041") and not edit %}<a class="btn btn-primary" href="#art-form">＋ 시안 등록</a>{% endif %}
+  {% if can_new and not edit and not new and view != "todo" %}<a class="btn btn-primary" href="{{ path }}?view=todo">＋ 시안 등록</a>{% endif %}
 {% endcall %}
-
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  {{ f.item_select(items, form.item, name="item", required=false, blank="전체") }}
-  {{ f.select("use", "사용 여부", [("Y", "사용"), ("N", "사용 중지")], form.use, blank="전체") }}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.item or form.use %}<a class="btn btn-ghost" href="{{ nav.path_of('STD-040') }}">초기화</a>{% endif %}</div>
-</form>
-
-<section class="panel artwork-compare">
-  <h2>시안 두 차수 비교</h2><p class="muted">같은 제품의 시안을 골라 비교하세요. ‘사용’ 표시는 사용 가능 여부이며 최종 승인 표시가 아닙니다.</p>
-  <form class="filters" method="get" aria-label="시안 비교 선택">
-    <input type="hidden" name="item" value="{{ form.item }}"><input type="hidden" name="use" value="{{ form.use }}">
-    {% for label in ['이전 시안','비교 시안'] %}{% set idx=loop.index0 %}<label class="field field--grow"><span>{{ label }}</span><select name="compare" required><option value="">시안 선택</option>{% for r in rows %}<option value="{{ r.id }}"{% if comparison|length > idx and comparison[idx].id == r.id %} selected{% endif %}>{{ r.item_code }} · {{ r.version }}차 · {{ r.title }}</option>{% endfor %}</select></label>{% endfor %}<button class="btn btn-primary">나란히 비교</button>
-  </form>
-  {% if comparison %}<div class="artwork-pair">{% for r in comparison %}<article><h3>{{ r.version }}차 · {{ r.title }}</h3><p>{{ r.item_name }} · {{ f.use_chip(r.use_yn) }} <span class="chip chip--{{ 'warn' if r.linked_orders else 'muted' }}">생산지시 연결 {{ r.linked_orders }}건</span></p>{% if r.src %}<button type="button" class="artwork-zoom" data-artwork-zoom aria-label="{{ r.version }}차 시안 확대"><img src="{{ r.src }}" alt="{{ r.title }} · {{ r.version }}차"></button>{% else %}{{ ui.empty('이미지 없음') }}{% endif %}<p>{{ r.note or '등록된 메모 없음' }}</p><small class="muted">등록 {{ r.created_at | dt }} · 수정 {{ r.updated_at | dt }}</small></article>{% endfor %}</div>{% endif %}
-</section>
 
 {% if edit %}
-{% call f.form_box("시안 수정 — 차수 " ~ edit.version, "/std/artworks/" ~ edit.id, "F-STD-042", open=true, enctype="multipart/form-data", cancel=nav.path_of("STD-040"), icon="✎", id="art-form") %}
+{% call f.form_box("시안 수정 — " ~ edit.item_name ~ " · " ~ edit.version ~ "차", "/std/artworks/" ~ edit.id, "F-STD-042", open=true, enctype="multipart/form-data", cancel=back, icon="✎", id="art-form") %}
+  <p class="field--wide spec-product"><strong>{{ edit.item_name }}</strong> <span class="muted">{{ edit.item_code }} · {{ edit.version }}차 · {{ edit.file_name }}</span></p>
   {{ f.input("title", "시안 이름", edit.title, required=true) }}
-  <label class="field"><span>이미지 교체 (비우면 그대로 — 지금 {{ edit.file_name }})</span><input type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp"></label>
   {{ f.input("note", "비고", edit.note) }}
   {{ f.use_select(edit.use_yn) }}
+  {{ image_input(false, edit.src) }}
 {% endcall %}
-{% else %}
-{% call f.form_box("시안 등록", "/std/artworks", "F-STD-041", open=(flash and flash.kind == "warn") or (form.item and not rows), enctype="multipart/form-data", id="art-form") %}
-  {{ f.item_select(items, form.item) }}
-  {{ f.input("title", "시안 이름", required=true) }}
-  <label class="field"><span>시안 이미지 <b aria-hidden="true">*</b></span><input type="file" name="image" required accept="image/png,image/jpeg,image/gif,image/webp"></label>
-  {{ f.input("note", "비고") }}
+{% elif new %}
+{% call f.form_box(("새 차수 — " if new.version > 1 else "시안 등록 — ") ~ new.item_name, "/std/artworks", "F-STD-041", open=true, enctype="multipart/form-data", cancel=back, id="art-form") %}
+  <p class="field--wide spec-product"><strong>{{ new.item_name }}</strong> <span class="muted">{{ new.item_code }} · {{ new.version }}차</span></p>
+  <input type="hidden" name="item_id" value="{{ new.id }}">
+  {{ f.input("title", "시안 이름", new.item_name, required=true) }}
+  {{ f.input("note", "비고", placeholder="바뀐 점을 적어 두면 비교할 때 편합니다") }}
+  {{ image_input(true) }}
 {% endcall %}
 {% endif %}
 
+{% if comparison %}
+<section class="panel artwork-compare" id="art-compare">
+  <h2>시안 비교 — {{ comparison[0].item_name }} <a class="btn btn-sm" href="{{ back }}">비교 닫기</a></h2>
+  <p class="muted">‘사용’ 표시는 사용 가능 여부이며 최종 승인 표시가 아닙니다. 이미지를 누르면 크게 봅니다.</p>
+  {% if versions | length > 2 %}
+  <form class="filters" method="get" action="{{ path }}" aria-label="시안 비교 선택">
+    {% for k, v in keep.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    {% for c in comparison %}<label class="field field--grow"><span>{{ "이전 시안" if loop.first else "비교 시안" }}</span><select name="compare" required>{% for v in versions %}<option value="{{ v.id }}"{% if c.id == v.id %} selected{% endif %}>{{ v.version }}차 · {{ v.title }}</option>{% endfor %}</select></label>{% endfor %}
+    <div class="filters__go"><button type="submit" class="btn">다시 비교</button></div>
+  </form>
+  {% endif %}
+  <div class="artwork-pair">{% for r in comparison %}<article><h3>{{ r.version }}차 · {{ r.title }}</h3><p>{{ f.use_chip(r.use_yn) }} <span class="chip chip--{{ 'warn' if r.linked_orders else 'muted' }}">생산지시 연결 {{ r.linked_orders }}건</span></p><button type="button" class="artwork-zoom" data-artwork-zoom aria-label="{{ r.version }}차 시안 확대"><img src="{{ r.src }}" alt="{{ r.title }} · {{ r.version }}차"></button><p>{{ r.note or '등록된 메모 없음' }}</p><small class="muted">등록 {{ r.created_at | dt }}{% if r.updated_at %} · 수정 {{ r.updated_at | dt }}{% endif %}</small></article>{% endfor %}</div>
+</section>
+{% endif %}
+
+<nav class="status-pills" aria-label="시안 빠른 필터">
+  {{ pill("등록할 제품", counts.todo, {"view": "todo"}, view == "todo") }}
+  {{ pill("등록된 시안", counts.active, {"view": "list", "use": "Y"}, view == "list" and form.use != "N") }}
+  {% if counts.stopped or form.use == "N" %}{{ pill("사용 중지", counts.stopped, {"view": "list", "use": "N"}, view == "list" and form.use == "N") }}{% endif %}
+</nav>
+
+<form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  <label class="field field--grow"><span>제품·시안 찾기</span><input type="search" name="q" value="{{ form.q }}" placeholder="제품명 · 제품 코드 · 시안 이름 일부만 입력해도 됩니다"></label>
+  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if form.q or form.item or form.use %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
+</form>
+
+{% if view == "todo" %}
 <section class="panel panel--grid">
-  <h2>시안 목록 <small class="muted">{{ rows | length }}건</small></h2>
-  {% if rows %}
-  <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>시안</th><th>제품</th><th>시안 이름</th><th class="num">차수</th><th>파일</th><th>사용</th><th>생산 연결</th><th></th></tr></thead>
+  <h2>등록할 제품 <small class="muted">{% if form.q or form.item %}시안이 없는 제품{% else %}생산의뢰가 있는데 시안이 없는 제품 · 납기 빠른 순{% endif %} {{ counts.todo | num }}건{% if counts.todo > todo | length %} (앞 {{ todo | length }}건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
+  {% if todo %}
+  <div class="grid-wrap"><table class="grid item-grid">
+    <thead><tr><th>제품</th><th>납기</th><th class="num">생산의뢰</th>{% if can_new %}<th>등록</th>{% endif %}</tr></thead>
     <tbody>
-    {% for r in rows %}
-    <tr>
-      <td>{% if r.src %}<img src="{{ r.src }}" alt="{{ r.title }}" width="96" style="max-height:96px;object-fit:contain">{% endif %}</td>
-      <td><code>{{ r.item_code }}</code> {{ r.item_name }}</td><td>{{ r.title }}</td><td class="num">{{ r.version }}</td>
-      <td>{{ r.file_name }} <small class="muted">{{ r.content_type }}</small></td><td>{{ f.use_chip(r.use_yn) }}</td>
-      <td>{{ r.linked_orders }}건</td>
-      <td>{{ f.edit_link("F-STD-042", "edit=" ~ r.id) }}</td>
+    {% for r in todo %}
+    <tr class="{{ 'is-selected' if new and new.id == r.id }}">
+      <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }}{% if r.spec %} · {{ r.spec }}{% endif %}</small></td>
+      <td>{{ r.due | dt if r.due else "-" }}</td><td class="num">{{ r.request_n | num }}건</td>
+      {% if can_new %}<td><span class="item-actions">{{ act("시안 등록", "new:" ~ r.id, r.item_name, "btn-primary") }}</span></td>{% endif %}
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% elif form.q or form.item %}{{ ui.empty("미수집 — 조건에 맞는 「시안 없는 제품」이 없습니다. 검색어를 줄이거나 「등록된 시안」을 눌러 보세요.") }}
+  {% else %}{{ ui.empty("생산의뢰가 있는 제품은 모두 시안이 있습니다.") }}{% endif %}
 </section>
+{% else %}
+<section class="panel">
+  <h2>시안 목록 <small class="muted">{{ total | num }}건</small></h2>
+  {% if rows %}
+  <div class="artwork-cards">
+    {% for r in rows %}
+    <article class="artwork-card{{ ' dim' if r.use_yn != 'Y' }}">
+      <button type="button" class="artwork-zoom" data-artwork-zoom aria-label="{{ r.title }} {{ r.version }}차 크게 보기"><img src="{{ r.src }}" alt="{{ r.title }} · {{ r.version }}차"></button>
+      <h3>{{ r.title }}</h3>
+      <p class="muted">{% if r.item_name != r.title %}{{ r.item_name }} · {% endif %}{{ r.item_code }}</p>
+      <p><span class="chip">{{ r.version }}차</span> {{ f.use_chip(r.use_yn) }}{% if r.linked_orders %} <span class="chip chip--warn">생산지시 {{ r.linked_orders }}건</span>{% endif %}</p>
+      {% if r.note %}<p>{{ r.note }}</p>{% endif %}
+      <small class="muted">{{ (r.updated_at or r.created_at) | dt }}</small>
+      <div class="item-actions">
+        {% if r.prev_id %}<a class="btn btn-sm" href="{{ path }}?{{ keep | urlencode }}&amp;compare={{ r.prev_id }}&amp;compare={{ r.id }}#art-compare">이전과 비교</a>{% endif %}
+        {% if can_new and r.use_yn == "Y" and r.item_use == "Y" %}{{ act("새 차수", "new:" ~ r.item_id, r.title) }}{% endif %}
+        {% if can_edit %}{{ act("수정", r.id, r.title) }}{% endif %}
+        {% set same = {"title": r.title, "note": r.note or ""} %}
+        {% if r.use_yn == "Y" %}{{ f.del_btn("/std/artworks/" ~ r.id, "F-STD-042", label="사용 중지", hidden=dict(same, use_yn="N"), confirm="「" ~ r.title ~ "」 " ~ r.version ~ "차 시안을 사용 중지할까요? 생산지시서에서 불러올 수 없게 됩니다. 언제든 다시 사용할 수 있습니다.") }}
+        {% else %}{{ f.del_btn("/std/artworks/" ~ r.id, "F-STD-042", label="다시 사용", hidden=dict(same, use_yn="Y"), confirm="「" ~ r.title ~ "」 " ~ r.version ~ "차 시안을 다시 사용할까요?") }}{% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% if pages > 1 %}<nav class="actions" aria-label="쪽 이동">
+    {% if page_no > 1 %}<a class="btn btn-sm" href="{{ path }}?{{ dict(keep, page=page_no - 1) | urlencode }}">이전</a>{% endif %}
+    <span class="muted">{{ page_no }} / {{ pages }}쪽</span>
+    {% if page_no < pages %}<a class="btn btn-sm" href="{{ path }}?{{ dict(keep, page=page_no + 1) | urlencode }}">다음</a>{% endif %}
+  </nav>{% endif %}
+  {% elif form.q or form.item or form.use == "N" %}{{ ui.empty("미수집 — 조건에 맞는 시안이 없습니다. 검색어를 줄이거나 「등록할 제품」을 눌러 보세요.") }}
+  {% else %}{{ ui.empty("미수집 — 등록된 시안이 없습니다. 「등록할 제품」에서 시안을 등록해 주세요.") }}{% endif %}
+</section>
+{% endif %}
 {% endblock %}

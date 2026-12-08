@@ -833,6 +833,36 @@
     var label = area.closest("label"); (label || area).insertAdjacentElement("afterend", box);
   });
 
+  /* 이미지 올리기 — `[data-image-drop]` 안의 파일칸: 끌어다 놓기 · 미리보기 · 형식과 크기를 올리기 전에 알린다(서버도 검사한다). */
+  document.querySelectorAll("[data-image-drop]").forEach(function (box) {
+    var input = box.querySelector('input[type="file"]'), img = box.querySelector("[data-image-preview]"), msg = box.querySelector("[data-image-error]");
+    var original = img.getAttribute("src"), max = Number(box.dataset.maxBytes);
+    function show(src) { img.hidden = !src; if (src) img.src = src; else img.removeAttribute("src"); }
+    function check() {
+      var file = input.files[0], error = "";
+      if (file && input.accept.split(",").indexOf(file.type) < 0) error = "PNG · JPEG · GIF · WEBP 이미지만 올릴 수 있습니다.";
+      else if (file && file.size > max) error = "파일이 너무 큽니다. " + Math.floor(max / 1048576) + "MB 이하로 줄여 주세요.";
+      msg.textContent = error; msg.hidden = !error; input.setCustomValidity(error);
+      if (!file || error) { show(original); return; }
+      var reader = new FileReader();
+      reader.onload = function () { if (input.files[0] === file) show(reader.result); };
+      reader.readAsDataURL(file);
+    }
+    input.addEventListener("change", check);
+    ["dragover", "dragleave", "drop"].forEach(function (type) {
+      box.addEventListener(type, function (e) {
+        e.preventDefault();
+        box.classList.toggle("is-over", type === "dragover");
+        if (type === "drop" && e.dataTransfer.files.length) {
+          var one = new DataTransfer(); one.items.add(e.dataTransfer.files[0]); input.files = one.files; check();
+        }
+      });
+    });
+  });
+
+  /* 인쇄 단추 — `<button data-print>` */
+  document.querySelectorAll("[data-print]").forEach(function (b) { b.addEventListener("click", function () { window.print(); }); });
+
   /* 첫 입력 포커스 — 스캔칸이 없고 다른 것이 포커스를 갖지 않았을 때 본문의 첫 입력칸 */
   if (!scan && (!document.activeElement || document.activeElement === document.body) && !popupOpen()) {
     var first = document.querySelector("main input:not([type=hidden]):not([disabled]), main select:not([disabled]), main textarea:not([disabled])");
