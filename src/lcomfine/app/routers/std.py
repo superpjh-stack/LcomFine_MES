@@ -14,9 +14,9 @@ from fastapi.responses import HTMLResponse
 from psycopg.types.json import Jsonb
 
 from ...db import conn
-from .. import nav, rbac, templating
+from .. import fine_mes, nav, rbac, templating
 from ..util import audit, http
-from ..util.forms import bad, day, integer, kv_lines, kv_text, like, need, pk, ref_id, s, yn
+from ..util.forms import bad, choice, day, integer, kv_lines, kv_text, like, need, pk, ref_id, s, yn
 from ..lookups import edit_row, exists_or_404, item_choice, items_for_select
 from .bas import remove_or_disable
 
@@ -32,23 +32,66 @@ def _saved(request, user, fn_id: str, screen_id: str, msg: str, target: str, det
 
 
 # ── STD-010 제조사양기준서 ──────────────────────────────────────────────
+#: 사용 중 사양이 없는 제품 — 검색어가 없으면 진행 중인 지시가 있는 제품만(지금 필요한 것)
+_SPEC_TODO = """from item i
+        left join lateral (select count(*) as n, min(r.due_date) as due from work_order w
+                             join production_request r on r.id = w.request_id
+                            where w.item_id = i.id and w.status in ('발행', '진행')) o on true
+       where i.item_type = '제품' and i.use_yn = 'Y'
+         and not exists (select 1 from spec_sheet s where s.item_id = i.id and s.use_yn = 'Y')
+         and (%(item)s::bigint is null or i.id = %(item)s)
+         and (%(q)s::text is null or i.item_code ilike %(q)s or i.item_name ilike %(q)s)
+         and (o.n > 0 or %(item)s::bigint is not null or %(q)s::text is not null)"""
+_SPEC_LIST = """from spec_sheet s join item i on i.id = s.item_id
+       where (%(item)s::bigint is null or s.item_id = %(item)s)
+         and (%(q)s::text is null or s.title ilike %(q)s or i.item_code ilike %(q)s or i.item_name ilike %(q)s
+              or s.content::text ilike %(q)s)"""
+
+
+def _spec_new(item_id: int) -> dict:
+    """등록 폼의 처음 값 — 이전 개정이 있으면 그 내용, 없으면 기존 MES 값. 저장 전에는 아무것도 쓰지 않는다."""
+    it = conn.q1("select id, item_code, item_name from item where id = %s and item_type = '제품' and use_yn = 'Y'", (item_id,))
+    if it is None:
+        raise http.not_found()
+    last = conn.q1("select revision, title, content from spec_sheet where item_id = %s order by revision desc limit 1", (item_id,))
+    if last:
+        return {**it, "revision": last["revision"] + 1, "title": last["title"], "content": last["content"], "source": "이전 개정"}
+    hint = fine_mes.spec_hint(it["item_code"])
+    return {**it, "revision": 1, "title": it["item_name"], "content": hint, "source": "기존 MES" if hint else ""}
+
+
 @router.get(nav.path_of("STD-010"), response_class=HTMLResponse)
 def spec_sheets(request: Request, item: str | None = None, q: str | None = None, use: str | None = None,
-                edit: str | None = None, user: rbac.User = rbac.require_screen("STD-010")):
-    """F-STD-014 — 제품별 사양 목록. 생산지시서를 만들 때 이 사양을 불러온다(사용 중지 사양은 불러오지 않는다)."""
-    rows = conn.q(
-        """select s.id, s.item_id, i.item_code, i.item_name, s.revision, s.title, s.content, s.note, s.use_yn,
-                  (select count(*) from work_order w where w.spec_sheet_id = s.id) as order_count
-             from spec_sheet s join item i on i.id = s.item_id
-            where (%(item)s::bigint is null or s.item_id = %(item)s)
-              and (%(q)s::text is null or s.title ilike %(q)s or i.item_code ilike %(q)s or i.item_name ilike %(q)s)
-              and (%(u)s::text is null or s.use_yn = %(u)s)
-            order by i.item_code, s.revision desc limit 1000""",
-        {"item": ref_id(item, "제품", required=False), "q": like(q), "u": s(use, "사용 여부")})
-    ed = edit_row("spec_sheet", edit)
+                view: str | None = None, edit: str | None = None, user: rbac.User = rbac.require_screen("STD-010")):
+    """F-STD-014 — 제품별 사양 목록. 생산지시서를 만들 때 이 사양을 불러온다(사용 중지 사양은 불러오지 않는다).
+
+    `view=todo` 는 사양을 등록할 제품, `view=list` 는 등록된 사양. `edit=<사양 id>` 는 수정, `edit=new:<제품 id>` 는 등록·새 개정."""
+    params = {"item": ref_id(item, "제품", required=False), "q": like(q), "u": choice(use, "사용 여부", ("Y", "N"), required=False)}
+    view = choice(view, "보기", ("todo", "list"), required=False)
+    counts = conn.q1(f"""select (select count(*) {_SPEC_TODO}) as todo,
+                                (select count(*) {_SPEC_LIST} and s.use_yn = 'Y') as active,
+                                (select count(*) {_SPEC_LIST} and s.use_yn = 'N') as stopped""", params)
+    if view is None:                      # 따로 고르지 않았으면 — 찾은 사양이 있으면 사양, 없으면 등록할 제품
+        found = counts["active"] + counts["stopped"] if (params["q"] or params["item"]) else 0
+        view = "list" if params["u"] or found or not counts["todo"] else "todo"
+    rows, todo = [], []
+    if view == "list":
+        rows = conn.q(f"""select s.id, s.item_id, i.item_code, i.item_name, i.use_yn as item_use, s.revision, s.title, s.content,
+                                 s.note, s.use_yn, (select count(*) from work_order w where w.spec_sheet_id = s.id) as order_count
+                          {_SPEC_LIST} and (%(u)s::text is null or s.use_yn = %(u)s)
+                          order by s.use_yn desc, i.item_code, s.revision desc limit 1000""", params)
+    else:
+        todo = conn.q(f"""select i.id, i.item_code, i.item_name, i.spec, o.n as order_n, o.due {_SPEC_TODO}
+                          order by o.due nulls last, i.item_code limit 500""", params)
+    for r in rows:
+        r["lines"] = kv_lines(r["content"])
+    new = _spec_new(pk(edit[4:])) if edit and edit.startswith("new:") else None
+    ed = None if new else edit_row("spec_sheet", edit)
+    ed_item = conn.q1("select item_code, item_name from item where id = %s", (ed["item_id"],)) if ed else None
     return templating.render(request, "std/spec_sheets.html",
-                             {"rows": rows, "edit": ed, "edit_content": kv_lines(ed["content"]) if ed else "",
-                              "items": items_for_select(), "form": {"item": item or "", "q": q or "", "use": use or ""}},
+                             {"rows": rows, "todo": todo, "counts": counts, "view": view, "new": new, "edit": ed, "edit_item": ed_item,
+                              "form_content": kv_lines((new or ed or {}).get("content")),
+                              "form": {"item": item or "", "q": q or "", "use": use or ""}},
                              screen_id="STD-010")
 
 
@@ -107,14 +150,27 @@ def spec_sheet_delete(request: Request, id: str, user: rbac.User = rbac.require_
 @router.get(nav.path_of("STD-020"), response_class=HTMLResponse)
 def standards(request: Request, q: str | None = None, use: str | None = None, edit: str | None = None,
               user: rbac.User = rbac.require_screen("STD-020")):
-    """F-STD-024 — 표준 조건 목록."""
-    rows = conn.q("""select id, standard_code, standard_name, content, note, use_yn from standard
-                      where (%(q)s::text is null or standard_code ilike %(q)s or standard_name ilike %(q)s)
-                        and (%(u)s::text is null or use_yn = %(u)s)
-                      order by standard_code limit 1000""", {"q": like(q), "u": s(use, "사용 여부")})
-    ed = edit_row("standard", edit)
+    """F-STD-024 — 표준 조건 목록. `edit=<id>` 수정 · `edit=new` 등록 · `edit=copy:<id>` 조건을 복사해 등록."""
+    search = """from standard where (%(q)s::text is null or standard_code ilike %(q)s or standard_name ilike %(q)s
+                                     or content::text ilike %(q)s or note ilike %(q)s)"""
+    params = {"q": like(q), "u": choice(use, "사용 여부", ("Y", "N"), required=False)}
+    rows = conn.q(f"""select id, standard_code, standard_name, content, note, use_yn, coalesce(updated_at, created_at) as changed_at,
+                             coalesce(updated_by, created_by) as changed_by
+                      {search} and (%(u)s::text is null or use_yn = %(u)s)
+                      order by use_yn desc, standard_code limit 1000""", params)
+    for r in rows:
+        r["lines"] = kv_lines(r["content"])
+    counts = conn.q1(f"""select count(*) as total, count(*) filter (where use_yn = 'Y') as active,
+                                count(*) filter (where use_yn = 'N') as stopped {search}""", params)
+    keys = [r["k"] for r in conn.q("select distinct jsonb_object_keys(content) as k from standard order by k limit 200")]
+    source = edit_row("standard", edit[5:]) if edit and edit.startswith("copy:") else None
+    if edit == "copy:":
+        raise http.not_found()
+    ed = None if source or edit == "new" else edit_row("standard", edit)
+    adding = bool(source) or edit == "new" or (ed is None and not conn.q1("select 1 from standard limit 1"))
     return templating.render(request, "std/standards.html",
-                             {"rows": rows, "edit": ed, "edit_content": kv_lines(ed["content"]) if ed else "",
+                             {"rows": rows, "counts": counts, "keys": keys, "edit": ed, "adding": adding, "source": source,
+                              "edit_content": kv_lines((ed or source or {}).get("content")),
                               "form": {"q": q or "", "use": use or ""}}, screen_id="STD-020")
 
 

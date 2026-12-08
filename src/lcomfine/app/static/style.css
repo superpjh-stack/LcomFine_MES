@@ -2549,3 +2549,21 @@ html:has(#item-form) { scroll-padding-top:170px; }  /* 고정 머리에 폼이 �
   .item-grid td.item-cell, .item-grid td:last-child { flex-basis:100%; overflow-wrap:anywhere; }
   .item-actions .btn { min-height:44px; padding-inline:16px; display:inline-flex; align-items:center; }
 }
+
+/* STD-010 제조사양기준서 */
+html:has(#spec-form) { scroll-padding-top:170px; }
+.spec-product { margin:0 0 8px; }
+.spec-cell { white-space:normal; min-width:240px; overflow-wrap:anywhere; }
+.spec-cell .kv { margin:4px 0; gap:2px 14px; }
+.changed-cell small { display:block; }
+.grid.item-grid td.changed-cell { white-space:normal; min-width:96px; }
+.spec-cell summary { cursor:pointer; }
+.kv-editor { grid-column:1 / -1; display:grid; gap:8px; justify-items:start; }
+.kv-editor > div { width:100%; }
+.kv-editor__row { display:grid; grid-template-columns:minmax(110px,200px) minmax(0,1fr) auto; gap:8px; margin-bottom:6px; align-items:start; }
+.kv-editor__row input, .kv-editor__row textarea { width:100%; min-width:0; }
+@media (max-width:700px) {
+  .item-grid td.spec-cell { flex-basis:100%; }
+  .kv-editor__row { grid-template-columns:minmax(0,1fr) auto; }
+  .kv-editor__row textarea { grid-column:1 / -1; grid-row:2; }
+}

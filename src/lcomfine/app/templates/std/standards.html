@@ -1,8 +1,25 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
+{% set path = nav.path_of('STD-020') %}
+{% set keep = {} %}{% for k, v in form.items() if v %}{% set _ = keep.update({k: v}) %}{% endfor %}
+{% set back = path ~ ("?" ~ (keep | urlencode) if keep else "") %}
+{% set can_new, can_edit, can_del = fn_allowed.get("F-STD-021"), fn_allowed.get("F-STD-022"), fn_allowed.get("F-STD-023") %}
+{% macro pill(label, n, use) %}
+{% set query = {} %}{% if use %}{% set _ = query.update(use=use) %}{% endif %}{% if form.q %}{% set _ = query.update(q=form.q) %}{% endif %}
+<a class="status-pill{{ ' is-active' if form.use == use }}" href="{{ path }}{% if query %}?{{ query | urlencode }}{% endif %}"{% if form.use == use %} aria-current="true"{% endif %}>{{ label }} <b class="num">{{ n | num }}</b></a>
+{% endmacro %}
+{% macro act(label, edit, name) %}<a class="btn btn-sm" href="{{ path }}?{{ dict(keep, edit=edit) | urlencode }}#std-form" aria-label="{{ name }} {{ label }}">{{ label }}</a>{% endmacro %}
+{% macro content_input() %}
+<label class="field field--wide"><span>조건 항목</span>
+  <textarea name="content" rows="6" data-kv-editor="std-keys" data-error-name="조건 항목" placeholder="한 줄에 항목=값 하나씩">{{ edit_content }}</textarea>
+</label>
+<datalist id="std-keys">{% for k in keys %}<option value="{{ k }}">{% endfor %}</datalist>
+{% endmacro %}
 {% block help %}
-{{ ui.help_item("이 화면에서 할 일", "인쇄 표준 조건을 등록하고 조회합니다. 조건은 한 줄에 「항목=값」 하나씩 적습니다.") }}
+{{ ui.help_item("이 화면에서 할 일", "인쇄 표준 조건을 등록하고 조회합니다. 조건은 항목과 값으로 나눠 적습니다.") }}
+{{ ui.help_item("비슷한 표준을 만들 때", "「복사」를 누르면 조건이 채워진 등록 칸이 열립니다. 코드만 새로 정해 저장하세요.") }}
+{{ ui.help_item("더 이상 안 쓸 때", "「사용 중지」는 기록을 남기고 언제든 되돌릴 수 있습니다. 「삭제」는 사용 중지한 표준에서만 할 수 있고 되돌릴 수 없습니다.") }}
 {{ ui.help_rule("표준 코드는 등록한 뒤 바꿀 수 없습니다. 같은 코드는 두 번 등록할 수 없습니다.") }}
 {{ ui.help_rule("지금은 등록 · 조회만 합니다. 다른 화면에 자동으로 적용하지 않습니다.") }}
 {{ ui.undecided_note("D-519", "표준 조건을 다른 화면에 적용하는 규칙") }}
@@ -10,47 +27,67 @@
 {% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
-  {% if fn_allowed.get("F-STD-021") and not edit %}<a class="btn btn-primary" href="#std-form">＋ 표준 등록</a>{% endif %}
+  {% if can_new and not edit and not adding %}<a class="btn btn-primary" href="{{ path }}?{{ dict(keep, edit="new") | urlencode }}#std-form">＋ 표준 등록</a>{% endif %}
 {% endcall %}
-
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field field--grow"><span>검색</span><input type="search" name="q" value="{{ form.q }}" placeholder="표준 코드 · 표준명"></label>
-  {{ f.select("use", "사용 여부", [("Y", "사용"), ("N", "사용 중지")], form.use, blank="전체") }}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.q or form.use %}<a class="btn btn-ghost" href="{{ nav.path_of('STD-020') }}">초기화</a>{% endif %}</div>
-</form>
 
 {% if edit %}
-{% call f.form_box("표준 수정 — " ~ edit.standard_code, "/std/standards/" ~ edit.id, "F-STD-022", open=true, cancel=nav.path_of("STD-020"), icon="✎", id="std-form") %}
-  {{ f.input("standard_code", "표준 코드", edit.standard_code, readonly=true) }}
+{% call f.form_box("표준 수정 — " ~ edit.standard_name ~ " (" ~ edit.standard_code ~ ")", "/std/standards/" ~ edit.id, "F-STD-022", open=true, cancel=back, icon="✎", id="std-form") %}
+  {{ f.input("standard_code", "표준 코드 (바꿀 수 없음)", edit.standard_code, readonly=true) }}
   {{ f.input("standard_name", "표준명", edit.standard_name, required=true) }}
-  {{ f.textarea("content", "조건 항목 (항목=값)", edit_content) }}
   {{ f.input("note", "비고", edit.note) }}
   {{ f.use_select(edit.use_yn) }}
+  {{ content_input() }}
 {% endcall %}
-{% else %}
-{% call f.form_box("표준 등록", "/std/standards", "F-STD-021", open=(flash and flash.kind == "warn"), id="std-form") %}
-  {{ f.input("standard_code", "표준 코드", required=true) }}
-  {{ f.input("standard_name", "표준명", required=true) }}
-  {{ f.textarea("content", "조건 항목 (항목=값)") }}
-  {{ f.input("note", "비고") }}
+{% elif adding %}
+{% call f.form_box("표준 등록" ~ (" — 「" ~ source.standard_name ~ "」 복사" if source else ""), "/std/standards", "F-STD-021", open=true, cancel=back if counts.total or form.q else "", id="std-form") %}
+  {{ f.input("standard_code", "표준 코드", required=true, placeholder="등록 후에는 바꿀 수 없습니다") }}
+  {{ f.input("standard_name", "표준명", source.standard_name if source else "", required=true) }}
+  {{ f.input("note", "비고", source.note if source else "") }}
+  {{ content_input() }}
 {% endcall %}
 {% endif %}
 
+{% if counts.total or keep %}
+<nav class="status-pills" aria-label="표준 빠른 필터">
+  {{ pill("전체", counts.total, "") }}{{ pill("사용", counts.active, "Y") }}
+  {% if counts.stopped or form.use == "N" %}{{ pill("사용 중지", counts.stopped, "N") }}{% endif %}
+</nav>
+
+<form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  <label class="field field--grow"><span>표준 찾기</span><input type="search" name="q" value="{{ form.q }}" placeholder="표준명 · 표준 코드 · 조건 내용 일부만 입력해도 됩니다"></label>
+  {% if form.use %}<input type="hidden" name="use" value="{{ form.use }}">{% endif %}
+  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if keep %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
+</form>
+{% endif %}
+
 <section class="panel panel--grid">
-  <h2>표준 목록 <small class="muted">{{ rows | length }}건</small> {{ ui.undecided_text("적용 규칙 미확정 (D-519)", "다른 화면에 적용하는 규칙이 정해지지 않았습니다") }}</h2>
+  <h2>표준 목록 <small class="muted">{{ rows | length | num }}건{% if rows | length == 1000 %}(최대 1,000건 — 검색으로 좁혀 주세요){% endif %}</small> {{ ui.undecided_text("적용 규칙 미확정 (D-519)", "다른 화면에 적용하는 규칙이 정해지지 않았습니다 — 지금은 등록 · 조회만 합니다") }}</h2>
   {% if rows %}
-  <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>표준 코드</th><th>표준명</th><th>조건 항목</th><th>적용</th><th>사용</th><th></th></tr></thead>
+  <div class="grid-wrap"><table class="grid item-grid">
+    <thead><tr><th>표준</th><th>조건</th><th>최근 변경</th><th>사용</th>{% if can_new or can_edit or can_del %}<th>관리</th>{% endif %}</tr></thead>
     <tbody>
     {% for r in rows %}
-    <tr>
-      <td><code>{{ r.standard_code }}</code></td><td>{{ r.standard_name }}</td><td class="wrap">{{ f.kv(r.content) }}</td>
-      <td>{{ ui.undecided("D-519") }}</td><td>{{ f.use_chip(r.use_yn) }}</td>
-      <td>{{ f.edit_link("F-STD-022", "edit=" ~ r.id) }} {{ f.del_btn("/std/standards/" ~ r.id ~ "/delete", "F-STD-023") }}</td>
+    <tr class="{{ 'is-selected' if edit and edit.id == r.id }}{{ ' dim' if r.use_yn != 'Y' }}">
+      <td class="item-cell"><strong>{{ r.standard_name }}</strong><small class="muted">{{ r.standard_code }}</small>{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}</td>
+      <td class="spec-cell">{% if r.content | length > 4 %}<details><summary>{% for k, v in (r.content.items() | list)[:3] %}{{ k }} {{ v }}{{ " · " if not loop.last }}{% endfor %} <span class="muted">외 {{ r.content | length - 3 }}개</span></summary>{{ f.kv(r.content) }}</details>{% else %}{{ f.kv(r.content) }}{% endif %}</td>
+      <td class="changed-cell">{{ r.changed_at | dt }}{% if r.changed_by %} <small class="muted">{{ r.changed_by }}</small>{% endif %}</td>
+      <td>{{ f.use_chip(r.use_yn) }}</td>
+      {% if can_new or can_edit or can_del %}
+      {% set same = {"standard_name": r.standard_name, "content": r.lines, "note": r.note or ""} %}
+      <td><span class="item-actions">
+        {% if can_edit %}{{ act("수정", r.id, r.standard_name) }}{% endif %}
+        {% if can_new %}{{ act("복사", "copy:" ~ r.id, r.standard_name) }}{% endif %}
+        {% if r.use_yn == "Y" %}{{ f.del_btn("/std/standards/" ~ r.id, "F-STD-022", label="사용 중지", hidden=dict(same, use_yn="N"), confirm="「" ~ r.standard_name ~ "」 표준을 사용 중지할까요? 기록은 남고, 언제든 다시 사용할 수 있습니다.") }}
+        {% else %}{{ f.del_btn("/std/standards/" ~ r.id, "F-STD-022", label="다시 사용", hidden=dict(same, use_yn="Y"), confirm="「" ~ r.standard_name ~ "」 표준을 다시 사용할까요?") }}
+        {{ f.del_btn("/std/standards/" ~ r.id ~ "/delete", "F-STD-023", confirm="「" ~ r.standard_name ~ "」 표준을 삭제할까요? 되돌릴 수 없습니다.") }}{% endif %}
+      </span></td>
+      {% endif %}
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% elif keep %}{{ ui.empty("미수집 — 조건에 맞는 표준이 없습니다. 검색어를 줄이거나 「초기화」를 눌러 주세요.") }}
+  {% elif can_new %}{{ ui.empty("미수집 — 아직 등록된 표준이 없습니다. 위에서 첫 표준을 등록해 주세요.") }}
+  {% else %}{{ ui.empty("미수집 — 등록된 표준이 없습니다.") }}{% endif %}
 </section>
 {% endblock %}

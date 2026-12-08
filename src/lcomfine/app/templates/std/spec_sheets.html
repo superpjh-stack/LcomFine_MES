@@ -1,57 +1,108 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
+{% set path = nav.path_of('STD-010') %}
+{% set keep = {"view": view} %}{% for k, v in form.items() if v %}{% set _ = keep.update({k: v}) %}{% endfor %}
+{% set can_new = fn_allowed.get("F-STD-011") %}
+{% macro pill(label, n, cond, on) %}
+{% set query = dict(cond) %}{% if form.q %}{% set _ = query.update(q=form.q) %}{% endif %}{% if form.item %}{% set _ = query.update(item=form.item) %}{% endif %}
+<a class="status-pill{{ ' is-active' if on }}" href="{{ path }}?{{ query | urlencode }}"{% if on %} aria-current="true"{% endif %}>{{ label }} <b class="num">{{ n | num }}</b></a>
+{% endmacro %}
+{% macro new_link(item_id, label, name, cls="") %}<a class="btn btn-sm {{ cls }}" href="{{ path }}?{{ dict(keep, edit="new:" ~ item_id) | urlencode }}#spec-form" aria-label="{{ name }} {{ label }}">{{ label }}</a>{% endmacro %}
+{% macro content_input() %}
+<label class="field field--wide"><span>사양 항목</span>
+  <textarea name="content" rows="8" data-kv-editor data-error-name="사양 항목" placeholder="한 줄에 항목=값 하나씩">{{ form_content }}</textarea>
+</label>
+{% endmacro %}
 {% block help %}
 {{ ui.help_item("이 화면에서 할 일", "제품별 인쇄 사양 기준을 개정 차수로 관리합니다. 생산지시서를 만들 때 이 사양을 불러옵니다.") }}
-{{ ui.help_item("사양 항목 적는 법", "양식을 받지 못해 한 줄에 「항목=값」 하나씩 적습니다. 예) 색상=4도") }}
-{{ ui.help_rule("한 줄에 「=」 가 없거나 같은 항목이 두 번 나오면 저장되지 않습니다. 같은 제품에 같은 개정 차수는 둘 수 없습니다.") }}
+{{ ui.help_item("등록하는 법", "「등록할 제품」에서 제품을 고르거나 위 칸에서 제품을 찾아 「사양 등록」을 누릅니다. 기존 MES 값이 있으면 미리 채워지니 확인하고 저장하세요.") }}
+{{ ui.help_item("내용이 바뀌었을 때", "「새 개정」을 누르면 이전 내용이 채워진 다음 차수가 열립니다. 이전 차수는 그대로 남습니다.") }}
+{{ ui.help_rule("항목 이름은 비울 수 없고 같은 이름을 두 번 쓸 수 없습니다. 같은 제품에 같은 개정 차수는 둘 수 없습니다.") }}
 {{ ui.help_rule("사용 중지 사양은 생산지시서에서 불러오지 않습니다.") }}
 {{ f.next("WO-020", "사양을 불러와 생산지시서 작성") }}
 {% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
-  {% if fn_allowed.get("F-STD-011") and not edit %}<a class="btn btn-primary" href="#spec-form">＋ 사양 등록</a>{% endif %}
+  {% if can_new and not edit and not new and view != "todo" %}<a class="btn btn-primary" href="{{ path }}?view=todo">＋ 사양 등록</a>{% endif %}
 {% endcall %}
-
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field field--grow"><span>검색</span><input type="search" name="q" value="{{ form.q }}" placeholder="제목 · 품목"></label>
-  {{ f.item_select(items, form.item, name="item", required=false, blank="전체") }}
-  {{ f.select("use", "사용 여부", [("Y", "사용"), ("N", "사용 중지")], form.use, blank="전체") }}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.q or form.item or form.use %}<a class="btn btn-ghost" href="{{ nav.path_of('STD-010') }}">초기화</a>{% endif %}</div>
-</form>
 
 {% if edit %}
-{% call f.form_box("사양 수정 — 개정 " ~ edit.revision, "/std/spec-sheets/" ~ edit.id, "F-STD-012", open=true, cancel=nav.path_of("STD-010"), icon="✎", id="spec-form") %}
+{% call f.form_box("사양 수정 — " ~ edit_item.item_name ~ " · 개정 " ~ edit.revision, "/std/spec-sheets/" ~ edit.id, "F-STD-012", open=true, cancel=path ~ "?" ~ (keep | urlencode), icon="✎", id="spec-form") %}
+  <p class="field--wide spec-product"><strong>{{ edit_item.item_name }}</strong> <span class="muted">{{ edit_item.item_code }} · 개정 {{ edit.revision }}</span></p>
   {{ f.input("title", "제목", edit.title, required=true) }}
-  {{ f.textarea("content", "사양 항목 (항목=값)", edit_content, rows=6) }}
   {{ f.input("note", "비고", edit.note) }}
   {{ f.use_select(edit.use_yn) }}
+  {{ content_input() }}
 {% endcall %}
-{% else %}
-{% call f.form_box("사양 등록", "/std/spec-sheets", "F-STD-011", open=(flash and flash.kind == "warn"), id="spec-form") %}
-  {{ f.item_select(items) }}
-  {{ f.input("revision", "개정 차수 (비우면 다음 차수)", type="number") }}
-  {{ f.input("title", "제목", required=true) }}
-  {{ f.textarea("content", "사양 항목 (항목=값)", rows=6, placeholder="색상=4도") }}
+{% elif new %}
+{% call f.form_box(("새 개정 — " if new.revision > 1 else "사양 등록 — ") ~ new.item_name, "/std/spec-sheets", "F-STD-011", open=true, cancel=path ~ "?" ~ (keep | urlencode), id="spec-form") %}
+  <p class="field--wide spec-product"><strong>{{ new.item_name }}</strong> <span class="muted">{{ new.item_code }} · 개정 {{ new.revision }}</span>
+    {% if new.source %}<span class="chip chip--warn">{{ new.source }} 값을 채웠습니다 — 확인 후 저장하세요</span>{% endif %}</p>
+  <input type="hidden" name="item_id" value="{{ new.id }}">
+  {{ f.input("title", "제목", new.title, required=true) }}
   {{ f.input("note", "비고") }}
+  {{ content_input() }}
 {% endcall %}
 {% endif %}
 
+<nav class="status-pills" aria-label="사양 빠른 필터">
+  {{ pill("등록할 제품", counts.todo, {"view": "todo"}, view == "todo") }}
+  {{ pill("등록된 사양", counts.active, {"view": "list", "use": "Y"}, view == "list" and form.use != "N") }}
+  {% if counts.stopped or form.use == "N" %}{{ pill("사용 중지", counts.stopped, {"view": "list", "use": "N"}, view == "list" and form.use == "N") }}{% endif %}
+</nav>
+
+<form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  <label class="field field--grow"><span>제품·사양 찾기</span><input type="search" name="q" value="{{ form.q }}" placeholder="제품명 · 제품 코드 · 사양 내용 일부만 입력해도 됩니다"></label>
+  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if form.q or form.item or form.use %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
+</form>
+
+{% if view == "todo" %}
 <section class="panel panel--grid">
-  <h2>사양 목록 <small class="muted">{{ rows | length }}건</small></h2>
-  {% if rows %}
-  <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>제품</th><th class="num">개정</th><th>제목</th><th>사양 항목</th><th class="num">지시 사용</th><th>사용</th><th></th></tr></thead>
+  <h2>등록할 제품 <small class="muted">{% if form.q or form.item %}사양이 없는 제품{% else %}진행 중인 지시가 있는데 사양이 없는 제품 · 납기 빠른 순{% endif %} {{ counts.todo | num }}건{% if counts.todo > todo | length %} (앞 {{ todo | length }}건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
+  {% if todo %}
+  <div class="grid-wrap"><table class="grid item-grid">
+    <thead><tr><th>제품</th><th>납기</th><th class="num">진행 중 지시</th>{% if can_new %}<th>등록</th>{% endif %}</tr></thead>
     <tbody>
-    {% for r in rows %}
-    <tr>
-      <td><code>{{ r.item_code }}</code> {{ r.item_name }}</td><td class="num">{{ r.revision }}</td><td>{{ r.title }}</td>
-      <td class="wrap">{{ f.kv(r.content) }}</td><td class="num">{{ r.order_count | num }}</td><td>{{ f.use_chip(r.use_yn) }}</td>
-      <td>{{ f.edit_link("F-STD-012", "edit=" ~ r.id) }} {{ f.del_btn("/std/spec-sheets/" ~ r.id ~ "/delete", "F-STD-013") }}</td>
+    {% for r in todo %}
+    <tr class="{{ 'is-selected' if new and new.id == r.id }}">
+      <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }}{% if r.spec %} · {{ r.spec }}{% endif %}</small></td>
+      <td>{{ r.due | dt if r.due else "-" }}</td><td class="num">{{ r.order_n | num }}건</td>
+      {% if can_new %}<td><span class="item-actions">{{ new_link(r.id, "사양 등록", r.item_name, "btn-primary") }}</span></td>{% endif %}
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% elif form.q or form.item %}{{ ui.empty("미수집 — 조건에 맞는 「사양 없는 제품」이 없습니다. 검색어를 줄이거나 「등록된 사양」을 눌러 보세요.") }}
+  {% else %}{{ ui.empty("진행 중인 지시의 제품은 모두 사양이 있습니다.") }}{% endif %}
 </section>
+{% else %}
+<section class="panel panel--grid">
+  <h2>사양 목록 <small class="muted">{{ rows | length | num }}건{% if rows | length == 1000 %}(최대 1,000건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
+  {% if rows %}
+  <div class="grid-wrap"><table class="grid item-grid">
+    <thead><tr><th>제품</th><th>사양</th><th class="num">지시 사용</th><th>사용</th>{% if can_new or fn_allowed.get("F-STD-012") or fn_allowed.get("F-STD-013") %}<th>관리</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr class="{{ 'is-selected' if edit and edit.id == r.id }}{{ ' dim' if r.use_yn != 'Y' }}">
+      <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }} · 개정 {{ r.revision }}</small>{% if r.title != r.item_name %}<small>{{ r.title }}</small>{% endif %}{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}</td>
+      <td class="spec-cell">{% if r.content | length > 4 %}<details><summary>{% for k, v in (r.content.items() | list)[:3] %}{{ k }} {{ v }}{{ " · " if not loop.last }}{% endfor %} <span class="muted">외 {{ r.content | length - 3 }}개</span></summary>{{ f.kv(r.content) }}</details>{% else %}{{ f.kv(r.content) }}{% endif %}</td>
+      <td class="num">{{ r.order_count | num }}건</td><td>{{ f.use_chip(r.use_yn) }}</td>
+      {% if can_new or fn_allowed.get("F-STD-012") or fn_allowed.get("F-STD-013") %}
+      <td><span class="item-actions">
+        {% if fn_allowed.get("F-STD-012") %}<a class="btn btn-sm" href="{{ path }}?{{ dict(keep, edit=r.id) | urlencode }}#spec-form" aria-label="{{ r.title }} 수정">수정</a>{% endif %}
+        {% if can_new and r.use_yn == "Y" and r.item_use == "Y" %}{{ new_link(r.item_id, "새 개정", r.item_name) }}{% endif %}
+        {% if r.use_yn != "Y" and fn_allowed.get("F-STD-012") %}<form method="post" action="/std/spec-sheets/{{ r.id }}" class="inline"><input type="hidden" name="title" value="{{ r.title }}"><input type="hidden" name="note" value="{{ r.note or '' }}"><input type="hidden" name="use_yn" value="Y"><textarea name="content" hidden>{{ r.lines }}</textarea><button type="submit" class="btn btn-sm">다시 사용</button></form>{% endif %}
+        {% if not r.order_count %}{{ f.del_btn("/std/spec-sheets/" ~ r.id ~ "/delete", "F-STD-013", confirm="「" ~ r.title ~ "」 개정 " ~ r.revision ~ " 사양을 삭제할까요? 되돌릴 수 없습니다.") }}
+        {% elif r.use_yn == "Y" %}{{ f.del_btn("/std/spec-sheets/" ~ r.id ~ "/delete", "F-STD-013", label="사용 중지", confirm="「" ~ r.title ~ "」 개정 " ~ r.revision ~ " 사양을 사용 중지할까요? 생산지시서에서 불러올 수 없게 됩니다. 기존 지시의 기록은 남고, 언제든 다시 사용할 수 있습니다.") }}{% endif %}
+      </span></td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% elif form.q or form.item %}{{ ui.empty("미수집 — 조건에 맞는 사양이 없습니다. 검색어를 줄이거나 「등록할 제품」을 눌러 보세요.") }}
+  {% else %}{{ ui.empty("미수집 — 등록된 사양이 없습니다.") }}{% endif %}
+</section>
+{% endif %}
 {% endblock %}

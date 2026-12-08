@@ -791,6 +791,48 @@
     });
   });
 
+  /* 항목·값 입력 — `<textarea data-kv-editor>`(한 줄에 항목=값)를 두 칸짜리 줄로 보인다. 서버로 가는 값은 textarea 그대로다. */
+  document.querySelectorAll("textarea[data-kv-editor]").forEach(function (area) {
+    var box = document.createElement("div"); box.className = "kv-editor";
+    var list = document.createElement("div"); box.appendChild(list);
+    function sync() {
+      area.value = Array.from(list.children).map(function (row) {
+        var k = row.querySelector("[data-k]").value.trim(), v = row.querySelector("[data-v]").value.trim();
+        return k || v ? k + "=" + v : "";
+      }).filter(Boolean).join("\n");
+    }
+    function add(k, v) {
+      var row = document.createElement("div"); row.className = "kv-editor__row";
+      function field(tag, attr, label, value) {
+        var el = document.createElement(tag); el.setAttribute(attr, ""); el.setAttribute("aria-label", label); el.placeholder = label; el.value = value;
+        if (tag === "input" && area.dataset.kvEditor) el.setAttribute("list", area.dataset.kvEditor);   // 전에 쓴 항목 이름 추천
+        if (tag === "textarea") el.rows = 1 + Math.min(4, Math.floor(value.length / 60));
+        el.addEventListener("input", sync);
+        el.addEventListener("keydown", function (e) {
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          if (attr === "data-k") row.querySelector("[data-v]").focus();
+          else (row.nextElementSibling || add("", "")).querySelector("[data-k]").focus();
+        });
+        row.appendChild(el);
+      }
+      field("input", "data-k", "항목", k); field("textarea", "data-v", "값", v);
+      // 항목 이름에는 = 를 쓸 수 없다(값과 나누는 글자)
+      row.querySelector("[data-k]").addEventListener("input", function (e) { if (e.target.value.indexOf("=") >= 0) { e.target.value = e.target.value.replace(/=/g, ""); sync(); } });
+      var del = document.createElement("button"); del.type = "button"; del.className = "btn btn-sm"; del.textContent = "빼기";
+      del.addEventListener("click", function () { row.remove(); sync(); if (!list.children.length) add("", ""); });
+      row.appendChild(del); list.appendChild(row); return row;
+    }
+    area.value.split("\n").filter(function (l) { return l.trim(); }).forEach(function (l) {
+      var i = l.indexOf("="); add(i < 0 ? l : l.slice(0, i), i < 0 ? "" : l.slice(i + 1));
+    });
+    if (!list.children.length) add("", "");
+    var more = document.createElement("button"); more.type = "button"; more.className = "btn btn-sm"; more.textContent = "＋ 항목 추가";
+    more.addEventListener("click", function () { add("", "").querySelector("[data-k]").focus(); });
+    box.appendChild(more); area.hidden = true;
+    var label = area.closest("label"); (label || area).insertAdjacentElement("afterend", box);
+  });
+
   /* 첫 입력 포커스 — 스캔칸이 없고 다른 것이 포커스를 갖지 않았을 때 본문의 첫 입력칸 */
   if (!scan && (!document.activeElement || document.activeElement === document.body) && !popupOpen()) {
     var first = document.querySelector("main input:not([type=hidden]):not([disabled]), main select:not([disabled]), main textarea:not([disabled])");
