@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from ..db import conn
 from .util import http
-from .util.forms import _bad, bad, id_in, pk, text_in
+from .util.forms import _bad, bad, id_in, pk, ref_id, s, text_in
 
 
 def exists_or_404(cur, table: str, id_: int, cols: str = "*") -> dict:
@@ -34,6 +34,18 @@ def item_choice(cur, item_id: int | None, label: str = "제품", *, item_type: s
     if row["use_yn"] != "Y" and row["id"] != allow_inactive_id:
         raise bad(label, f"사용 중지 품목은 고를 수 없습니다 ({row['item_code']})")
     return row
+
+
+def item_ref(cur, item_id: str | None, item_code: str | None) -> int | None:
+    """폼의 제품 — 고른 id 또는 화면에서 적은 제품 코드. 둘 다 없으면 None, 없는 코드면 422."""
+    iid, code = ref_id(item_id, "제품", required=False), s(item_code, "제품 코드")
+    if iid is not None or code is None:
+        return iid
+    cur.execute("select id from item where item_code = %s", (code,))
+    hit = cur.fetchone()
+    if hit is None:
+        raise bad("제품 코드", "없는 제품 코드입니다", f"없는 제품 코드입니다 ({code})")
+    return hit["id"]
 
 
 def items_for_select(item_type: str | None = "제품") -> list[dict]:

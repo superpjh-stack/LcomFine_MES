@@ -2612,3 +2612,11 @@ html:has(#sample-form) { scroll-padding-top:170px; }
 
 /* STD-060 예외제품관리 */
 html:has(#exc-form) { scroll-padding-top:170px; }
+
+/* WO-010 생산의뢰서 */
+html:has(#req-form) { scroll-padding-top:170px; }
+.grid.item-grid td.item-cell:has(~ td .req-actions) { white-space:normal; }
+.req-actions { flex-wrap:wrap; width:230px; }
+.filters.req-pick { border:0; box-shadow:none; padding-inline:0; }
+.req-pick__head { margin:0; }
+@media (max-width:700px) { .req-actions { width:auto; } }

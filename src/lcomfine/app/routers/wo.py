@@ -13,7 +13,7 @@ from ...db import conn
 from .. import nav, notify, numbering, rbac, templating
 from ..util import audit, http, screen
 from ..util.forms import bad, choice, day, like, pk, qty, ref_id, s
-from ..lookups import edit_row, exists_or_404, item_choice, items_for_select
+from ..lookups import edit_row, exists_or_404, item_choice, item_ref
 from .std import data_uri
 
 router = APIRouter()
@@ -40,10 +40,6 @@ def number_preview(kind: str) -> str:
     if numbering.rule(kind) is None:
         return screen.undecided("D-509")
     return f"{numbering.peek(kind)} (형식 예시 · D-509)"
-
-
-def customers_for_select() -> list[dict]:
-    return conn.q("select id, customer_code, customer_name from customer where use_yn = 'Y' order by customer_code")
 
 
 def equipment_codes() -> list[dict]:
@@ -74,51 +70,128 @@ def _equipment(cur, code: str | None, *, allow: str | None = None) -> str | None
 
 
 # ── WO-010 생산의뢰서 ───────────────────────────────────────────────────
+#: 거래처 칸에 보이는 글자 — 이름 (코드). 코드가 곧 이름이면 이름만
+_CUSTOMER_LABEL = "case when c.customer_code = c.customer_name then c.customer_name else c.customer_name || ' (' || c.customer_code || ')' end"
+#: 의뢰 목록의 모집단 — 조회 조건(상태 · 납기 빠른 필터 제외)까지
+_REQUEST_BASE = """with base as (
+    select r.id, r.request_no, r.request_date, r.customer_id, c.customer_code, c.customer_name, r.item_id, i.item_code, i.item_name,
+           i.use_yn as item_use, r.qty, r.due_date, r.status, r.note, (r.due_date - current_date) as d_day,
+           (select count(*) from work_order w where w.request_id = r.id and w.status <> '취소') as order_count,
+           coalesce((select sum(v.shipped_qty) from v_work_order_status v where v.request_id = r.id), 0) as shipped_qty
+      from production_request r
+      join customer c on c.id = r.customer_id
+      join item i on i.id = r.item_id
+     where (%(q)s::text is null or r.request_no ilike %(q)s or c.customer_name ilike %(q)s or c.customer_code ilike %(q)s
+            or i.item_code ilike %(q)s or i.item_name ilike %(q)s or r.note ilike %(q)s)
+       and (%(cu)s::bigint is null or r.customer_id = %(cu)s)
+       and (%(df)s::date is null or r.due_date >= %(df)s)
+       and (%(dt)s::date is null or r.due_date <= %(dt)s)
+), marked as (
+    select b.*, (b.status <> '취소' and b.shipped_qty < b.qty and b.d_day < 0) as is_late,
+           (b.status <> '취소' and b.shipped_qty < b.qty and b.d_day between 0 and 7) as is_week
+      from base b)"""
+#: 등록할 제품 찾기 — 한 번에 보이는 수
+REQUEST_PICK = 30
+
+
+def _customer_in(cur, customer_id: str | None, customer_text: str | None) -> int:
+    """폼의 거래처 — 고른 id 또는 화면에서 고른 글자(이름 · 코드 · 「이름 (코드)」). 하나로 정해지지 않으면 422."""
+    text = s(customer_text, "거래처")
+    if ref_id(customer_id, "거래처", required=False) is not None or text is None:
+        return ref_id(customer_id, "거래처")
+    cur.execute(f"select c.id from customer c where {_CUSTOMER_LABEL} = %(t)s or c.customer_code = %(t)s", {"t": text})
+    hits = cur.fetchall()
+    if not hits:
+        cur.execute("select id from customer where customer_name = %s and use_yn = 'Y'", (text,))
+        hits = cur.fetchall()
+    if len(hits) != 1:
+        raise bad("거래처", "같은 이름이 여럿입니다 — 목록에서 골라 주세요" if hits else "없는 거래처입니다 — 목록에서 골라 주세요")
+    return hits[0]["id"]
+
+
+def _request_form(edit: str | None, pq: str | None) -> dict:
+    """의뢰 폼의 상태 — `edit=new` 제품 찾기 · `new:<제품 id>` 등록 · `copy:<의뢰 id>` 같은 내용으로 등록 · `<의뢰 id>` 수정."""
+    out: dict = {"edit": None, "new": None, "picking": False, "found": [], "found_total": 0}
+    head = f"""select r.*, i.item_code, i.item_name, i.use_yn as item_use, {_CUSTOMER_LABEL} as customer_text, c.use_yn as customer_use
+                 from production_request r join item i on i.id = r.item_id join customer c on c.id = r.customer_id"""
+    if edit == "new":
+        out["picking"] = True
+        pick = "from item i where i.item_type = '제품' and i.use_yn = 'Y'"
+        last = "(select max(r.request_date) from production_request r where r.item_id = i.id) as last_on"
+        if like(pq):
+            pick += " and (i.item_code ilike %(q)s or i.item_name ilike %(q)s)"
+            out["found_total"] = conn.q1(f"select count(*) as n {pick}", {"q": like(pq)})["n"]
+        else:                             # 아직 찾지 않았으면 최근에 의뢰한 제품
+            pick += " and exists (select 1 from production_request r where r.item_id = i.id)"
+        out["found"] = conn.q(f"select i.id, i.item_code, i.item_name, i.spec, {last} {pick} order by last_on desc nulls last, i.item_code "
+                              f"limit {REQUEST_PICK}", {"q": like(pq)})
+    elif edit and edit.startswith(("new:", "copy:")):
+        kind, _, key = edit.partition(":")
+        src = conn.q1(head + " where r.id = %s", (pk(key),)) if kind == "copy" else None
+        if kind == "copy" and src is None:
+            raise http.not_found()
+        item_id = src["item_id"] if src else pk(key)
+        it = conn.q1("select id, item_code, item_name from item where id = %s and item_type = '제품' and use_yn = 'Y'", (item_id,))
+        if it is None:
+            raise http.not_found()
+        last = src or conn.q1(head + " where r.item_id = %s and r.status <> '취소' order by r.request_date desc, r.id desc limit 1", (item_id,))
+        out["new"] = {**it, "last": last, "qty": src["qty"] if src else None, "note": src["note"] if src and src["created_by"] != "fine_mes" else None,
+                      "customer_text": last["customer_text"] if last and last["customer_use"] == "Y" else ""}
+    elif edit:
+        out["edit"] = conn.q1(head + " where r.id = %s", (pk(edit),))
+        if out["edit"] is None:
+            raise http.not_found()
+        out["edit"]["order_count"] = conn.q1("select count(*) as n from work_order where request_id = %s and status <> '취소'",
+                                             (out["edit"]["id"],))["n"]
+    return out
+
+
 @router.get(nav.path_of("WO-010"), response_class=HTMLResponse)
 def requests(request: Request, q: str | None = None, customer: str | None = None, status: str | None = None,
-             due_from: str | None = None, due_to: str | None = None, edit: str | None = None,
-             user: rbac.User = rbac.require_screen("WO-010")):
-    """F-WO-013 — 의뢰 목록 · 의뢰번호·거래처·납기로 검색."""
-    rows = conn.q(
-        """select r.id, r.request_no, r.request_date, r.customer_id, c.customer_code, c.customer_name, r.item_id,
-                  i.item_code, i.item_name, r.qty, r.due_date, r.status, r.note, r.created_by,
-                  (r.due_date - current_date) as d_day,
-                  (select count(*) from work_order w where w.request_id = r.id and w.status <> '취소') as order_count,
-                  coalesce((select sum(v.shipped_qty) from v_work_order_status v where v.request_id = r.id), 0) as shipped_qty
-             from production_request r
-             join customer c on c.id = r.customer_id
-             join item i on i.id = r.item_id
-            where (%(q)s::text is null or r.request_no ilike %(q)s or c.customer_name ilike %(q)s
-                   or c.customer_code ilike %(q)s or i.item_code ilike %(q)s or i.item_name ilike %(q)s)
-              and (%(cu)s::bigint is null or r.customer_id = %(cu)s)
-              and (%(st)s::text is null or r.status = %(st)s)
-              and (%(df)s::date is null or r.due_date >= %(df)s)
-              and (%(dt)s::date is null or r.due_date <= %(dt)s)
-            order by r.id desc limit 1000""",
-        {"q": like(q), "cu": ref_id(customer, "거래처", required=False),
-         "st": choice(status, "상태", REQUEST_STATUSES, required=False),
-         "df": day(due_from, "납기 시작", required=False), "dt": day(due_to, "납기 끝", required=False)})
+             due_from: str | None = None, due_to: str | None = None, due: str | None = None, edit: str | None = None,
+             pq: str | None = None, user: rbac.User = rbac.require_screen("WO-010")):
+    """F-WO-013 — 의뢰 목록 · 의뢰번호·거래처·납기로 검색. `due=late` 납기 지남 · `due=week` 7일 안. 확인할 의뢰가 먼저, 그다음 납기 순."""
+    params = {"q": like(q), "cu": ref_id(customer, "거래처", required=False),
+              "st": choice(status, "상태", REQUEST_STATUSES, required=False),
+              "df": day(due_from, "납기 시작", required=False), "dt": day(due_to, "납기 끝", required=False),
+              "due": choice(due, "납기", ("late", "week"), required=False)}
+    rows = conn.q(f"""{_REQUEST_BASE} select * from marked
+                       where (%(st)s::text is null or status = %(st)s)
+                         and (%(due)s::text is null or case %(due)s when 'late' then is_late else is_week end)
+                       order by array_position(array['확인대기', '확정', '지시완료', '취소'], status), due_date, id desc limit 1000""", params)
+    counts = conn.q1(f"""{_REQUEST_BASE} select count(*) as total, count(*) filter (where is_late) as late,
+                                count(*) filter (where is_week) as week,
+                                count(*) filter (where status = '확인대기') as "확인대기", count(*) filter (where status = '확정') as "확정",
+                                count(*) filter (where status = '지시완료') as "지시완료", count(*) filter (where status = '취소') as "취소"
+                           from marked""", params)
+    form_ctx = _request_form(edit, pq)
+    customers = conn.q(f"select {_CUSTOMER_LABEL} as label from customer c where c.use_yn = 'Y' order by c.customer_name") \
+        if form_ctx["edit"] or form_ctx["new"] else []
     return templating.render(request, "wo/requests.html",
-                             {"rows": rows, "edit": edit_row("production_request", edit),
-                              "customers": customers_for_select(), "items": items_for_select(),
+                             {"rows": rows, "counts": counts, "customers": customers, **form_ctx,
+                              "picked_customer": conn.q1("select customer_name from customer where id = %s", (params["cu"],)) if params["cu"] else None,
                               "statuses": REQUEST_STATUSES, "editable_statuses": REQUEST_EDITABLE,
                               "next_no": number_preview(numbering.REQ), "can_order": rbac.can(user, "WO-020", "W"),
-                              "form": {"q": q or "", "customer": customer or "", "status": status or "",
+                              "can_track": rbac.can(user, "TRK-010"), "pq": pq or "",
+                              "form": {"q": q or "", "customer": customer or "", "status": status or "", "due": due or "",
                                        "due_from": due_from or "", "due_to": due_to or ""}},
                              screen_id="WO-010")
 
 
 @router.post("/wo/requests")
-def request_create(request: Request, customer_id: str | None = Form(None), item_id: str | None = Form(None),
+def request_create(request: Request, customer_id: str | None = Form(None), customer_text: str | None = Form(None), item_id: str | None = Form(None), item_code: str | None = Form(None),
                    qty_: str | None = Form(None, alias="qty"), due_date: str | None = Form(None),
                    request_date: str | None = Form(None), note: str | None = Form(None),
                    user: rbac.User = rbac.require_fn("F-WO-011")):
-    cid = ref_id(customer_id, "거래처")
-    iid = ref_id(item_id, "제품")
+    if s(customer_text, "거래처") is None:
+        ref_id(customer_id, "거래처")
+    if s(item_code, "제품 코드") is None:
+        ref_id(item_id, "제품")
     q_ = qty(qty_, "수량")
     due = day(due_date, "납기")
     rdate = day(request_date, "의뢰일", required=False)
     with conn.tx() as cur:
+        cid, iid = _customer_in(cur, customer_id, customer_text), item_ref(cur, item_id, item_code)
         cu = _customer(cur, cid)
         it = item_choice(cur, iid, "제품")
         no = numbering.next(numbering.REQ, cur)
@@ -136,13 +209,15 @@ def request_create(request: Request, customer_id: str | None = Form(None), item_
 
 
 @router.post("/wo/requests/{id}")
-def request_update(request: Request, id: str, request_no: str | None = Form(None), customer_id: str | None = Form(None),
-                   item_id: str | None = Form(None), qty_: str | None = Form(None, alias="qty"),
+def request_update(request: Request, id: str, request_no: str | None = Form(None), customer_id: str | None = Form(None), customer_text: str | None = Form(None),
+                   item_id: str | None = Form(None), item_code: str | None = Form(None), qty_: str | None = Form(None, alias="qty"),
                    due_date: str | None = Form(None), note: str | None = Form(None), status: str | None = Form(None),
                    user: rbac.User = rbac.require_fn("F-WO-012")):
     rid = pk(id)
-    cid = ref_id(customer_id, "거래처")
-    iid = ref_id(item_id, "제품")
+    if s(customer_text, "거래처") is None:
+        ref_id(customer_id, "거래처")
+    if s(item_code, "제품 코드") is None:
+        ref_id(item_id, "제품")
     q_ = qty(qty_, "수량")
     due = day(due_date, "납기")
     st = choice(status, "상태", REQUEST_STATUSES)
@@ -150,6 +225,7 @@ def request_update(request: Request, id: str, request_no: str | None = Form(None
         row = exists_or_404(cur, "production_request", rid, "id, request_no, customer_id, item_id, status")
         if s(request_no, "의뢰번호") is not None and s(request_no, "의뢰번호") != row["request_no"]:
             raise bad("의뢰번호", "의뢰번호는 바꾸지 않습니다", "의뢰번호는 바꿀 수 없습니다")
+        cid, iid = _customer_in(cur, customer_id, customer_text), item_ref(cur, item_id, item_code)
         cur.execute("select count(*) as n from work_order where request_id = %s and status <> '취소'", (rid,))
         active = cur.fetchone()["n"]
         if st == "지시완료" and row["status"] != "지시완료":

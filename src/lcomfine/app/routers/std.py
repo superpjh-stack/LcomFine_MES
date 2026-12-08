@@ -18,7 +18,7 @@ from ...db import conn
 from .. import fine_mes, nav, rbac, templating
 from ..util import audit, http
 from ..util.forms import bad, choice, day, integer, kv_lines, kv_text, like, need, pk, ref_id, s, yn
-from ..lookups import edit_row, exists_or_404, item_choice
+from ..lookups import edit_row, exists_or_404, item_choice, item_ref
 from .bas import remove_or_disable
 
 router = APIRouter()
@@ -256,18 +256,6 @@ _PLATE_LIST = """from plate p left join item i on i.id = p.item_id
               or i.item_code ilike %(q)s or i.item_name ilike %(q)s)"""
 
 
-def _plate_item(cur, item_id: str | None, item_code: str | None) -> int | None:
-    """판의 제품 — 고른 id 또는 화면에서 적은 제품 코드. 둘 다 없으면 제품 없는(공용) 판."""
-    iid, code = ref_id(item_id, "제품", required=False), s(item_code, "제품 코드")
-    if iid is not None or code is None:
-        return iid
-    cur.execute("select id from item where item_code = %s", (code,))
-    hit = cur.fetchone()
-    if hit is None:
-        raise bad("제품 코드", "없는 제품 코드입니다", f"없는 제품 코드입니다 ({code})")
-    return hit["id"]
-
-
 @router.get(nav.path_of("STD-030"), response_class=HTMLResponse)
 def plates(request: Request, q: str | None = None, use: str | None = None, edit: str | None = None,
            plate: str | None = None, item: str | None = None, view: str | None = None, missing: str | None = None,
@@ -345,7 +333,7 @@ def plate_create(request: Request, plate_code: str | None = Form(None), plate_na
     made = day(made_on, "제작일", required=False)
     used = day(used_on, "사용일", required=False)
     with conn.tx() as cur:
-        iid = _plate_item(cur, item_id, item_code)
+        iid = item_ref(cur, item_id, item_code)
         item_choice(cur, iid, "제품")
         cur.execute("select 1 from plate where plate_code = %s", (code,))
         if cur.fetchone():
@@ -374,7 +362,7 @@ def plate_update(request: Request, id: str, plate_code: str | None = Form(None),
         row = exists_or_404(cur, "plate", pid, "id, plate_code, item_id")
         if s(plate_code, "판 코드") is not None and s(plate_code, "판 코드") != row["plate_code"]:
             raise bad("판 코드", "코드는 바꾸지 않습니다", "판 코드는 바꿀 수 없습니다")
-        iid = _plate_item(cur, item_id, item_code)
+        iid = item_ref(cur, item_id, item_code)
         item_choice(cur, iid, "제품", allow_inactive_id=row["item_id"])
         cur.execute("""update plate set plate_name = %s, item_id = %s, made_on = %s, storage = %s, note = %s, use_yn = %s,
                               updated_at = now(), updated_by = %s where id = %s""",
