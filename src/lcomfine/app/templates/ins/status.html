@@ -27,7 +27,7 @@
 {% endif %}
 <section class="panel panel--grid">
   <h2>검사일보 현황 <small class="muted">{{ rows | length }}건</small></h2>
-  {% if not rows %}{{ ui.empty() }}{% else %}
+  {% if not rows %}{{ ui.empty("미수집 — 새 MES 에 등록한 일보가 아직 없습니다. 기존 실적은 아래에 있습니다." if legacy else "미수집") }}{% else %}
   <div class="grid-wrap grid-wrap--tall">
   <table class="grid">
     <thead><tr><th>일자</th><th>작업지시</th><th>품목</th><th class="num">검사</th><th class="num">불량</th>{% for d in defect_types %}<th class="num">{{ d.code_name }}</th>{% endfor %}</tr></thead>
@@ -42,4 +42,22 @@
   </div>
   {% endif %}
 </section>
+
+{% if legacy %}
+<section class="panel panel--grid" data-legacy>
+  <h2>기존 MES 실적 <small class="muted">{{ legacy.total.n | num }}건{% if legacy.total.first %} · {{ legacy.total.first | dt }} ~ {{ legacy.total.last | dt }}{% endif %}{% if legacy.total.n > legacy.limit %} · 최근 {{ legacy.limit | num }}건만 표시{% endif %} · 조회 전용</small></h2>
+  {% if not legacy.rows %}{{ ui.empty("조건에 맞는 기존 실적이 없습니다.") }}{% else %}
+  <div class="kpis fold-body">{{ ui.kpi("입고 수량 합", u.q(legacy.total.qty)) }}{{ ui.kpi("불량 합", u.q(legacy.total.defects)) }}</div>
+  <div class="grid-wrap grid-wrap--tall"><table class="grid">
+    <thead><tr><th>일자</th><th>검사</th><th>근무</th><th>작지번호</th><th>제품</th><th class="num">입고 수량</th>{% for d in legacy.defects %}<th class="num">{{ d | replace("불량", "") }}</th>{% endfor %}<th>처리</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for r in legacy.rows %}
+      <tr><td>{{ r.작업일자 | dt }}</td><td>{{ r.담당기계명 }}</td><td>{{ r.근무자 }} · {{ r.근무조 }}</td><td>{{ r.작지번호 }}</td><td>{{ r.제품코드 | txt }} {{ r.제품명 }}</td>
+        <td class="num">{{ u.q(r.입고수량) }}</td>{% for d in legacy.defects %}<td class="num">{{ u.q(r[d]) if r[d] else "-" }}</td>{% endfor %}<td>{{ r.처리결과 | txt }}</td><td>{{ ui.chip(r.상태) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endif %}
 {% endblock %}

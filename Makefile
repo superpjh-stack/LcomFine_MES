@@ -2,6 +2,11 @@
 .PHONY: setup db-schema db-seed db-reset db-passwords contracts run test check-routes check-trace check-schema check-data check-security gate gate-full backup restore-check jobs-due-check
 
 DB := lcomfine_db
+# 실제 데이터는 $(DB) · 테스트와 게이트는 예시 데이터가 든 $(TEST_DB) — 게이트는 시드와 시험 행을 쓴다
+TEST_DB := lcomfine_test
+test check-routes check-trace check-schema check-data check-security gate gate-full: export LCOMFINE_PG_DSN = postgresql:///$(TEST_DB)
+# 실제 데이터(기존 MES 에서 옮긴 품목)가 있으면 스키마 재생성·시드를 막는다
+GUARD = @! psql -d $(DB) -Atc "select 1 from item where created_by = 'fine_mes' limit 1" 2>/dev/null | grep -q 1 || { echo "멈춤 — $(DB) 에 실제 데이터가 있다 (tools/import_fine_mes.py)"; exit 1; }
 PORT ?= 8020
 
 setup:           # uv(Python 3.12) · 로컬 .env(난수 비밀) · DB 생성
@@ -11,11 +16,13 @@ setup:           # uv(Python 3.12) · 로컬 .env(난수 비밀) · DB 생성
 	@echo "DB $(DB) 준비됨 — 다음: make db-reset && make gate"
 
 db-schema:       # 스키마를 지우고 다시 만든다 (데이터가 전부 사라진다 — 한 번에 한 사람만)
+	$(GUARD)
 	psql -q -d $(DB) -v ON_ERROR_STOP=1 -c 'set client_min_messages = warning; drop schema public cascade; create schema public;'
 	psql -q -d $(DB) -v ON_ERROR_STOP=1 -f src/lcomfine/db/schema.sql
 	@psql -d $(DB) -Atc "select '테이블 '||count(*) filter (where table_type='BASE TABLE')||' · 뷰 '||count(*) filter (where table_type='VIEW') from information_schema.tables where table_schema='public'"
 
 db-seed:         # 공통 → 개발1 → 개발2 → 개발3 (seed_devN.py 가 있는 것만). 두 번 돌려도 행 수가 같아야 한다(G-21). 다시 돌리면 sys_permission 은 권한 매트릭스 260칸으로 되돌아간다
+	$(GUARD)
 	uv run python -m lcomfine.db.seed
 
 db-reset: db-schema db-seed

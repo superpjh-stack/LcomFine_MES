@@ -14,7 +14,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
 from ...db import conn
-from .. import nav, rbac, templating
+from .. import fine_mes, nav, rbac, templating
 from ..util import audit, http
 from ..util.forms import _bad, date_in, num_in, path_id, qs, text_in
 from ..lookups import open_work_orders, work_order_in
@@ -164,7 +164,9 @@ def daily_print(request: Request, user: rbac.User = rbac.require_screen("INS-020
 def status(request: Request, user: rbac.User = rbac.require_screen("INS-030")):
     f = {k: qs(request, k) for k in ("from", "to", "item")}
     rows = _rows(f)
+    legacy = fine_mes.inspection(date_in(f["from"], "시작일"), date_in(f["to"], "종료일"), f["item"])
     return templating.render(request, "ins/status.html", {
+        "legacy": legacy,
         "rows": rows, "f": f, "defect_types": defect_types(), "totals": _sum(rows, "inspected_qty", "defect_qty")},
         screen_id="INS-030")
 

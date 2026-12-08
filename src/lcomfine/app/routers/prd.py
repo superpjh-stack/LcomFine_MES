@@ -14,7 +14,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
 from ...db import conn
-from .. import nav, rbac, templating
+from .. import fine_mes, nav, rbac, templating
 from ..util import audit, http
 from ..util.forms import _bad, date_in, int_in, num_in, path_id, qs, text_in
 from ..lookups import equipments, open_work_orders, work_order_in
@@ -191,7 +191,9 @@ def daily_print(request: Request, user: rbac.User = rbac.require_screen("PRD-020
 def status(request: Request, user: rbac.User = rbac.require_screen("PRD-030")):
     f = {k: qs(request, k) for k in ("from", "to", "equipment", "item")}
     rows = _daily_rows(f)
+    legacy = fine_mes.production(date_in(f["from"], "시작일"), date_in(f["to"], "종료일"), f["item"], f["equipment"])
     return templating.render(request, "prd/status.html", {
+        "legacy": legacy,
         "rows": rows, "f": f, "equipments": equipments(),
         "totals": _sum(rows, "produced_qty", "good_qty", "loss_qty")}, screen_id="PRD-030")
 

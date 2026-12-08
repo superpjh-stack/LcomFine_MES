@@ -30,7 +30,7 @@
 {% endif %}
 <section class="panel panel--grid">
   <h2>생산일보 현황 <small class="muted">{{ rows | length }}건</small></h2>
-  {% if not rows %}{{ ui.empty() }}{% else %}
+  {% if not rows %}{{ ui.empty("미수집 — 새 MES 에 등록한 일보가 아직 없습니다. 기존 실적은 아래에 있습니다." if legacy else "미수집") }}{% else %}
   <div class="grid-wrap grid-wrap--tall">
   <table class="grid">
     <thead><tr><th>일자</th><th>설비</th><th>작업지시</th><th>품목</th><th class="num">생산</th><th class="num">양품</th><th class="num">로스</th><th class="num">가동(분)</th><th class="num">정지(분)</th></tr></thead>
@@ -45,4 +45,22 @@
   </div>
   {% endif %}
 </section>
+
+{% if legacy %}
+<section class="panel panel--grid" data-legacy>
+  <h2>기존 MES 실적 <small class="muted">{{ legacy.total.n | num }}건{% if legacy.total.first %} · {{ legacy.total.first | dt }} ~ {{ legacy.total.last | dt }}{% endif %}{% if legacy.total.n > legacy.limit %} · 최근 {{ legacy.limit | num }}건만 표시{% endif %} · 조회 전용</small></h2>
+  {% if not legacy.rows %}{{ ui.empty("조건에 맞는 기존 실적이 없습니다.") }}{% else %}
+  <div class="kpis fold-body">{{ ui.kpi("사용량 합", u.q(legacy.total.used)) }}{{ ui.kpi("총시간 합(분)", u.q(legacy.total.minutes)) }}{{ ui.kpi("유실 합(분)", u.q(legacy.total.lost)) }}</div>
+  <div class="grid-wrap grid-wrap--tall"><table class="grid">
+    <thead><tr><th>일자</th><th>설비</th><th>근무</th><th>작지번호</th><th>제품</th><th class="num">지급량</th><th class="num">사용량</th><th class="num">총시간</th><th class="num">준비</th><th class="num">조시</th><th class="num">인쇄</th><th class="num">유실</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for r in legacy.rows %}
+      <tr><td>{{ r.작업일자 | dt }}</td><td>{{ r.담당기계명 }}</td><td>{{ r.근무자 }} · {{ r.근무조 }}</td><td>{{ r.작지번호 }}</td><td>{{ r.제품코드 | txt }} {{ r.제품명 }}</td>
+        {% for k in ("지급량", "사용량", "총시간", "준비", "조시", "인쇄", "유실") %}<td class="num">{{ u.q(r[k]) }}</td>{% endfor %}<td>{{ ui.chip(r.상태) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endif %}
 {% endblock %}
