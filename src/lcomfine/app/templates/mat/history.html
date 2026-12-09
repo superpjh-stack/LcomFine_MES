@@ -1,53 +1,69 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
-{% block help %}
-{{ ui.help_item("이 화면에서 볼 것", "원자재 입고 · 불출 · 제품 입고를 기간 · 품목 · 공급사 조건으로 한 목록에서 봅니다. 「엑셀(CSV)」로 내려받을 수 있습니다.") }}
-{{ ui.help_rule("취소한 건은 지우지 않고 「취소」 표시로 남습니다.") }}
-{{ ui.help_next("LOT-010", "원자재 LOT 이 어디로 갔는지 추적") }}
-{% endblock %}
+{% set path = nav.path_of('MAT-040') %}
+{# 쿼리 유지 — 기간(period 또는 from/to) · 찾기 · 옛 조건 #}
+{% set base = {} %}{% for k in ("period", "from", "to", "q", "item", "supplier") if f[k] %}{% set _ = base.update({k: f[k]}) %}{% endfor %}
+{% macro href(extra={}, drop=()) %}{% set qd = {} %}{% for k, v in base.items() if k not in drop %}{% set _ = qd.update({k: v}) %}{% endfor %}{% for k, v in extra.items() if v %}{% set _ = qd.update({k: v}) %}{% endfor %}{{ path }}{% if qd %}?{{ qd | urlencode }}{% endif %}{% endmacro %}
+{% set SIGN = {"원자재 입고": "+", "불출": "−", "제품 입고": "+"} %}
+{% set TONE = {"원자재 입고": "in", "불출": "out", "제품 입고": "prod"} %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
 
-{{ ui.step_guide([
-  ("기간 · 구분 · 품목 선택", "「오늘 · 이번 달 · 최근 3개월」 1클릭 버튼으로 기간 지정"),
-  ("원자재 입고 · 불출 · 제품 입고 통합 조회", "구분 알약 필터로 원하는 내역만 즉시 분류"),
-  ("엑셀(CSV) 다운로드 및 LOT 추적", "「엑셀(CSV)」로 내려받거나 정방향 추적(LOT-010)으로 이동")
-], next_screen_id="LOT-010", next_label="정방향 LOT 추적(LOT-010) 보기") }}
+<nav class="status-pills" aria-label="기간">
+  {% for k, label in periods %}<a class="status-pill{{ ' is-active' if f.period == k }}" href="{{ href({'period': k, 'kind': f.kind}, drop=('period', 'from', 'to')) }}">{{ label }}</a>{% endfor %}
+  <span class="muted hist-range">{% if d_from or d_to %}{{ d_from | dt if d_from else "처음" }} ~ {{ d_to | dt if d_to else "오늘" }}{% else %}전체 기간{% endif %}</span>
+</nav>
 
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field"><span>시작일</span><input type="date" name="from" value="{{ f.from }}"></label>
-  <label class="field"><span>종료일</span><input type="date" name="to" value="{{ f.to }}"></label>
-  <label class="field field--grow"><span>품목</span><input type="search" name="item" value="{{ f.item }}"></label>
-  <label class="field"><span>구분</span><select name="kind"><option value="">전체</option>{% for k in ("원자재 입고", "불출", "제품 입고") %}<option{% if f.kind == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select></label>
-  {% call ui.filters_more(open=f.supplier) %}
-    <label class="field"><span>공급사</span><input name="supplier" value="{{ f.supplier }}"></label>
+<div class="hist-kinds">
+  <a class="hist-kind{{ ' is-active' if not f.kind }}" href="{{ href() }}"><span>전체</span><b class="num">{{ (counts.values() | sum(attribute='n')) | num }}</b><small>건</small></a>
+  {% for k in kinds %}
+  <a class="hist-kind hist-kind--{{ TONE[k] }}{{ ' is-active' if f.kind == k }}" href="{{ href({'kind': k}) }}"><span>{{ k }}</span><b class="num">{{ counts[k].n | num }}</b><small>건{% if counts[k].canceled %} · 취소 {{ counts[k].canceled }}{% endif %}</small></a>
+  {% endfor %}
+</div>
+
+<form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  <label class="field field--grow"><span>찾기</span><input type="search" name="q" value="{{ f.q }}" placeholder="LOT · 품목 · 공급사 · 지시번호 일부, 또는 LOT 바코드" autocomplete="off" data-barcode-input></label>
+  {% for k in ("kind", "item", "supplier") if f[k] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
+  {% call ui.filters_more(open=(f.from or f.to), label="날짜 지정") %}
+    <label class="field"><span>시작일</span><input type="date" name="from" value="{{ f.from }}"></label>
+    <label class="field"><span>종료일</span><input type="date" name="to" value="{{ f.to }}"></label>
   {% endcall %}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button><button class="btn" name="format" value="csv">엑셀(CSV)</button>{% if f.from or f.to or f.item or f.kind or f.supplier %}<a class="btn btn-ghost" href="{{ nav.path_of('MAT-040') }}">초기화</a>{% endif %}</div>
+  {% if f.period and not (f.from or f.to) %}<input type="hidden" name="period" value="{{ f.period }}">{% endif %}
+  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>
+    <button class="btn" name="format" value="csv">엑셀 받기</button>
+    {% if f.q or f.kind or f.item or f.supplier or f.from or f.to or f.period != "30d" %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
 </form>
 
 <section class="panel panel--grid">
-  <h2>입고 · 불출 내역 <small class="muted">{{ rows | length }}건</small></h2>
-  <div class="status-pills" role="navigation" aria-label="구분별 빠른 필터">
-    <span class="status-pills__label">구분 필터</span>
-    <a class="status-pill{% if not f.kind %} is-active{% endif %}" href="{{ nav.path_of('MAT-040') }}">전체</a>
-    {% for k in ("원자재 입고", "불출", "제품 입고") %}
-    <a class="status-pill{% if f.kind == k %} is-active{% endif %}" href="{{ nav.path_of('MAT-040') }}?kind={{ k | urlencode }}">{{ k }}</a>
-    {% endfor %}
-  </div>
-  {% if not rows %}{{ ui.empty() }}{% else %}
-  <div class="grid-wrap grid-wrap--tall">
-  <table class="grid">
-    <thead><tr><th>구분</th><th>일자</th><th>LOT</th><th>품목 코드</th><th>품목명</th><th>공급사</th><th>작업지시</th><th class="num">수량</th><th>취소</th></tr></thead>
+  <h2>{{ f.kind or "입고 · 불출" }} 내역 <small class="muted">{{ rows | length | num }}건{% if rows | length == limit %}(최근 {{ limit | num }}건까지 — 기간을 좁혀 주세요){% endif %}</small></h2>
+  {% if rows %}
+  <div class="grid-wrap"><table class="grid item-grid hist-grid">
+    <thead><tr><th>구분</th><th>품목 · LOT</th><th class="num">수량</th><th>공급사 · 지시</th><th>위치 · 등록</th><th>보기</th></tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr{% if r.canceled %} class="dim"{% endif %}><td>{{ r.kind }}</td><td>{{ r.on_date | dt }}</td><td><code>{{ r.lot_no }}</code></td>
-        <td>{{ r.item_code }}</td><td>{{ r.item_name }}</td><td>{{ r.supplier_name | txt }}</td><td>{{ r.work_order_no | txt }}</td>
-        <td class="num">{{ u.q(r.qty) }}</td><td>{% if r.canceled %}{{ ui.chip("취소") }}{% endif %}</td></tr>
+      {% if loop.first or r.on_date != loop.previtem.on_date %}
+      <tr class="hist-day"><th colspan="6">{{ r.on_date | dt }} <small class="muted">{{ weekdays[r.on_date.weekday()] }}요일</small></th></tr>
+      {% endif %}
+      <tr{% if r.canceled %} class="dim"{% endif %}>
+        <td><span class="hist-tag hist-tag--{{ TONE[r.kind] }}">{{ r.kind }}</span>{% if r.canceled %} {{ ui.chip("취소") }}{% endif %}</td>
+        <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small><code>{{ r.lot_no }}</code></small><small class="muted">{{ r.item_code }}</small></td>
+        <td class="num hist-qty hist-qty--{{ TONE[r.kind] }}">{% if r.canceled %}<s>{% endif %}{{ SIGN[r.kind] }}{{ u.q(r.qty) }}{% if r.canceled %}</s>{% endif %} <small>{{ r.unit or "" }}</small></td>
+        <td class="changed-cell">{% if r.kind == "원자재 입고" %}{{ r.supplier_name }}{% else %}{{ r.product_name or "" }} <small class="muted">지시 {{ r.work_order_no }}</small>{% endif %}</td>
+        <td class="changed-cell">{{ r.location_code or "-" }} <small class="muted">{{ r.created_by or "" }}</small></td>
+        <td><span class="item-actions hist-actions">
+          {% if r.kind == "원자재 입고" and screen_visible("MAT-010") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-010') }}?q={{ r.lot_no | urlencode }}" aria-label="{{ r.lot_no }} 원자재 입고 보기">입고</a>
+          {% elif r.kind == "불출" and screen_visible("MAT-020") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-020') }}?q={{ r.lot_no | urlencode }}" aria-label="{{ r.lot_no }} 불출 보기">불출</a>
+          {% elif r.kind == "제품 입고" and screen_visible("MAT-030") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-030') }}?q={{ r.lot_no | urlencode }}" aria-label="{{ r.lot_no }} 제품 입고 보기">입고</a>{% endif %}
+          {% if r.kind == "제품 입고" %}{% if screen_visible("LOT-020") %}<a class="btn btn-sm" href="{{ nav.path_of('LOT-020') }}?product_lot_no={{ r.lot_no | urlencode }}" aria-label="{{ r.lot_no }} 추적">추적</a>{% endif %}
+          {% elif screen_visible("LOT-010") %}<a class="btn btn-sm" href="{{ nav.path_of('LOT-010') }}?lot_no={{ r.lot_no | urlencode }}" aria-label="{{ r.lot_no }} 추적">추적</a>{% endif %}
+        </span></td>
+      </tr>
     {% endfor %}
     </tbody>
-  </table>
-  </div>
-  {% endif %}
+  </table></div>
+  {% elif f.q or f.kind or f.item or f.supplier %}{{ ui.empty("미수집 — 조건에 맞는 내역이 없습니다. 기간을 넓히거나 「초기화」를 눌러 주세요.") }}
+  {% else %}{{ ui.empty("미수집 — 이 기간에 입고 · 불출이 없습니다.") }}{% endif %}
 </section>
+{% call ui.basis() %}+ 재고로 들어옴 · − 재고에서 나감 · 취소 건은 줄을 긋고 남김(건수에서 제외) · 분할 LOT 은 원 LOT 입고 한 줄{% endcall %}
 {% endblock %}

@@ -1,21 +1,9 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "생산의뢰 번호 하나로 지금 어느 단계인지와 남은 수량을 봅니다. 고객이 납기를 물으면 생산부에 묻지 않고 바로 답할 수 있습니다.") }}
-{{ ui.help_item("단계", "의뢰 → 지시 → 생산 → 검사 → 제품 입고 → 출하. 도달한 단계는 초록색으로 표시됩니다.") }}
-{{ f.next("TRK-020", "납기 임박 · 지연 보기") }}
-{{ f.next("TRK-030", "거래처 한 곳 종합 조회") }}
-{% endblock %}
 {% block body %}
 {% set cust_opts = [] %}{% for c in customers %}{% set _ = cust_opts.append((c.id, c.customer_code ~ " · " ~ c.customer_name)) %}{% endfor %}
 {{ ui.screen_head(screen.name) }}
-
-{{ ui.step_guide([
-  ("의뢰번호 · 거래처 · 제품 검색", "목록에서 의뢰번호를 누르면 주문 상세와 다음 업무가 열립니다"),
-  ("현재 공정 및 남은 수량 파악", "의뢰 → 지시 → 생산 → 검사 → 제품 입고 → 출하 단계별 수량 · 일자 확인"),
-  ("납기 지연 · 거래처 종합 점검", "납기 임박·지연은 TRK-020, 거래처별 미수·재고 종합은 TRK-030에서 확인")
-], next_screen_id="TRK-020", next_label="납기 현황(TRK-020) 보기") }}
 
 <form class="filters" method="get" role="search" aria-label="조회 조건">
   {{ f.input("request", "의뢰번호", form.request) }}

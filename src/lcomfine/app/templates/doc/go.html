@@ -1,12 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "왼쪽 메뉴의 「" ~ screen.name ~ "」를 누르면 새 창에서 MES 로그인 그대로 문서관리 시스템으로 넘어갑니다. 넘어가지 않으면 이 화면에 사유가 보입니다.") }}
-{{ ui.help_rule("문서관리 계정이 연결되지 않았거나 사용자가 비활성이면 넘어가지 않습니다. 계정 연결은 전산 관리자에게 요청합니다.") }}
-{{ ui.undecided_note("D-517", "SSO 연계 방식 — 그동안 서명 토큰") }}
-{{ f.next("DOC-020", "문서관리 계정 매핑(전산 관리자)") }}
-{% endblock %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
 
@@ -43,4 +37,5 @@
     <dt>연계 방식</dt><dd>SAML 2.0 · OIDC · 서명 토큰 중 {{ ui.undecided("D-517", "연계 방식이 정해지지 않았습니다") }} — 그동안 서명 토큰</dd>
   </dl>
 </section>
+{% call ui.basis() %}{{ ui.undecided("D-517") }} SSO 연계 방식 — 그동안 서명 토큰{% endcall %}
 {% endblock %}

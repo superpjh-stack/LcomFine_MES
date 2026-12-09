@@ -3,10 +3,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
-{% block help %}
-{{ ui.help_rule("이 단추는 " ~ ttl ~ "초 동안 한 번만 쓸 수 있습니다. 시간이 지나면 문서관리 바로가기에서 다시 엽니다.") }}
-{{ f.next("DOC-010", "다시 열기") }}
-{% endblock %}
 {% block body %}
 {{ ui.screen_head("문서관리 열기") }}
 <section class="panel" data-doc-go="issued">

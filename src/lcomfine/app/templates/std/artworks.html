@@ -19,14 +19,6 @@
   <img data-image-preview alt="미리보기"{% if now %} src="{{ now }}"{% else %} hidden{% endif %}>
 </div>
 {% endmacro %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "시안 이미지를 제품에 연결합니다. 생산지시서를 만들 때 이 시안을 불러와 함께 봅니다.") }}
-{{ ui.help_item("등록하는 법", "「등록할 제품」에서 제품을 고르거나 위 칸에서 제품을 찾아 「시안 등록」을 누르고 이미지를 올립니다.") }}
-{{ ui.help_item("시안이 바뀌었을 때", "「새 차수」로 올리면 이전 시안이 남습니다. 「이전과 비교」를 누르면 두 시안을 나란히 봅니다.") }}
-{{ ui.help_rule("PNG · JPEG · GIF · WEBP 이미지만, 5MB 이하로 올릴 수 있습니다.") }}
-{{ ui.help_rule("차수는 제품마다 저장할 때 자동으로 붙습니다. 사용 중지 시안은 생산지시서에서 불러오지 않습니다.") }}
-{{ f.next("WO-020", "시안을 불러와 생산지시서 작성") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   {% if can_new and not edit and not new and view != "todo" %}<a class="btn btn-primary" href="{{ path }}?view=todo">＋ 시안 등록</a>{% endif %}

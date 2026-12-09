@@ -268,48 +268,40 @@ def test_health_returns_503_when_db_down(app, monkeypatch):
     assert "test: DB down" not in r.text    # 원문은 응답에 싣지 않는다
 
 
-# ── 화면 도움말 패널 · 미확정 칩 · /ia 기능 계약 표 (UI 공용 틀 — docs/ui-guide.md) ──
+# ── 운영 화면 — 화면 도움말 · 단계 안내 없음(D-533) · 미확정 칩 · /ia 기능 계약 표 (UI 공용 틀 — docs/ui-guide.md) ──
 
-def _help(html: str) -> str:
-    m = re.search(r'<aside class="help" aria-label="화면 도움말">.*?</aside>', html, re.S)
-    assert m, "화면 도움말 패널(aside.help) 없음"
-    return m.group(0)
+_SCREENS = ("BAS-010", "WO-010", "WO-020", "MAT-010", "MAT-020", "MAT-030", "PRD-010", "QC-020", "SHP-010", "RPT-020")
 
 
-def test_help_panel_default_lists_function_names_without_contract_text(app):
-    """help 블록을 채우지 않은 화면: 기능 **이름** 목록 + 내 권한. 기능 ID · 계약 문장 · 옛 계약 패널은 화면에 없다."""
-    sid = "BAS-010"
-    r = _client(app, "admin").get(nav.path_of(sid), headers=HTML)
-    assert r.status_code == 200
-    panel = _help(r.text)
-    for f in contracts.functions_of(sid):
-        assert f.name in panel, f.name
-        assert f.id not in panel and f.contract not in panel
-    assert "내 권한" in panel and ("등록·수정 가능" in panel or "조회만" in panel)
-    assert 'class="contract"' not in r.text and "계약 패널" not in r.text
-    assert "</main>" in r.text and r.text.index("</main>") < r.text.index('<aside class="help"')   # 본문(<main>) 밖 — 본문 대조에서 빠진다
+def test_no_screen_help_or_step_guide(app):
+    """운영 화면에는 「설명 ?」 단추 · 화면 도움말 팝업 · 단계 안내 띠가 없다. 기능 ID · 계약 문장도 화면에 없다."""
+    c = _client(app, "admin")
+    for sid in _SCREENS:
+        r = c.get(nav.path_of(sid), headers=HTML)
+        assert r.status_code == 200, sid
+        for bad in ('class="help', "screen-help", "help-trigger", "step-guide", "화면 도움말", 'class="contract"', "계약 패널"):
+            assert bad not in r.text, (sid, bad)
+        for f in contracts.functions_of(sid):
+            assert f.contract not in r.text, (sid, f.id)
 
 
-def test_help_panel_permission_follows_rbac(app):
+def test_write_form_follows_rbac(app):
+    """쓰기 폼(접히는 등록 패널)은 W 부서에게만 — 조회만 부서에는 그리지 않는다."""
     sid = "WO-010"
     for login in ("sl", "ex"):
-        panel = _help(_client(app, login).get(nav.path_of(sid), headers=HTML).text)
-        w = rbac.can(rbac.load_user(login), sid, "W")
-        assert ("등록·수정 가능" in panel) == w and ("조회만" in panel) == (not w), login
+        html = _client(app, login).get(nav.path_of(sid), headers=HTML).text
+        assert ('class="panel panel--form"' in html) == rbac.can(rbac.load_user(login), sid, "W"), login
 
 
-def test_help_block_and_undecided_chip_on_exemplars(app):
-    """본보기 2 화면: help 블록(업무 문장 · 다음 단계 링크)이 기본 목록을 대신한다 · 미확정 글자는 본문에 칩으로 남는다."""
+def test_form_panel_and_undecided_chip_on_exemplars(app):
+    """본보기 2 화면: 접히는 등록 폼 · 필터 바 · 미확정 글자는 본문에 칩으로 남는다."""
     c = _client(app, "admin")
     r = c.get(nav.path_of("WO-010"), headers=HTML)
-    panel = _help(r.text)
-    assert f'href="{nav.path_of("WO-020")}"' in panel and "이 화면에서 할 일" in panel
     assert 'class="panel panel--form"' in r.text and 'class="filters"' in r.text
     r = c.get(nav.path_of("RPT-020"), headers=HTML)
     body = r.text.split('<main class="main"', 1)[1].split("</main>", 1)[0]
     assert re.search(r'<span class="chip chip--undecided undecided" title="[^"]+">미확정 \(D-519\)</span>', body)
     assert '<details class="data-table">' in body and 'data-series-table="good_qty"' in body
-    assert f'href="{nav.path_of("PRD-040")}"' in _help(r.text)
 
 
 def test_ia_lists_function_contracts(app):

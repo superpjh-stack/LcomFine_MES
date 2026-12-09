@@ -14,14 +14,6 @@
   <textarea name="content" rows="8" data-kv-editor data-error-name="사양 항목" placeholder="한 줄에 항목=값 하나씩">{{ form_content }}</textarea>
 </label>
 {% endmacro %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "제품별 인쇄 사양 기준을 개정 차수로 관리합니다. 생산지시서를 만들 때 이 사양을 불러옵니다.") }}
-{{ ui.help_item("등록하는 법", "「등록할 제품」에서 제품을 고르거나 위 칸에서 제품을 찾아 「사양 등록」을 누릅니다. 기존 MES 값이 있으면 미리 채워지니 확인하고 저장하세요.") }}
-{{ ui.help_item("내용이 바뀌었을 때", "「새 개정」을 누르면 이전 내용이 채워진 다음 차수가 열립니다. 이전 차수는 그대로 남습니다.") }}
-{{ ui.help_rule("항목 이름은 비울 수 없고 같은 이름을 두 번 쓸 수 없습니다. 같은 제품에 같은 개정 차수는 둘 수 없습니다.") }}
-{{ ui.help_rule("사용 중지 사양은 생산지시서에서 불러오지 않습니다.") }}
-{{ f.next("WO-020", "사양을 불러와 생산지시서 작성") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   {% if can_new and not edit and not new and view != "todo" %}<a class="btn btn-primary" href="{{ path }}?view=todo">＋ 사양 등록</a>{% endif %}

@@ -12,11 +12,11 @@ from __future__ import annotations
 import csv
 import io
 from urllib.parse import urlencode
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from ...db import conn
 from .. import nav, notify, numbering, rbac, templating
@@ -85,10 +85,11 @@ def _receipt_lots(rid: int) -> list[dict]:
                       where r.id = %s and m.parent_lot_id is null order by m.lot_no""", (rid,))
 
 
-def _labels(request: Request, title: str, labels: list[dict]):
-    """인쇄용 라벨 한 장 — labels: [{group, code, name, lines}]."""
+def _labels(request: Request, title: str, labels: list[dict], screen_id: str = "MAT-010"):
+    """인쇄용 라벨 한 장 — labels: [{group, code, name, lines}]. 「…로」 단추는 그 화면으로 돌아간다."""
     return templating.render(request, "mat/labels.html", {
-        "title": title, "labels": [{**x, "barcode": barcode.svg(x["code"])} for x in labels]}, screen_id="MAT-010")
+        "title": title, "back": screen_id, "labels": [{**x, "barcode": barcode.svg(x["code"])} for x in labels]},
+        screen_id=screen_id)
 
 
 @router.get(nav.path_of("MAT-010"), response_class=HTMLResponse)
@@ -420,36 +421,93 @@ def default_receipt_qty(work_order_id: int) -> Decimal:
     return row["qty"]
 
 
+#: 제품 입고 목록의 상태 (재고 상태에서 — 분할한 LOT 은 자식 LOT 재고까지 본다)
+PRODUCT_STATES = ("검사대기", "가용", "보류", "출하·소진", "취소")
+_PRODUCT_BASE = """with base as (
+    select pr.id, pr.received_on, pr.qty, pr.note, pr.canceled_at, pr.created_by, w.work_order_no, p.id as lot_id, p.lot_no,
+           i.item_code, i.item_name, i.unit, c.customer_name, loc.location_code, st.status as stock_status, st.locations,
+           case when pr.canceled_at is not null then '취소' when st.status is null then '출하·소진'
+                when st.status like '%%검사대기%%' then '검사대기' when st.status like '%%보류%%' then '보류' else '가용' end as state
+      from product_receipt pr
+      join work_order w on w.id = pr.work_order_id join production_request r on r.id = w.request_id
+      join customer c on c.id = r.customer_id
+      join product_lot p on p.id = pr.product_lot_id
+      join item i on i.id = p.item_id
+      join location loc on loc.id = pr.location_id
+      left join lateral (select string_agg(distinct s.status, '·') as status, string_agg(distinct l.location_code, ' · ') as locations
+                           from lot_stock s join location l on l.id = s.location_id join product_lot x on x.id = s.lot_id
+                          where s.lot_kind = '제품' and (x.id = p.id or x.parent_lot_id = p.id) and s.qty > 0) st on true
+), found as (
+    select * from base
+     where (%(q)s::text is null or lot_no ilike %(q)s or work_order_no ilike %(q)s or item_code ilike %(q)s
+            or item_name ilike %(q)s or customer_name ilike %(q)s)
+       and (%(wo)s::text is null or work_order_no ilike %(wo)s)
+       and (%(lot)s::text is null or lot_no ilike %(lot)s))"""
+
+#: 입고할 지시 — 생산일보 양품 · 이미 입고한 수량 · 남은 수량
+_RECEIVE_ORDERS = """select * from (
+    select w.id, w.work_order_no, w.qty, w.status, w.equipment_code, i.item_code, i.item_name, i.unit, c.customer_name,
+           r.request_no, r.due_date, (r.due_date - current_date) as d_day,
+           (select coalesce(sum(good_qty), 0) from production_daily d where d.work_order_id = w.id) as good_qty,
+           (select coalesce(sum(qty), 0) from product_receipt x where x.work_order_id = w.id and x.canceled_at is null) as received_qty
+      from work_order w join item i on i.id = w.item_id join production_request r on r.id = w.request_id
+      join customer c on c.id = r.customer_id) o"""
+PRODUCT_PICK = 30
+
+
+def _product_receipt(prid: int) -> dict | None:
+    return conn.q1(f"""{_PRODUCT_BASE} select * from base where id = %(id)s""",
+                   {"id": prid, "q": None, "wo": None, "lot": None})
+
+
 @router.get(nav.path_of("MAT-030"), response_class=HTMLResponse)
 def product_receipts(request: Request, user: rbac.User = rbac.require_screen("MAT-030")):
-    f = {k: qs(request, k) for k in ("wo", "lot")}
-    sql = """select pr.id, pr.received_on, pr.qty, pr.note, pr.canceled_at, pr.created_by,
-                    w.work_order_no, p.lot_no, i.item_code, i.item_name, loc.location_code,
-                    (select string_agg(distinct s.status, '·') from lot_stock s
-                      where s.lot_kind = '제품' and s.lot_id = p.id) as stock_status
-               from product_receipt pr
-               join work_order w on w.id = pr.work_order_id
-               join product_lot p on p.id = pr.product_lot_id
-               join item i on i.id = p.item_id
-               join location loc on loc.id = pr.location_id
-              where true"""
-    params: list = []
-    if f["wo"]:
-        sql += " and w.work_order_no ilike %s"
-        params.append(f"%{f['wo']}%")
-    if f["lot"]:
-        sql += " and p.lot_no ilike %s"
-        params.append(f"%{f['lot']}%")
-    rows = conn.q(sql + " order by pr.received_on desc, pr.id desc limit 500", params)
-    wos = open_work_orders()
-    picked = None
-    if f["wo"]:
-        picked = next((w for w in wos if w["work_order_no"] == f["wo"]), None)
-        if picked:
-            picked = {**picked, "default_qty": default_receipt_qty(picked["id"])}
+    """F-MAT-033 — 제품 입고 목록. `wo=<지시번호>` 그 지시로 입고 · `pq` 지시 찾기(지시번호를 그대로 찍으면 바로 연다)
+    · `done=<입고 id>` 방금 한 입고 · `label=<입고 id>` 제품 LOT 라벨 · `edit=<입고 id>` 수정 · `state` · `q` 목록 찾기."""
+    path = nav.path_of("MAT-030")
+    f = {k: qs(request, k) for k in ("wo", "lot", "q", "pq", "state", "done")}
+    if qs(request, "label"):
+        x = _product_receipt(path_id(qs(request, "label")))
+        if x is None:
+            raise http.not_found()
+        return _labels(request, "제품 LOT 라벨", [{"code": x["lot_no"], "name": x["item_name"], "lines": [
+            f"{x['item_code']} · {x['qty'].normalize():f} {x['unit'] or ''}".strip(),
+            f"{x['customer_name']} · 지시 {x['work_order_no']}", f"입고 {x['received_on']} · {x['location_code']}",
+            *(["취소된 입고입니다"] if x["canceled_at"] else [])]}], screen_id="MAT-030")
+    if f["pq"] and conn.q1("select 1 from work_order where work_order_no = %s", (f["pq"].strip(),)):
+        return RedirectResponse(f"{path}?{urlencode({'wo': f['pq'].strip()})}", status_code=303)
+    if f["state"] and f["state"] not in PRODUCT_STATES:
+        raise _bad("상태", f"{' · '.join(PRODUCT_STATES)} 중 하나여야 합니다")
+    picked = conn.q1(_RECEIVE_ORDERS + " where work_order_no = %s", (f["wo"],)) if f["wo"] else None
+    if picked:
+        picked["default_qty"] = picked["good_qty"] - picked["received_qty"]
+        last = conn.q1("""select pr.location_id from product_receipt pr join product_lot p on p.id = pr.product_lot_id
+                           where p.item_id = (select item_id from work_order where id = %s) and pr.canceled_at is null
+                           order by pr.id desc limit 1""", (picked["id"],)) \
+            or conn.q1("select location_id from product_receipt where canceled_at is null order by id desc limit 1")
+        picked["last_location"] = last["location_id"] if last else None
+    params = {"q": f"%{f['q']}%" if f["q"] else None, "lot": f"%{f['lot']}%" if f["lot"] else None,
+              "wo": (f["wo"] if picked else f"%{f['wo']}%") if f["wo"] else None, "state": f["state"] or None}
+    rows = conn.q(f"""{_PRODUCT_BASE} select * from found where (%(state)s::text is null or state = %(state)s)
+                       order by received_on desc, id desc limit 500""", params)
+    counts = {r["state"]: r["n"] for r in conn.q(f"{_PRODUCT_BASE} select state, count(*) as n from found group by state", params)}
+    found = []
+    if not picked:          # 입고할 양품이 남은 지시부터 납기 순으로
+        found = conn.q(_RECEIVE_ORDERS + """ where status in ('발행', '진행')
+                          and (%(q)s::text is null or work_order_no ilike %(q)s or request_no ilike %(q)s or item_code ilike %(q)s
+                               or item_name ilike %(q)s or customer_name ilike %(q)s)
+                        order by good_qty - received_qty <= 0, due_date, id limit %(lim)s""",
+                       {"q": f"%{f['pq']}%" if f["pq"] else None, "lim": PRODUCT_PICK})
+    edit = None
+    if qs(request, "edit"):
+        edit = _product_receipt(path_id(qs(request, "edit")))
+        if edit is None or edit["canceled_at"]:
+            raise http.not_found()
     return templating.render(request, "mat/product_receipts.html", {
-        "rows": rows, "f": f, "work_orders": wos, "picked": picked, "locations": locations(),
-        "can_w": rbac.can(user, "MAT-030", "W")}, screen_id="MAT-030")
+        "rows": rows, "f": f, "picked": picked, "found": found, "pick_limit": PRODUCT_PICK, "locations": locations(),
+        "done": _product_receipt(path_id(f["done"])) if f["done"] else None, "edit": edit,
+        "states": PRODUCT_STATES, "counts": {k: counts.get(k, 0) for k in PRODUCT_STATES}, "total": sum(counts.values()),
+        "today": date.today().isoformat(), "can_w": rbac.can(user, "MAT-030", "W")}, screen_id="MAT-030")
 
 
 @router.post("/mat/product-receipts")
@@ -480,7 +538,7 @@ def create_product_receipt(request: Request, work_order_id: str = Form(""), work
         notify.emit(cur, "product_received", link=f"{nav.path_of('QC-020')}?lot={no}", dedupe_key=f"product_received:{no}",
                     text=f"제품 입고 {no} ({wo['work_order_no']} · {q}) — 제품검사 대기")
     resp = http.saved(request, f"제품 입고를 등록했습니다 — 제품 LOT {no}",
-                      data={"product_receipt_id": prid, "product_lot_id": lot_id, "lot_no": no, "qty": str(q)})
+                      back=f"{nav.path_of('MAT-030')}?{urlencode({'wo': wo['work_order_no'], 'done': prid})}", data={"product_receipt_id": prid, "product_lot_id": lot_id, "lot_no": no, "qty": str(q)})
     audit.log_change(request, user, "F-MAT-031", f"product_receipt:{no}", f"제품 입고 {wo['work_order_no']} {q}")
     return resp
 
@@ -522,57 +580,79 @@ def update_product_receipt(request: Request, id: str, qty: str = Form(""), recei
                                   note = coalesce(%s, note), updated_at = now(), updated_by = %s where id = %s""",
                         (q, on, memo, user.login_id, prid))
     resp = http.saved(request, "제품 입고를 취소했습니다" if is_cancel else "제품 입고를 고쳤습니다",
-                      data={"product_receipt_id": prid})
+                      back=nav.path_of("MAT-030"), data={"product_receipt_id": prid})
     audit.log_change(request, user, "F-MAT-032", f"product_receipt:{rec['lot_no']}",
                      "제품 입고 취소" if is_cancel else "제품 입고 수정")
     return resp
 
 
 # ── MAT-040 입고·불출 내역 ──────────────────────────────────────────────────
+HISTORY_KINDS = ("원자재 입고", "불출", "제품 입고")
 HISTORY_SQL = """
 select * from (
-  select '원자재 입고' as kind, r.received_on as on_date, m.lot_no, i.item_code, i.item_name, r.supplier_name,
-         null::text as work_order_no, m.qty, r.canceled_at is not null as canceled, r.created_by
+  select '원자재 입고' as kind, r.received_on as on_date, m.lot_no, i.item_code, i.item_name, i.unit, r.supplier_name,
+         null::text as work_order_no, null::text as product_name, l.location_code, m.qty, r.canceled_at is not null as canceled,
+         r.created_by, r.id as ref_id
     from material_receipt r join material_lot m on m.receipt_id = r.id and m.parent_lot_id is null
     join item i on i.id = m.item_id
+    left join lateral (select string_agg(distinct x.location_code, ' · ') as location_code from lot_stock s
+                         join location x on x.id = s.location_id where s.lot_kind = '원자재' and s.lot_id = m.id) l on true
   union all
-  select '불출', h.issued_on, m.lot_no, i.item_code, i.item_name, r.supplier_name, w.work_order_no, l.qty,
-         h.canceled_at is not null, h.created_by
+  select '불출', h.issued_on, m.lot_no, i.item_code, i.item_name, i.unit, r.supplier_name, w.work_order_no, wi.item_name,
+         loc.location_code, l.qty, h.canceled_at is not null, h.created_by, h.id
     from material_issue h join material_issue_line l on l.issue_id = h.id
     join material_lot m on m.id = l.material_lot_id join material_receipt r on r.id = m.receipt_id
-    join item i on i.id = m.item_id join work_order w on w.id = l.work_order_id
+    join item i on i.id = m.item_id join work_order w on w.id = l.work_order_id join item wi on wi.id = w.item_id
+    join location loc on loc.id = l.location_id
   union all
-  select '제품 입고', pr.received_on, p.lot_no, i.item_code, i.item_name, null, w.work_order_no, pr.qty,
-         pr.canceled_at is not null, pr.created_by
+  select '제품 입고', pr.received_on, p.lot_no, i.item_code, i.item_name, i.unit, null, w.work_order_no, null,
+         loc.location_code, pr.qty, pr.canceled_at is not null, pr.created_by, pr.id
     from product_receipt pr join product_lot p on p.id = pr.product_lot_id
     join item i on i.id = p.item_id join work_order w on w.id = pr.work_order_id
-) h where true"""
+    join location loc on loc.id = pr.location_id
+) h where (%(from)s::date is null or h.on_date >= %(from)s) and (%(to)s::date is null or h.on_date <= %(to)s)
+  and (%(item)s::text is null or h.item_code ilike %(item)s or h.item_name ilike %(item)s)
+  and (%(supplier)s::text is null or h.supplier_name ilike %(supplier)s)
+  and (%(q)s::text is null or h.lot_no ilike %(q)s or h.item_code ilike %(q)s or h.item_name ilike %(q)s
+       or h.supplier_name ilike %(q)s or h.work_order_no ilike %(q)s or h.product_name ilike %(q)s)"""
 
 HISTORY_COLS = [("kind", "구분"), ("on_date", "일자"), ("lot_no", "LOT"), ("item_code", "품목 코드"), ("item_name", "품목명"),
                 ("supplier_name", "공급사"), ("work_order_no", "작업지시"), ("qty", "수량"), ("canceled", "취소")]
+#: 기간 빠른 선택 — 시작일 · 종료일을 비우면 「최근 30일」
+HISTORY_PERIODS = (("today", "오늘"), ("7d", "최근 7일"), ("30d", "최근 30일"), ("month", "이번 달"), ("90d", "최근 3개월"),
+                   ("all", "전체 기간"))
+HISTORY_LIMIT = 2000
+
+
+def _history_period(period: str, d_from, d_to) -> tuple:
+    today = date.today()
+    if d_from or d_to:
+        return d_from, d_to, ""
+    if period not in dict(HISTORY_PERIODS):
+        raise _bad("기간", f"{' · '.join(k for k, _ in HISTORY_PERIODS)} 중 하나여야 합니다")
+    start = {"today": today, "7d": today - timedelta(days=6), "30d": today - timedelta(days=29),
+             "month": today.replace(day=1), "90d": today - timedelta(days=89), "all": None}[period]
+    return start, (today if start else None), period
 
 
 @router.get(nav.path_of("MAT-040"), response_class=HTMLResponse)
 def history(request: Request, user: rbac.User = rbac.require_screen("MAT-040")):
-    f = {k: qs(request, k) for k in ("from", "to", "item", "supplier", "kind", "format")}
+    """F-MAT-041 — 원자재 입고 · 불출 · 제품 입고를 한 줄씩 날짜순으로. `period` 빠른 기간(기본 최근 30일) 또는 `from`/`to`
+    · `kind` 구분 · `q` LOT · 품목 · 공급사 · 지시번호 · `item`/`supplier`(옛 조건) · `format=csv` 같은 조건의 엑셀."""
+    f = {k: qs(request, k) for k in ("from", "to", "item", "supplier", "kind", "format", "q", "period")}
+    if f["kind"] and f["kind"] not in HISTORY_KINDS:
+        raise _bad("구분", f"{' · '.join(HISTORY_KINDS)} 중 하나여야 합니다")
     d_from, d_to = date_in(f["from"], "시작일"), date_in(f["to"], "종료일")
-    sql, params = HISTORY_SQL, []
-    if d_from:
-        sql += " and h.on_date >= %s"
-        params.append(d_from)
-    if d_to:
-        sql += " and h.on_date <= %s"
-        params.append(d_to)
-    if f["item"]:
-        sql += " and (h.item_code ilike %s or h.item_name ilike %s)"
-        params += [f"%{f['item']}%"] * 2
-    if f["supplier"]:
-        sql += " and h.supplier_name ilike %s"
-        params.append(f"%{f['supplier']}%")
-    if f["kind"]:
-        sql += " and h.kind = %s"
-        params.append(f["kind"])
-    rows = conn.q(sql + " order by h.on_date desc, h.kind, h.lot_no limit 2000", params)
+    if d_from and d_to and d_from > d_to:
+        raise _bad("기간", "시작일이 종료일보다 늦습니다")
+    d_from, d_to, f["period"] = _history_period(f["period"] or "30d", d_from, d_to)
+    params = {"from": d_from, "to": d_to, **{k: f"%{f[k]}%" if f[k] else None for k in ("item", "supplier", "q")}}
+    counts = {r["kind"]: r for r in conn.q(f"""select kind, count(*) filter (where not canceled) as n,
+                                                    count(*) filter (where canceled) as canceled
+                                               from ({HISTORY_SQL}) x group by kind""", params)}
+    rows = conn.q(f"select * from ({HISTORY_SQL}) x where (%(kind)s::text is null or kind = %(kind)s) "
+                  "order by on_date desc, ref_id desc, kind, lot_no limit %(lim)s",
+                  {**params, "kind": f["kind"] or None, "lim": HISTORY_LIMIT})
     if f["format"] == "csv":                       # 엑셀 — 같은 조건의 CSV (엑셀이 연다 · UTF-8 BOM)
         buf = io.StringIO()
         w = csv.writer(buf)
@@ -583,8 +663,11 @@ def history(request: Request, user: rbac.User = rbac.require_screen("MAT-040")):
         audit.write_log(log_type=audit.VIEW, login_id=user.login_id, role_code=user.role_code, method="GET",
                         path=request.url.path, screen_id="MAT-040", function_id="F-MAT-041", detail="CSV 내려받기",
                         ip=audit.client_ip(request))
-        return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+        return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": "attachment; filename=mat-history.csv"})
     if f["format"]:
         raise _bad("형식", f"모르는 형식입니다: {f['format'][:20]}")
-    return templating.render(request, "mat/history.html", {"rows": rows, "f": f}, screen_id="MAT-040")
+    return templating.render(request, "mat/history.html", {
+        "rows": rows, "f": f, "d_from": d_from, "d_to": d_to, "kinds": HISTORY_KINDS, "periods": HISTORY_PERIODS,
+        "counts": {k: counts.get(k, {"n": 0, "canceled": 0}) for k in HISTORY_KINDS}, "limit": HISTORY_LIMIT,
+        "weekdays": "월화수목금토일"}, screen_id="MAT-040")

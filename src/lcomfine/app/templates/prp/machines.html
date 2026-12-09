@@ -2,22 +2,10 @@
 {% import "_macros.html" as ui %}
 {% import "_charts.html" as ch %}
 {% import "shp/_f.html" as f %}
-{% block help %}
-{{ ui.help_item("이 화면에서 볼 것", "기간 안 생산일보를 설비별로 모아 생산 · 양품 · 로스 수량과 가동 · 정지 시간을 봅니다.") }}
-{{ ui.help_rule("로스율은 산식이 정해지지 않아 숫자 대신 「미확정」으로 둡니다. 생산 · 양품 · 로스 원 수량으로 판단하세요.") }}
-{{ ui.undecided_note(loss_decision, "생산 로스율 산식") }}
-{{ ui.help_next("PRP-010", "월별 설비 가동률") }}
-{{ ui.help_next("RPT-020", "생산 리포트") }}
-{% endblock %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
 {{ f.notice(notice) }}
 
-{{ ui.step_guide([
-  ("조회 기간 선택", "「오늘 · 이번 달 · 최근 3개월」 1클릭 버튼으로 기간 지정"),
-  ("설비별 양품 · 로스 비교", "기계별 지시 건수, 생산 · 양품 · 로스 원 수량 및 가동 시간 비교"),
-  ("생산 완료 수량 집계 연동", "거래처 · 제품별 최종 입고 완료 수량은 생산 완료 집계(PRP-030)에서 확인")
-], next_screen_id="PRP-030", next_label="생산 완료 수량 집계(PRP-030) 보기") }}
 <form class="filters" method="get" role="search" aria-label="조회 조건 — 기간 선택">
   {{ f.input("date_from", "시작일", form.date_from, type="date") }}
   {{ f.input("date_to", "종료일", form.date_to, type="date") }}
@@ -53,4 +41,5 @@
   </table></div>
   {% else %}{{ ui.empty() }}{% endif %}
 </section>
+{% call ui.basis() %}생산 로스율 {{ ui.undecided(loss_decision) }} — 산식이 정해지지 않아 생산 · 양품 · 로스 원 수량을 보입니다{% endcall %}
 {% endblock %}

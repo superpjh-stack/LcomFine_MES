@@ -1,12 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "설비 · 불량유형 · 수금수단 같은 공통코드를 그룹별로 등록하고 이름 · 표시 순서를 고칩니다.") }}
-{{ ui.help_rule("코드 그룹 · 코드 값은 등록한 뒤 바꿀 수 없습니다. 한 그룹 안에서 같은 코드 값은 둘 수 없습니다.") }}
-{{ ui.help_rule("다른 곳에서 쓰인 코드는 삭제하면 지우지 않고 사용 중지로 바뀝니다.") }}
-{{ f.next("WO-030", "설비별 작업 순서") }}
-{% endblock %}
 {% block body %}
 {% set g_opts = [] %}{% for g in groups %}{% set _ = g_opts.append((g, g)) %}{% endfor %}
 {% call ui.screen_head(screen.name) %}

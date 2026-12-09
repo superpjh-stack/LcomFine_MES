@@ -1,14 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "내 부서가 받는 알림 종류를 확인합니다. 알림은 MES 안의 알림함으로 받습니다.") }}
-{{ ui.help_rule("부서 기본 알림은 끌 수 없습니다.") }}
-{{ ui.help_rule("다른 부서로 가는 알림은 구독할 수 없습니다.") }}
-{{ ui.undecided_note("D-518", "메일 · 메신저로 받는 방법") }}
-{{ ui.undecided_note("D-526", "개인이 따로 추가하는 알림의 범위") }}
-{{ f.next("HOME-020", "받은 알림 처리") }}
-{% endblock %}
 {% block body %}
 {{ ui.screen_head(screen.name, sub=user.name ~ " · " ~ user.role_name) }}
 <section class="panel">
@@ -42,4 +34,5 @@
     {% endif %}
   </form>
 </section>
+{% call ui.basis() %}{{ ui.undecided("D-518") }} 메일 · 메신저로 받는 방법 · {{ ui.undecided("D-526") }} 개인이 따로 추가하는 알림의 범위{% endcall %}
 {% endblock %}

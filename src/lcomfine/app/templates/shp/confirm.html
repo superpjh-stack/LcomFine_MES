@@ -1,22 +1,9 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "shp/_f.html" as f %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "출하 지시의 LOT 마다 검사 판정을 확인하고 「확정」합니다. 확정된 출하는 출하 이력과 수금 대조에 쓰입니다.") }}
-{{ ui.help_rule("검사 미판정 · 불합격 LOT 가 하나라도 있으면 확정되지 않습니다(「확정 불가」 칩에 LOT 가 보입니다).") }}
-{{ ui.help_rule("확정하면 출하 수량만큼 현재고와 할당이 함께 줄어듭니다. 확정 후에는 고칠 수 없고 반품·정정 행으로만 남깁니다.") }}
-{{ ui.undecided_note("D-515", "반품·정정을 재고에 반영하는 방식") }}
-{{ ui.help_next("QC-020", "제품검사 판정") }}
-{{ ui.help_next("SHP-030", "확정된 출하 이력") }}
-{% endblock %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
 
-{{ ui.step_guide([
-  ("출하 번호 스캔 또는 조회", "확정 대상(상태: 지시) 목록에서 출하 건 확인"),
-  ("LOT 검사 합격 확인", "모든 할당 LOT 가 제품검사 「합격」이어야 확정 가능"),
-  ("출하 확정 및 이력 조회", "확정 시 현재고·할당 수량이 차감되며, 확정 후 정정은 「반품·정정 등록」으로 기록")
-], next_screen_id="SHP-030", next_label="출하 이력(SHP-030) 조회") }}
 {% set scanner_action = nav.path_of('SHP-020') %}{% set scanner_param = 'no' %}{% set scanner_label = '출하 번호' %}{% include "_scanner.html" %}
 <form class="filters" method="get" role="search" aria-label="조회 조건">
   <label class="field field--grow"><span>출하 번호</span><input type="search" name="no" value="{{ form.no }}" placeholder="출하 번호"></label>
@@ -87,4 +74,5 @@
   </table></div>
   {% else %}{{ ui.empty() }}{% endif %}
 </section>
+{% call ui.basis() %}{{ ui.undecided("D-515") }} 반품 · 정정을 재고에 반영하는 방식{% endcall %}
 {% endblock %}

@@ -1,14 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "MES 사용자(사번)를 문서관리 계정 ID 에 잇습니다. 연결된 사용자만 MES 에서 문서관리로 바로 넘어갈 수 있습니다.") }}
-{{ ui.help_rule("한 MES 사용자에 문서관리 계정 하나만(1:1) 이을 수 있습니다.") }}
-{{ ui.help_rule("매핑이 없거나 사용 중지면, 또는 사용자가 비활성이면 문서관리로 넘어가지 않습니다.") }}
-{{ ui.help_rule("엑셀 일괄 등록은 오류 행이 하나라도 있으면 아무것도 등록하지 않고 행마다 사유를 보여 줍니다.") }}
-{{ ui.undecided_note("D-517", "양쪽 사번이 같을 때 매핑 없이 넘기는 방식") }}
-{{ f.next("SYS-010", "사용자 비활성 · 부서 변경") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   {% if fn_allowed.get("F-DOC-021") and not edit %}<a class="btn btn-primary" href="#map-form">＋ 계정 매핑 등록</a>{% endif %}
@@ -73,4 +65,5 @@
   </table></div>
   {% else %}{{ ui.empty("미연결 사용자 없음") }}{% endif %}
 </section>
+{% call ui.basis() %}{{ ui.undecided("D-517") }} 양쪽 사번이 같을 때 매핑 없이 넘기는 방식{% endcall %}
 {% endblock %}

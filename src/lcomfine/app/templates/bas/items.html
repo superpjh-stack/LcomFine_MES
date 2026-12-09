@@ -25,11 +25,6 @@
   {% if fn_allowed.get("F-BAS-011") and not edit %}<a class="btn btn-primary" href="#item-form">＋ 품목 등록</a>{% endif %}
 {% endcall %}
 
-{{ ui.step_guide([
-  ("① 품목 등록", "완제품(제품)과 인쇄 원단·부자재(원자재)를 등록합니다."),
-  ("② 규격·단위 관리", "규격·단위·사용 여부를 관리해 입고·생산·출하의 기준이 되게 합니다.")
-], "STD-010", "작업사양서 관리로 이동") }}
-
 {% if edit %}
 {% call f.form_box("품목 수정 — " ~ edit.item_name ~ " (" ~ edit.item_code ~ ")", "/bas/items/" ~ edit.id, "F-BAS-012", open=true, cancel=back, icon="✎", id="item-form") %}
   {{ f.input("item_code", "품목 코드 (바꿀 수 없음)", edit.item_code, readonly=true) }}

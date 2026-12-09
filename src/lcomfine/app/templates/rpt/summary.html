@@ -4,14 +4,6 @@
 {% import "rpt/_d.html" as d %}
 {% import "shp/_f.html" as f %}
 {% import "col/_c.html" as c %}
-{% block help %}
-{{ ui.help_item("이 화면에서 볼 것", "각 대시보드의 핵심 수치만 한 화면에 모읍니다. 숫자만 보이고 해설 문장은 없습니다.") }}
-{{ ui.help_next("RPT-070", "수주 한 건 한 건의 진행 단계") }}
-{{ ui.help_item("일일 · 주간 · 월간", "일일 = 기준일 하루의 재고·창고 · 출하. 주간(기준일까지 7일) · 월간(기준일이 속한 달 1일부터)은 수주 · 생산 · 수금을 더합니다.") }}
-{{ ui.help_rule("숫자는 각 대시보드와 같은 계산입니다. 절 제목을 누르면 그 대시보드로 갑니다.") }}
-{{ ui.help_next("RPT-050", "출하 리포트") }}
-{{ ui.help_next("RPT-040", "재고·창고 리포트") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   <nav class="seg" aria-label="요약 단위">
@@ -70,4 +62,5 @@
   </details>
 </main>
 {% endif %}
+{% call ui.basis() %}각 대시보드와 같은 계산 · 숫자만 보이고 해설 문장은 없습니다 · 일일 = 기준일 하루 · 주간 = 기준일까지 7일 · 월간 = 기준일이 속한 달 1일부터{% endcall %}
 {% endblock %}

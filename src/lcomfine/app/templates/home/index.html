@@ -1,12 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "맨 위 목록을 위에서부터 처리합니다. 오른쪽 단추를 누르면 그 건의 처리 화면이 열립니다. 한 가지 업무만 보려면 아래 카드의 「이것만 보기」를 누릅니다.") }}
-{{ ui.help_item("숫자 보는 법", "화면을 열 때마다 새로 셉니다. 「미수집」은 셀 데이터가 아직 없다는 뜻이고, 0 으로 바꿔 적지 않습니다.") }}
-{{ f.next("HOME-020", "다른 부서가 보낸 알림 확인") }}
-{{ f.next("TRK-020", "납기 임박 · 지연 전체 보기") }}
-{% endblock %}
 {% block body %}
 {% set seen = [] %}{% for node in bundles %}{% for m in node.menus %}{% for x in m.screens %}{% set _ = seen.append(x.screen_id) %}{% endfor %}{% endfor %}{% endfor %}
 {% call ui.screen_head(screen.name, sub=user.role_name) %}

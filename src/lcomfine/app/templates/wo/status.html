@@ -14,14 +14,6 @@
 <span class="stage-bar{{ ' is-done' if done >= total }}"><span>{{ label }}</span><progress max="100" value="{{ [(done / total * 100) | int, 100] | min }}" aria-label="{{ label }}"></progress><span class="num">{{ u.q(done) }}</span></span>
 {% endmacro %}
 {% macro go(sid, label, query="") %}{% if screen_visible(sid) %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of(sid) }}{{ query }}">{{ label }}</a>{% endif %}{% endmacro %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "지시마다 지금 어느 단계에 있고 생산 · 입고 · 출하가 얼마나 됐는지 봅니다. 줄 오른쪽 단추로 다음 일을 할 화면에 갑니다.") }}
-{{ ui.help_item("단계 읽는 법", "불출 대기(아직 시작 전) → 생산 대기(자재 불출함) → 생산 중 → 입고 대기(지시 수량만큼 생산함) → 출하 대기(지시 수량만큼 입고함) → 출하 완료") }}
-{{ ui.help_rule("단계는 자재 불출 · 생산일보 · 제품 입고 · 출하 기록을 보고 저절로 정해집니다. 기록이 없어도 지시가 「진행」이면 생산 중, 「완료」면 입고 대기로 봅니다.") }}
-{{ ui.help_item("남은 수량", "지시 수량에서 확정된 출하 수량을 뺀 값입니다.") }}
-{{ f.next("TRK-010", "의뢰 한 건의 진행 단계 보기") }}
-{{ f.next("PRD-010", "생산일보 입력") }}
-{% endblock %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
 

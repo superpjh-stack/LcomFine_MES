@@ -1,10 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
-{% block help %}
-{{ ui.help_item("집중 화면", "작업지시·일자·설비를 선택하면 그 조합의 일보 한 건만 입력합니다. 이미 등록한 일보가 있으면 수정으로 열립니다.") }}
-{{ ui.help_rule("생산·양품·로스는 선택한 일자와 설비의 일보 전체 수량입니다. 추가 수량만 입력하는 방식이 아닙니다.") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head("생산 집중 화면", sub="한 작업씩 정확하게") %}<a class="btn" href="{{ request.url.remove_query_params(['view', 'work_order']).replace(fragment='') }}">일반 목록 보기</a>{% endcall %}
 <div class="production-focus">

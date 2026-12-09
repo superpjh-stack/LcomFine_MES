@@ -1,21 +1,8 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
-{% block help %}
-{{ ui.help_item("이 화면에서 볼 것", "LOT 별 · 위치별 현재고와 출하 지시 할당량, 가용 수량을 봅니다.") }}
-{{ ui.help_item("가용 수량", "가용 = 현재고 − 출하 지시 할당량. 불출 · 이동 · 출하 지시는 가용 수량 안에서만 됩니다.") }}
-{{ ui.help_item("상태", "검사대기(입고검사 · 제품검사 전) · 가용(합격) · 보류(불합격) · 할당(출하 지시에 잡힌 수량이 있음)") }}
-{{ ui.help_next("INV-020", "재고 이동 · 분할") }}
-{{ ui.help_next("INV-030", "실사 수량으로 재고 조정") }}
-{% endblock %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
-
-{{ ui.step_guide([
-  ("구분 · 상태 · 품목 필터", "LOT 별 현재고, 출하 할당량, 실제 쓸 수 있는 가용 수량(현재고 − 할당) 확인"),
-  ("상태별 빠른 분류", "표 상단 알약 탭으로 「가용」 · 「검사대기」 · 「보류」 · 「할당」 재고만 1클릭 조회"),
-  ("재고 이동 · 분할 또는 실사 조정", "위치 이동·분할은 INV-020, 실사 수량 맞춤은 INV-030에서 처리")
-], next_screen_id="INV-020", next_label="재고 이동·분할(INV-020)로 이동") }}
 
 <form class="filters" method="get" role="search" aria-label="조회 조건">
   <label class="field field--grow"><span>품목</span><input type="search" name="item" value="{{ f.item }}" placeholder="코드 · 이름"></label>
@@ -58,4 +45,5 @@
   </div>
   {% endif %}
 </section>
+{% call ui.basis() %}가용 = 현재고 − 출하 지시 할당량{% endcall %}
 {% endblock %}

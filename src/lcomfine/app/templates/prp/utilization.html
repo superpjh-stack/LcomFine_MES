@@ -2,22 +2,10 @@
 {% import "_macros.html" as ui %}
 {% import "_charts.html" as ch %}
 {% import "shp/_f.html" as f %}
-{% block help %}
-{{ ui.help_item("이 화면에서 볼 것", "고른 달의 설비별 가동 · 정지 시간과 가동률을 봅니다. 원천은 생산일보에 적은 가동 · 정지 시간(분)입니다.") }}
-{{ ui.help_item("가동률", "가동 시간 ÷ (가동 시간 + 정지 시간) × 100 — 임시 산식입니다.") }}
-{{ ui.help_rule("그 달에 가동 · 정지 시간을 적은 일보가 없는 설비는 「미수집」으로 보입니다.") }}
-{{ ui.help_next("RPT-020", "기간별 생산 · 양품 · 설비 실적") }}
-{{ ui.help_next("PRP-020", "기계별 생산 · 로스 수량") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}{% if data %}<span class="chip chip--muted" data-period>{{ data.period[0] | dt }} ~ {{ data.period[1] | dt }} 전</span>{% endif %}{% endcall %}
 {{ f.notice(notice) }}
 
-{{ ui.step_guide([
-  ("조회 연도 · 월 선택", "생산일보에 입력된 설비별 가동 · 정지 시간(분) 집계"),
-  ("설비별 가동률 게이지 확인", "설비마다 가동 시간과 정지 시간 비율을 시각적으로 비교"),
-  ("기계별 생산 · 로스 통계 연동", "설비별 생산량과 로스 수량은 기계별 생산·로스(PRP-020)에서 확인")
-], next_screen_id="PRP-020", next_label="기계별 생산·로스(PRP-020) 보기") }}
 <form class="filters" method="get" role="search" aria-label="조회 조건 — 연·월 선택">
   {{ f.input("year", "연도", form.year, type="number") }}
   <label class="field"><span>월</span>
@@ -62,4 +50,5 @@
   {% else %}{{ ui.empty() }}{% endif %}
 </section>
 {% endif %}
+{% call ui.basis() %}가동률 = 가동 시간 ÷ (가동 시간 + 정지 시간) × 100 (임시 산식){% endcall %}
 {% endblock %}

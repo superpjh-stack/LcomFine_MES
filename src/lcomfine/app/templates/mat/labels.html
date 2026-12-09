@@ -1,4 +1,4 @@
-{# 인쇄용 라벨 — LOT 라벨(?label=) · 품목·위치 바코드표(?codes=1). 라벨 용지 규격은 미수집이라 A4 에 늘어놓는다 #}
+{# 인쇄용 라벨 — 원자재 · 제품 LOT 라벨(?label=) · 품목·위치 바코드표(?codes=1). 라벨 용지 규격은 미수집이라 A4 에 늘어놓는다 #}
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -11,7 +11,7 @@
 <body class="sheet-page" data-ui-user="{{ user.id if user else '' }}">
 <div class="sheet-bar">
   <button type="button" class="btn btn-primary" data-print>인쇄하기</button>
-  <a class="btn" href="{{ nav.path_of('MAT-010') }}">원자재 입고로</a>
+  <a class="btn" href="{{ nav.path_of(back or 'MAT-010') }}">{{ "제품 입고로" if back == "MAT-030" else "원자재 입고로" }}</a>
   <span class="muted">{{ title }} {{ labels | length }}장 · 크기를 바꾸지 말고(배율 100%) 인쇄해야 잘 읽힙니다</span>
 </div>
 <main class="sheet" id="main">

@@ -3,13 +3,6 @@
 {% import "_charts.html" as ch %}
 {% import "shp/_f.html" as f %}
 {% import "col/_c.html" as c %}
-{% block help %}
-{{ ui.help_item("이 화면에서 볼 것", "반영된 회차의 ERP 수금 행을 일자 · 거래처 · 수단으로 찾습니다. 「엑셀」로 같은 조건의 목록을 내려받습니다.") }}
-{{ ui.help_rule("오류 없는 행만 보입니다. 거래처는 거래처 코드 매핑으로 연결된 MES 거래처입니다.") }}
-{{ ui.help_item("어음", "어음 만기일과 함께 기준일 기준 만기 「도래」 · 「예정」을 표시합니다.") }}
-{{ ui.undecided_note(decision, "ERP 엑셀 열 구성 — 매핑되지 않은 열은 비어 있음") }}
-{{ ui.help_next("COL-050", "거래처별 미수 잔액") }}
-{% endblock %}
 {% block body %}
 {% set cust_opts = [] %}{% for cu in customers %}{% set _ = cust_opts.append((cu.id, cu.customer_code ~ " · " ~ cu.customer_name)) %}{% endfor %}
 {% set m_opts = [] %}{% for m in methods %}{% set _ = m_opts.append((m.method, m.method ~ (" · " ~ m.code_name if m.code_name else ""))) %}{% endfor %}
@@ -18,11 +11,6 @@
 {% endcall %}
 {{ f.notice(notice) }}
 
-{{ ui.step_guide([
-  ("조회 기간 · 거래처 · 수단 선택", "「오늘 · 이번 달 · 최근 3개월」 버튼으로 기간 1클릭 지정"),
-  ("수단별 · 일자별 수금 내역 확인", "어음 만기 도래 · 예정 상태 확인 및 「엑셀」 다운로드"),
-  ("거래처별 미수금 잔액 점검", "미수금·어음 관리(COL-050)에서 거래처별 미수 잔액 확인")
-], next_screen_id="COL-050", next_label="미수금·어음 관리(COL-050) 보기") }}
 <form class="filters" method="get" role="search" aria-label="조회 조건 — 기간·거래처·수단 조건">
   {{ f.input("date_from", "시작일", form.date_from, type="date") }}
   {{ f.input("date_to", "종료일", form.date_to, type="date") }}
@@ -68,4 +56,5 @@
   {% else %}{{ ui.empty() }}{% endif %}
 </section>
 {% endif %}
+{% call ui.basis() %}{{ ui.undecided(decision) }} ERP 엑셀 열 구성 — 매핑되지 않은 열은 비어 있음{% endcall %}
 {% endblock %}

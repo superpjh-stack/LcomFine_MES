@@ -1,13 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "부서(역할)마다 화면별 권한을 정합니다. W = 처리(등록 · 수정), R = 조회만, · = 메뉴에 안 보임.") }}
-{{ ui.help_rule("저장하면 다음 요청부터 바로 반영됩니다. 기본값과 다른 칸에는 * 가 붙습니다.") }}
-{{ ui.help_rule("전산 관리자는 모든 화면이 R 이상이어야 하고, 이 화면은 W 여야 합니다. 그렇지 않으면 저장되지 않습니다.") }}
-{{ ui.help_rule("주의 — 시드를 다시 돌리면 매트릭스 기본값으로 되돌아갑니다.") }}
-{{ f.next("SYS-010", "사용자의 부서 바꾸기") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   {% if fn_allowed.get("F-SYS-021") %}<button type="submit" form="roles-form" class="btn btn-primary" data-confirm="권한을 저장할까요? 다음 요청부터 반영됩니다.">저장</button>{% endif %}
@@ -60,4 +53,5 @@
 <div class="actions"><button type="submit" class="btn btn-primary" data-confirm="권한을 저장할까요? 다음 요청부터 반영됩니다.">저장</button></div>
 {% endif %}
 </form>
+{% call ui.basis() %}W = 등록 · 수정 · R = 조회만 · · = 메뉴에 안 보임 · 기본값과 다른 칸에 * · 저장하면 다음 요청부터 반영 · 시드를 다시 돌리면 매트릭스 기본값으로 되돌아갑니다{% endcall %}
 {% endblock %}

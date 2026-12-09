@@ -2,12 +2,6 @@
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
 {% import "trk/_stages.html" as st %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "납기가 다가오는 의뢰(D-7 · D-3)와 납기를 넘긴 의뢰를 보고, 지연 건이 어느 단계에서 멈췄는지 확인합니다. 위 숫자를 누르면 그 구분만 봅니다.") }}
-{{ ui.help_item("기준", "납기는 생산의뢰서의 값, 완료는 출하 확정일 기준입니다.") }}
-{{ ui.help_item("납기 준수율", "고른 달에 납기가 든 의뢰로 셉니다. 셀 의뢰가 없으면 0 % 가 아니라 「미수집」으로 보입니다.") }}
-{{ f.next("TRK-010", "의뢰 한 건의 진행 단계") }}
-{% endblock %}
 {% block body %}
 {% set cust_opts = [] %}{% for c in customers %}{% set _ = cust_opts.append((c.id, c.customer_code ~ " · " ~ c.customer_name)) %}{% endfor %}
 {% set b_opts = [] %}{% for b in buckets %}{% set _ = b_opts.append((b, b)) %}{% endfor %}

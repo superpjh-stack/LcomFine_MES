@@ -26,15 +26,6 @@
 {{ f.select("spec_sheet_id", "제조사양기준서", spec_opts, spec_value or "", blank="불러오지 않음" if specs else "이 제품에 등록된 사양 없음") }}
 {{ f.select("artwork_id", "시안", art_opts, art_value or "", blank="불러오지 않음" if artworks else "이 제품에 등록된 시안 없음") }}
 {% endmacro %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "생산의뢰 한 건을 골라 생산지시서를 만들고, 출력해 현장에 전달합니다.") }}
-{{ ui.help_item("작성하는 법", "「＋ 지시서 작성」에서 의뢰를 고르면 남은 수량 · 지난 설비 · 최신 사양과 시안이 채워집니다. 확인하고 저장하세요.") }}
-{{ ui.help_rule("이미 지시한 의뢰에 지시를 더 내려면 의뢰 고르기에서 검색하세요. 지시서를 만들면 의뢰가 「지시완료」로 바뀝니다.") }}
-{{ ui.help_rule("그 제품의 사양 · 시안만 불러올 수 있고, 사용 중지된 것은 새로 고를 수 없습니다.") }}
-{{ ui.help_rule("지시번호는 저장할 때 자동으로 붙고 바꿀 수 없습니다. 자재 불출 · 제품 입고에서 이 번호를 고릅니다.") }}
-{{ f.next("WO-030", "설비별 작업 순서 정하기") }}
-{{ f.next("MAT-020", "지시번호로 자재 불출") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   {% if can_new and not edit and not picked and not picking %}<a class="btn btn-primary" href="{{ path }}?edit=new#order-form">＋ 지시서 작성</a>{% endif %}

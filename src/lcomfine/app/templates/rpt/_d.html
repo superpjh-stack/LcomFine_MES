@@ -87,7 +87,7 @@
 {% if progress.summary.total %}{{ ch.donut(progress.status_series, total_label="전체 수주", tone=PROGRESS_TONE) }}{% else %}{{ ui.empty("진행 중인 수주가 없습니다") }}{% endif %}
 {%- endmacro %}
 
-{# 화면 머리(대시보드) — 제목 한 줄 + 오른쪽에 기간 · 구간(· ERP 업로드 기준일 칩). 설명 문단 없음(설명은 {% block help %})
+{# 화면 머리(대시보드) — 제목 한 줄 + 오른쪽에 기간 · 구간(· ERP 업로드 기준일 칩). 설명 문단 없음
    asof: show_asof=true 면 기준일 칩(없으면 「미수집」) — 수금을 보이는 화면(RPT-060 · 070 · 080 주간·월간) #}
 {% macro head(screen, data, show_asof=false) -%}
 {% import "col/_c.html" as c %}

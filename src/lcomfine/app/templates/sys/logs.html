@@ -1,12 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "누가 언제 접속하고 무엇을 바꿨는지, ERP 업로드 · 문서관리 SSO 기록을 탭별로 조회합니다.") }}
-{{ ui.help_rule("기록은 조회만 할 수 있고 고치거나 지울 수 없습니다. 한 번에 최근 " ~ limit ~ "행까지 보입니다.") }}
-<div class="help__item"><h3>원본 기록</h3><p><code>{{ source[0] }}</code> · {% for c in source[1] %}<code>{{ c }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</p></div>
-{{ f.next("SYS-010", "사용자 관리") }}
-{% endblock %}
 {% block body %}
 {# 탭 = 정본 L3 「접속 로그 · 변경 감사 로그 · 업로드·AI 호출 로그」 — 업로드 로그는 ERP 업로드 표로, SSO 는 W4 의 구분 SSO 행(D-609). AI 호출 · 데이터 질의 탭은 D-529 로 없앴다 #}
 {% set TABS = [("access", "접속 로그"), ("change", "변경 감사 로그"), ("erp", "ERP 업로드"), ("sso", "SSO")] %}
@@ -63,4 +57,5 @@
   {{ ui.table([("at", "일시"), ("login_id", "사용자"), ("role_code", "부서"), ("result", "성공 여부"), ("path", "경로"), ("target", "대상"), ("detail", "내용"), ("client_ip", "IP")], rows) }}
   {% endif %}
 </section>
+{% call ui.basis() %}원본 기록 <code>{{ source[0] }}</code> · {% for c in source[1] %}<code>{{ c }}</code>{% if not loop.last %} · {% endif %}{% endfor %} · 조회만 · 최근 {{ limit }}행{% endcall %}
 {% endblock %}

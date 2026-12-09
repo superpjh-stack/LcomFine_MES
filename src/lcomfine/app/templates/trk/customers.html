@@ -2,22 +2,9 @@
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
 {% import "trk/_stages.html" as st %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "고객 통화 중에 거래처 한 곳의 진행 중 주문 · 가용 재고 · 최근 출하 · 미수를 한 화면에서 확인합니다.") }}
-{{ ui.help_item("미수 잔액", "회계부가 올린 ERP 수금현황을 그대로 보여 줍니다. 미수 잔액 = 매출 합 − 수금 합(가설 D-803)이며, 이 화면에서는 고칠 수 없습니다.") }}
-{{ ui.help_item("가용 재고", "그 거래처가 의뢰한 제품의 LOT 중 현재고에서 출하 할당을 뺀 수량입니다.") }}
-{{ f.next("COL-050", "거래처별 미수 조회") }}
-{{ f.next("TRK-010", "의뢰 한 건의 진행 단계") }}
-{% endblock %}
 {% block body %}
 {% set cust_opts = [] %}{% for c in customers %}{% set _ = cust_opts.append((c.id, c.customer_code ~ " · " ~ c.customer_name ~ ("" if c.use_yn == "Y" else " (사용 중지)"))) %}{% endfor %}
 {{ ui.screen_head(screen.name) }}
-
-{{ ui.step_guide([
-  ("거래처 선택 후 조회", "고객 응대 시 거래처 한 곳의 모든 현황을 한 화면에서 브리핑"),
-  ("진행 주문 · 가용 재고 · 최근 출하 확인", "그 거래처 제품의 현재 공정 단계와 즉시 출하 가능한 가용 LOT 확인"),
-  ("ERP 수금 · 미수 잔액 확인", "회계부가 업로드한 최신 ERP 기준일 기준 매출 · 수금 · 미수 잔액 확인")
-], next_screen_id="COL-050", next_label="미수금·어음 관리(COL-050) 보기") }}
 
 <form class="filters" method="get" role="search" aria-label="조회 조건">
   {{ f.select("customer", "거래처", cust_opts, form.customer, required=true) }}
@@ -95,4 +82,5 @@
   {% endif %}
 </section>
 {% endif %}
+{% call ui.basis() %}ERP 수금현황 그대로 · 미수 잔액 = 매출 합 − 수금 합(가설 D-803) · 가용 재고 = 현재고 − 출하 할당{% endcall %}
 {% endblock %}

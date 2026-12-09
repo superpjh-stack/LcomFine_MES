@@ -3,14 +3,6 @@
 {% import "_charts.html" as ch %}
 {% import "rpt/_d.html" as d %}
 {% import "shp/_f.html" as f %}
-{% block help %}
-{{ ui.help_item("이 화면에서 볼 것", "기간 안의 원자재 입고 · 불출 · 제품 입고, 재고 이동이 많은 LOT, 오래 머문 LOT, 실사 차이를 봅니다.") }}
-{{ ui.help_rule("취소된 입고 · 불출은 세지 않습니다. 기간은 입고일 · 불출일 · 이동 일시 기준입니다.") }}
-{{ ui.help_item("장기 체류 LOT", "현재고가 남은 LOT 를 체류일(오늘 − LOT 생성일)이 긴 순서로 10개 보입니다. 몇 일부터 장기인지 기준 일수는 아직 정하지 않았습니다.") }}
-{{ ui.help_item("실사 차이", "실사 수량 − 장부 수량. 음수는 장부보다 적게 있었다는 뜻입니다.") }}
-{{ ui.help_next("INV-010", "LOT별 현재고") }}
-{{ ui.help_next("INV-030", "실사 조정 등록") }}
-{% endblock %}
 {% block body %}
 {{ d.head(screen, data) }}
 {{ f.notice(notice) }}
@@ -32,4 +24,5 @@
 {{ d.table("adjusts", "실사 차이", [("lot_kind", "구분", none), ("lot_no", "LOT", none), ("item_name", "품목", none), ("book_qty", "장부", 3), ("actual_qty", "실사", 3), ("diff_qty", "차이", 3), ("reason", "사유", none), ("adjusted_at", "조정 일시", none)], data.tables.adjusts, "기간 안 조정 없음") }}
 {{ d.table("receipts_by_item", "원자재 입고 품목별", [("item_code", "품목 코드", none), ("item_name", "품목", none), ("receipts", "입고 건", 0), ("lots", "LOT", 0), ("qty", "수량", 3)], data.tables.receipts_by_item) }}
 {% endif %}
+{% call ui.basis() %}취소된 입고 · 불출 제외 · 장기 체류 = 체류일(오늘 − LOT 생성일) 긴 순 10개 · 실사 차이 = 실사 수량 − 장부 수량{% endcall %}
 {% endblock %}

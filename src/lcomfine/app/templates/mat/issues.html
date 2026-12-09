@@ -4,15 +4,6 @@
 {% set path = nav.path_of('MAT-020') %}
 {% set active = picked and picked.status in ("발행", "진행") %}
 {% macro order_head(w) %}<strong>{{ w.item_name }}</strong><small>{{ w.customer_name }}{% if w.equipment_code %} · {{ w.equipment_code }}{% endif %}</small><small class="muted">지시 {{ w.work_order_no }} · 의뢰 {{ w.request_no }}</small>{% endmacro %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "생산지시 하나를 고르고, 그 지시에 쓸 원자재 LOT 을 바코드로 찍어 불출합니다.") }}
-{{ ui.help_item("찍는 순서", "① 지시를 고릅니다(목록에서 「선택」) → ② LOT 라벨의 바코드를 찍으면 가용 수량 전량이 들어갑니다 → ③ 일부만 쓰면 수량을 고치고 Enter → ④ 「불출 등록」") }}
-{{ ui.help_rule("검사대기 · 보류(입고검사 불합격) LOT 은 불출할 수 없습니다. 불출 수량은 가용 수량을 넘을 수 없습니다.") }}
-{{ ui.help_rule("같은 품목이 여러 LOT 이면 「먼저 입고」 표시가 붙은 오래된 LOT 부터 쓰세요.") }}
-{{ ui.help_rule("불출을 취소하면 재고가 되돌아가고 기록은 남습니다. LOT 을 바꾸려면 취소한 뒤 다시 불출합니다.") }}
-{{ ui.help_next("QC-010", "검사대기 LOT 판정") }}
-{{ ui.help_next("PRD-010", "불출한 지시로 생산일보 입력") }}
-{% endblock %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
 

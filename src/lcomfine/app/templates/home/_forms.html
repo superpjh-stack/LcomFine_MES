@@ -89,9 +89,3 @@
 {% if fn_allowed.get(fn_id) %}<a class="btn btn-sm" href="?{{ query }}">수정</a>{% endif %}
 {%- endmacro %}
 
-{# 화면 도움말 「다음 단계 →」 — 이 사용자가 볼 수 있는 화면일 때만(메뉴 = 권한 칸). 칸 없는 화면으로 가는 링크를 두지 않는다 #}
-{% macro next(screen_id, text="") -%}
-{% set ns = namespace(ok=false) %}
-{% for node in bundles %}{% for m in node.menus %}{% for s in m.screens %}{% if s.screen_id == screen_id %}{% set ns.ok = true %}{% endif %}{% endfor %}{% endfor %}{% endfor %}
-{% if ns.ok %}{{ ui.help_next(screen_id, text) }}{% endif %}
-{%- endmacro %}

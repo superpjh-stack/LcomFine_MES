@@ -16,13 +16,6 @@
 </label>
 <datalist id="sample-keys">{% for k in keys %}<option value="{{ k }}">{% endfor %}</datalist>
 {% endmacro %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "제품별 표준견본서를 만들고 「출력」으로 한 장짜리 견본서를 인쇄합니다.") }}
-{{ ui.help_item("작성하는 법", "「작성할 제품」에서 제품을 고르거나 위 칸에서 제품을 찾아 「견본서 작성」을 누릅니다. 지난 내용이 있으면 미리 채워지니 확인하고 저장하세요.") }}
-{{ ui.help_item("다시 만들 때", "「다시 작성」을 누르면 지난 견본서 내용이 채워진 새 견본서가 열립니다. 지난 견본서는 그대로 남습니다.") }}
-{{ ui.help_rule("항목 이름은 비울 수 없고 같은 이름을 두 번 쓸 수 없습니다. 적은 항목이 그대로 출력됩니다.") }}
-{{ f.next("STD-010", "제품별 제조사양기준서") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   {% if can_new and not edit and not new and view != "todo" %}<a class="btn btn-primary" href="{{ path }}?view=todo">＋ 견본서 작성</a>{% endif %}

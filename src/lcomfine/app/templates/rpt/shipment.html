@@ -3,13 +3,6 @@
 {% import "_charts.html" as ch %}
 {% import "rpt/_d.html" as d %}
 {% import "shp/_f.html" as f %}
-{% block help %}
-{{ ui.help_item("이 화면에서 볼 것", "기간 안에 확정된 출하의 건수 · 수량, 거래처 · 제품별 출하, 납기 준수율을 봅니다.") }}
-{{ ui.help_rule("기간은 출하 확정일 기준입니다. 반품 · 정정 수량은 빼지 않습니다.") }}
-{{ ui.help_item("납기 준수율", "납기 안 완료 ÷ (납기 안 완료 + 지연 완료 + 지연) × 100 — 임시 산식입니다. 납기가 기간 안인 의뢰 중 출하 지시에 생산의뢰 번호가 있는 것만 셉니다. 「진행」은 아직 납기 전입니다.") }}
-{{ ui.help_next("SHP-010", "출하 지시 · LOT 할당") }}
-{{ ui.help_next("SHP-030", "확정 출하 이력 · 역추적") }}
-{% endblock %}
 {% block body %}
 {{ d.head(screen, data) }}
 {{ f.notice(notice) }}
@@ -28,4 +21,5 @@
 {{ d.table("due_rows", "납기 준수율 대상 의뢰", [("request_no", "의뢰번호", none), ("customer_name", "거래처", none), ("item_name", "제품", none), ("qty", "의뢰 수량", 3), ("due_date", "납기", none), ("shipped_qty", "확정 출하", 3), ("last_confirmed_on", "마지막 확정일", none), ("bucket", "구분", none)], data.tables.due_rows, "납기가 기간 안인 의뢰 없음") }}
 {{ d.table("recent", "확정 출하 목록", [("shipment_no", "출하 번호", none), ("confirmed_at", "확정 일시", none), ("customer_name", "거래처", none), ("request_no", "의뢰번호", none), ("due_date", "납기", none), ("lines", "LOT 줄", 0), ("qty", "수량", 3)], data.tables.recent) }}
 {% endif %}
+{% call ui.basis() %}기간 = 출하 확정일 · 납기 준수율 = 납기 안 완료 ÷ (납기 안 완료 + 지연 완료 + 지연) × 100 (임시 산식){% endcall %}
 {% endblock %}

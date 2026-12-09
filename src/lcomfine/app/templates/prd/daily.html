@@ -1,24 +1,11 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "일자 · 설비를 고르고, 지시번호별로 그날의 생산 수량 · 완료(양품) · 로스를 입력합니다. 목록에서 수량 · 시간을 바로 고칠 수 있습니다.") }}
-{{ ui.help_rule("같은 지시 · 같은 일자 · 같은 설비의 일보는 한 행뿐입니다. 이미 있으면 목록에서 그 행을 고칩니다.") }}
-{{ ui.help_rule("설비는 공통코드의 사용 중인 설비만 고를 수 있습니다.") }}
-{{ ui.help_next("PRD-020", "생산일보 출력") }}
-{{ ui.help_next("MAT-030", "완료 수량으로 제품 입고") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   <a class="btn btn-primary" href="{{ request.url.include_query_params(view='focus') }}">현장 집중 화면</a>
   <a class="btn" href="{{ nav.path_of('PRD-020') }}?date={{ f.date or today }}">출력</a>
 {% endcall %}
-
-{{ ui.step_guide([
-  ("일자 · 설비 · 작업지시 선택", "생산 수량과 완료(양품) 입력 시 로스(생산 − 양품) 자동 계산"),
-  ("가동 · 정지 시간 기록", "목록에서 항목별 라벨을 보고 즉시 수정 가능"),
-  ("제품 입고 진행", "생산 완료된 양품 수량으로 제품 입고(MAT-030) 등록")
-], next_screen_id="MAT-030", next_label="제품 입고(MAT-030) 등록하러 가기") }}
 
 {% call ui.form_details("생산일보 등록", open=true, allowed=can_w) %}
   {% if not work_orders %}{{ ui.empty("일보를 쓸 생산지시가 없습니다 — 생산지시서를 먼저 작성합니다") }}

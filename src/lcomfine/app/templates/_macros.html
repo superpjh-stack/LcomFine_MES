@@ -1,5 +1,5 @@
 {# 공용 매크로 — `{% import "_macros.html" as ui %}` 로 쓴다. 사용법은 docs/ui-guide.md.
-   화면 틀: screen_head · filters_more · form_details · help_item · help_rule · help_next · undecided_note
+   화면 틀: screen_head · filters_more · form_details · basis(본문 맨 아래 기준 · 산식 각주)
    값 표시: kpi · table · chip · empty · undecided(칩) · undecided_text
    차트: svg_bar · svg_line(옛 이름 — `_charts.html` 의 columns · line 으로 그린다). 새 대시보드는 `_charts.html` 을 직접 쓴다. #}
 
@@ -31,28 +31,6 @@
 </header>
 {%- endmacro %}
 
-{# ── 화면 상단 단계별 업무 가이드 바 — 초보자도 1초 만에 "지금 무엇을 해야 하는지"와 "다음 단계 화면"을 알 수 있게 한다.
-   steps: [(title, desc)] 또는 [(title, desc, "active")] · next_screen_id: 권한 있을 때 오른쪽 바로가기 단추 표시 #}
-{% macro step_guide(steps, next_screen_id="", next_label="") -%}
-<section class="step-guide" aria-label="업무 진행 안내">
-  <ol class="step-guide__list">
-    {% for s in steps %}
-    <li class="step-guide__item{% if s | length > 2 and s[2] %} is-active{% endif %}">
-      <span class="step-guide__num" aria-hidden="true">{{ loop.index }}</span>
-      <div class="step-guide__text">
-        <strong>{{ s[0] }}</strong>
-        {% if s | length > 1 and s[1] %}<span>{{ s[1] }}</span>{% endif %}
-      </div>
-    </li>
-    {% endfor %}
-  </ol>
-  {% if next_screen_id and screen_visible(next_screen_id) %}
-  {% set nsc = nav.by_id(next_screen_id) %}
-  <a class="btn btn-sm step-guide__next" href="{{ nsc.path }}">{{ next_label or ("다음 단계: " ~ nsc.name) }} <span aria-hidden="true">→</span></a>
-  {% endif %}
-</section>
-{%- endmacro %}
-
 {# ── 필터 바의 접히는 고급 조건 — `<form class="filters">` 안 맨 끝에. open: 고급 조건에 값이 있으면 true ── #}
 {% macro filters_more(open=false, label="상세 조건") -%}
 <details class="filters__more"{% if open %} open{% endif %}>
@@ -70,26 +48,6 @@
   <div class="panel--form__body">{{ caller() }}</div>
 </details>
 {% endif %}
-{%- endmacro %}
-
-{# ── 화면 도움말 패널(오른쪽) 항목 — `{% block help %}` 안에서 쓴다 ── #}
-{% macro help_item(title, text) -%}
-<div class="help__item"><h3>{{ title }}</h3><p>{{ text }}</p></div>
-{%- endmacro %}
-
-{% macro help_rule(text) -%}
-<p class="help__rule"><span class="help__rule-mark" aria-hidden="true">!</span>{{ text }}</p>
-{%- endmacro %}
-
-{# 다음 단계 링크 — 화면 이름은 nav 에서(전역). text 를 주면 이름 뒤 설명 #}
-{% macro help_next(screen_id, text="") -%}
-{% if screen_visible(screen_id) %}{% set sc = nav.by_id(screen_id) %}
-<p class="help__next"><a href="{{ sc.path }}">{{ sc.name }} <span aria-hidden="true">→</span></a>{% if text %} <span class="muted">{{ text }}</span>{% endif %}</p>{% endif %}
-{%- endmacro %}
-
-{# 미확정 항목 설명 — 패널에 「미확정 (D-nn)」 칩과 한 줄 뜻 #}
-{% macro undecided_note(dn, meaning) -%}
-<p class="help__undecided">{{ undecided(dn, meaning) }} <span>{{ meaning }}</span></p>
 {%- endmacro %}
 
 {% macro kpi(label, value, note="") -%}
@@ -157,4 +115,9 @@
 {% elif days == 0 %}<span class="chip chip--warn">오늘 납기</span>
 {% elif days <= 3 %}<span class="chip chip--warn">{{ days }}일 남음</span>
 {% else %}<span class="chip chip--muted">{{ days }}일 남음</span>{% endif %}
+{%- endmacro %}
+
+{# ── 기준 · 산식 각주 — 본문 맨 아래 작은 글씨. 설명서가 아니라 숫자의 정의 · 미확정 표시만 (D-533) ── #}
+{% macro basis() -%}
+<footer class="basis-note" aria-label="기준"><span class="basis-note__label">기준</span> {{ caller() }}</footer>
 {%- endmacro %}

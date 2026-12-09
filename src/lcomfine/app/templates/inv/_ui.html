@@ -1,6 +1,6 @@
 {# 개발2 화면 공용 매크로 (mat · prd · ins · qc · inv · lot) — `{% import "inv/_ui.html" as u %}`.
    q: 수량(뒤 0 없이) · stock_chips: 재고 상태 칩 4(검사대기 · 가용 · 보류 + 할당 — D-510).
-   화면 머리는 `_macros.html` 의 screen_head, 설명은 `{% block help %}` (docs/ui-guide.md). #}
+   화면 머리는 `_macros.html` 의 screen_head (docs/ui-guide.md). #}
 {% import "_macros.html" as ui %}
 
 {% macro q(v) -%}

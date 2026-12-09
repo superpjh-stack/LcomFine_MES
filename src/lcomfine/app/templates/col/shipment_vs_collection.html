@@ -3,24 +3,11 @@
 {% import "_charts.html" as ch %}
 {% import "shp/_f.html" as f %}
 {% import "col/_c.html" as c %}
-{% block help %}
-{{ ui.help_item("이 화면에서 볼 것", "월 · 거래처 단위로 MES 출하(확정 출하 건수 · 수량)와 ERP 매출 · 수금을 나란히 봅니다.") }}
-{{ ui.help_rule("두 쪽은 따로 모은 값입니다. ERP 수금이 거래처 단위라 출하 한 건과 수금 한 건을 맞대어 보지 않습니다.") }}
-{{ ui.help_item("월 기준", "출하 월 = 출하 확정일 · ERP 월 = 수금현황의 일자.") }}
-{{ ui.undecided_note(decision, "ERP 엑셀 열 구성") }}
-{{ ui.help_next("COL-030", "ERP 거래처코드 ↔ MES 거래처 매핑") }}
-{{ ui.help_next("SHP-030", "확정 출하 이력") }}
-{% endblock %}
 {% block body %}
 {% set cust_opts = [] %}{% for cu in customers %}{% set _ = cust_opts.append((cu.id, cu.customer_code ~ " · " ~ cu.customer_name)) %}{% endfor %}
 {% call ui.screen_head(screen.name) %}{% if data %}{{ c.asof_chip(data.asof) }}{% endif %}{% endcall %}
 {{ f.notice(notice) }}
 
-{{ ui.step_guide([
-  ("조회 월 · 거래처 선택", "월 단위로 MES 확정 출하와 ERP 매출 · 수금을 나란히 비교"),
-  ("출하 수량 ↔ 매출·수금액 대조", "월별 추세 차트와 거래처별 상세 표에서 누락 여부 점검"),
-  ("미수 잔액 상세 확인", "미수금·어음 관리(COL-050)에서 거래처별 최종 미수 잔액 확인")
-], next_screen_id="COL-050", next_label="미수금·어음 관리(COL-050) 보기") }}
 <form class="filters" method="get" role="search" aria-label="조회 조건 — 월·거래처 선택">
   {{ f.input("ym_from", "시작 월", form.ym_from, type="month") }}
   {{ f.input("ym_to", "끝 월", form.ym_to, type="month") }}
@@ -68,4 +55,5 @@
   {% else %}{{ ui.empty() }}{% endif %}
 </section>
 {% endif %}
+{% call ui.basis() %}출하 월 = 출하 확정일 · ERP 월 = 수금현황의 일자 · {{ ui.undecided(decision) }} ERP 엑셀 열 구성{% endcall %}
 {% endblock %}

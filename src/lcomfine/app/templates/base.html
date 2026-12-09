@@ -1,6 +1,6 @@
 {# 공통 레이아웃 v2 — 머리(시스템 이름 · 사용자(부서) · 알림 종 · 테마 · 로그아웃) / 흐름 띠(nav.FLOW 7단계) /
-   좌측 메뉴(묶음 ⓪~⑦ > 대메뉴 > 화면 — rbac.visible_menu: 볼 화면이 없는 묶음·대메뉴는 아예 없다) / 본문 / 화면 도움말.
-   블록: head · body(search · grid · actions) · help(화면 도움말 내용) · aside(패널 통째 — 비우면 패널 없음).
+   좌측 메뉴(묶음 ⓪~⑦ > 대메뉴 > 화면 — rbac.visible_menu: 볼 화면이 없는 묶음·대메뉴는 아예 없다) / 본문.
+   블록: head · body(search · grid · actions) · aside(본문 옆 패널 — 비우면 없음). 화면 도움말 · 단계 안내는 두지 않는다(D-533).
    스크립트는 static/app.js 하나 — 템플릿에 인라인 스크립트를 쓰지 않는다(테마는 app.js 가 <head> 에서 바로 적용한다). #}
 <!DOCTYPE html>
 <html lang="ko">
@@ -14,7 +14,6 @@
 <link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
 <script src="/static/app.js?v={{ asset_v }}"></script>
 {% block head %}{% endblock %}
-{% if false %}{% block help %}{% endblock %}{% endif %}
 </head>
 <body data-grid-page-size="{{ grid_page_size }}" data-ui-user="{{ user.id if user else '' }}">
 <a class="skip" href="#main">본문으로 건너뛰기</a>
@@ -34,10 +33,6 @@
   <span class="crumb"><strong>{{ page_title }}</strong></span>
   {% endif %}
   <div class="hdr__r">
-    {# 화면 도움말은 맨 위 「설명 ?」 단추로 연다 — 팝업(popover · 스크립트 없음). 패널이 없는 화면에는 단추도 없다 #}
-    {% if self.aside() | trim %}
-    <button type="button" class="btn btn-ghost help-trigger" popovertarget="screen-help" aria-label="이 화면 설명 열기">설명 <span class="help-trigger__q" aria-hidden="true">?</span></button>
-    {% endif %}
     {% if user %}
     <button type="button" class="btn btn-ghost cmd-trigger" data-cmd-open aria-label="빠른 화면 이동 (단축키 Ctrl+K 또는 ⌘K)">
       <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -127,33 +122,7 @@
     {% endblock %}
   </main>
 
-  {# 「화면 도움말」 팝업(맨 위 「설명 ?」 단추로 연다) — 운영자용. 화면이 `{% block help %}` 를 채우면 그것, 아니면 기능 이름 목록. 「내 권한」 은 항상.
-     개발 계약(기능 ID · 함수 · 오류 코드 · D 번호 나열)은 여기 두지 않는다 → /ia 「기능 계약」 표. #}
-  {% block aside %}
-  {% if screen and not screen.common and user %}
-  {% set help_html = self.help() | trim %}
-  <div class="help-pop" id="screen-help" popover>
-  <aside class="help" aria-label="화면 도움말">
-    <div class="help__box">
-      <header class="help__head"><h2>설명</h2><button type="button" class="btn btn-sm btn-ghost" popovertarget="screen-help" popovertargetaction="hide">닫기</button></header>
-      <div class="help__body">
-        {% if help_html %}
-        {{ help_html | safe }}
-        {% elif functions %}
-        <div class="help__item">
-          <h3>이 화면에서 할 수 있는 일</h3>
-          <ul class="help__list">
-            {% for f in functions %}<li{% if not fn_allowed[f.id] %} class="is-off"{% endif %}>{{ f.name }}{% if not fn_allowed[f.id] %}<span class="sr-only"> (권한 없음)</span>{% endif %}</li>{% endfor %}
-          </ul>
-        </div>
-        {% endif %}
-        <p class="help__perm"><span class="muted">내 권한</span> {% if can_write %}<span class="chip chip--ok">등록·수정 가능</span>{% else %}<span class="chip chip--muted">조회만</span>{% endif %}</p>
-      </div>
-    </div>
-  </aside>
-  </div>
-  {% endif %}
-  {% endblock %}
+  {% block aside %}{% endblock %}
 </div>
 
 <div class="popup-layer" id="popup-layer" hidden{% if flash %} data-flash="{{ flash | tojson | forceescape }}"{% endif %}>

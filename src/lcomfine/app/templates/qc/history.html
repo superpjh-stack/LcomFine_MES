@@ -1,20 +1,8 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
-{% block help %}
-{{ ui.help_item("이 화면에서 볼 것", "입고검사 · 제품검사 판정을 기간 · 품목 · 판정 조건으로 모아 봅니다.") }}
-{{ ui.help_item("재판정", "재판정한 건은 이전 판정을 함께 보여 줍니다. LOT 의 현재 판정은 가장 큰 차수입니다.") }}
-{{ ui.help_next("QC-010", "입고검사 판정") }}
-{{ ui.help_next("QC-020", "제품검사 판정") }}
-{% endblock %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
-
-{{ ui.step_guide([
-  ("기간 · 판정 · 구분 선택", "입고검사 · 제품검사 판정 이력과 재판정 내역을 한 화면에서 확인"),
-  ("합격 · 불합격 빠른 필터", "판정 알약 탭으로 불합격 · 재판정 건만 즉시 점검"),
-  ("현장 판정 화면 이동", "미판정 LOT 은 입고검사(QC-010) 또는 제품검사(QC-020)에서 판정")
-], next_screen_id="QC-020", next_label="제품검사(QC-020) 화면으로 이동") }}
 
 <form class="filters" method="get" role="search" aria-label="조회 조건">
   <label class="field"><span>시작일</span><input type="date" name="from" value="{{ f.from }}"></label>

@@ -3,13 +3,6 @@
 {% import "_charts.html" as ch %}
 {% import "rpt/_d.html" as d %}
 {% import "shp/_f.html" as f %}
-{% block help %}
-{{ ui.help_item("이 화면에서 볼 것", "기간 안에 들어온 생산의뢰의 건수 · 수량, 많이 맡긴 거래처, 납기가 몰린 달, 아직 생산지시가 없는 의뢰를 봅니다.") }}
-{{ ui.help_rule("기간은 의뢰일 기준이고 취소된 의뢰는 세지 않습니다.") }}
-{{ ui.help_item("미착수 의뢰", "의뢰는 있는데 생산지시서가 하나도 없는 건입니다. 아래 목록에서 바로 확인하세요.") }}
-{{ ui.help_next("WO-010", "의뢰 등록 · 확정") }}
-{{ ui.help_next("WO-020", "미착수 의뢰로 생산지시서 작성") }}
-{% endblock %}
 {% block body %}
 {{ d.head(screen, data) }}
 {{ f.notice(notice) }}

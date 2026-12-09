@@ -4,23 +4,10 @@
 {% macro loc_options(sel=none) -%}
 {% for l in locations %}<option value="{{ l.id }}"{% if sel == l.id %} selected{% endif %}>{{ l.warehouse_code }} / {{ l.location_code }} {{ l.location_name }}</option>{% endfor %}
 {%- endmacro %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "LOT 을 다른 위치로 옮기거나, 일부만 나눠(분할) 옮깁니다.") }}
-{{ ui.help_rule("이동 수량은 출발 위치의 가용 수량(현재고 − 할당) 안에서만 됩니다. 출발 · 도착 위치가 같으면 이동할 수 없습니다.") }}
-{{ ui.help_rule("「분할」을 고르면 원 LOT 번호에 분할 순번(-01, -02 …)을 붙인 새 LOT 이 생깁니다. LOT 추적은 원 LOT 으로 이어집니다.") }}
-{{ ui.help_rule("목록에서는 위치 이동 행만 고칠 수 있습니다. 옮긴 수량이 이미 불출 · 할당 · 이동됐으면 되돌릴 수 없습니다.") }}
-{{ ui.help_next("INV-010", "이동 뒤 재고 확인") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   {% if can_w and locations %}<a class="btn btn-primary" href="#move-form">＋ 재고 이동</a>{% endif %}
 {% endcall %}
-
-{{ ui.step_guide([
-  ("LOT · 출발 위치 · 도착 위치 선택", "가용 수량 안에서 위치 이동 또는 새 LOT 분할(-01, -02…) 등록"),
-  ("이동 내역 확인 및 수정", "목록에서 도착 위치와 이동 수량을 라벨을 보고 바로 수정 가능"),
-  ("현재고 확인", "재고 조회(INV-010)에서 이동 후 위치별 가용 재고 확인")
-], next_screen_id="INV-010", next_label="재고 조회(INV-010) 보기") }}
 
 {% call ui.form_details("재고 이동 등록", open=(flash and flash.kind == "warn"), allowed=can_w) %}
   {% if not locations %}{{ ui.empty("등록된 위치가 없습니다 — 기준정보 창고·위치 관리에서 먼저 등록합니다") }}{% else %}

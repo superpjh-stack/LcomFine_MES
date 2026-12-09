@@ -16,15 +16,6 @@
 </label>
 <datalist id="std-keys">{% for k in keys %}<option value="{{ k }}">{% endfor %}</datalist>
 {% endmacro %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "인쇄 표준 조건을 등록하고 조회합니다. 조건은 항목과 값으로 나눠 적습니다.") }}
-{{ ui.help_item("비슷한 표준을 만들 때", "「복사」를 누르면 조건이 채워진 등록 칸이 열립니다. 코드만 새로 정해 저장하세요.") }}
-{{ ui.help_item("더 이상 안 쓸 때", "「사용 중지」는 기록을 남기고 언제든 되돌릴 수 있습니다. 「삭제」는 사용 중지한 표준에서만 할 수 있고 되돌릴 수 없습니다.") }}
-{{ ui.help_rule("표준 코드는 등록한 뒤 바꿀 수 없습니다. 같은 코드는 두 번 등록할 수 없습니다.") }}
-{{ ui.help_rule("지금은 등록 · 조회만 합니다. 다른 화면에 자동으로 적용하지 않습니다.") }}
-{{ ui.undecided_note("D-519", "표준 조건을 다른 화면에 적용하는 규칙") }}
-{{ f.next("STD-010", "제품별 제조사양기준서") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   {% if can_new and not edit and not adding %}<a class="btn btn-primary" href="{{ path }}?{{ dict(keep, edit="new") | urlencode }}#std-form">＋ 표준 등록</a>{% endif %}
@@ -90,4 +81,5 @@
   {% elif can_new %}{{ ui.empty("미수집 — 아직 등록된 표준이 없습니다. 위에서 첫 표준을 등록해 주세요.") }}
   {% else %}{{ ui.empty("미수집 — 등록된 표준이 없습니다.") }}{% endif %}
 </section>
+{% call ui.basis() %}{{ ui.undecided("D-519") }} 표준 조건을 다른 화면에 적용하는 규칙{% endcall %}
 {% endblock %}

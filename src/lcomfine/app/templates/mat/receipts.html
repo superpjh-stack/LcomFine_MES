@@ -7,15 +7,6 @@
 {% set query = {} %}{% if state %}{% set _ = query.update({"state": state}) %}{% endif %}{% for k in ("q", "supplier", "lot") if f[k] %}{% set _ = query.update({k: f[k]}) %}{% endfor %}
 <a class="status-pill{{ ' is-active' if f.state == state and not f.receipt }}" href="{{ path }}{% if query %}?{{ query | urlencode }}{% endif %}">{{ label }} <b class="num">{{ n | num }}</b></a>
 {% endmacro %}
-{% block help %}
-{{ ui.help_item("이 화면에서 할 일", "공급사에서 들어온 원자재를 바코드로 찍어 입고합니다. 한 줄이 LOT 하나입니다.") }}
-{{ ui.help_item("찍는 순서", "① 품목 바코드를 찍으면 줄이 생깁니다 → ② 수량을 적고 Enter → ③ 공급사 LOT 바코드를 찍으면 그 줄에 들어갑니다. 위치 바코드를 찍으면 그 줄과 다음 줄의 입고 위치가 바뀝니다.") }}
-{{ ui.help_item("바코드표", "「바코드표 인쇄」로 원자재 품목과 입고 위치의 바코드를 뽑아 붙여 두고 찍습니다. 저장한 뒤 「라벨 인쇄」를 누르면 LOT 라벨이 바코드와 함께 나옵니다.") }}
-{{ ui.help_rule("LOT 번호는 저장할 때 자동으로 붙고, 입고한 LOT 은 「검사대기」로 재고에 잡힙니다. 입고검사에서 합격해야 불출할 수 있습니다.") }}
-{{ ui.help_rule("사용 중지된 품목은 고를 수 없습니다. 이미 불출 · 이동 · 할당된 LOT 은 수량을 고치거나 취소할 수 없습니다 — 재고 조정으로 맞춥니다.") }}
-{{ ui.help_next("QC-010", "입고한 LOT 판정") }}
-{{ ui.help_next("MAT-040", "입고 · 불출 내역 조회") }}
-{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   {% if items or locations %}<a class="btn" href="{{ path }}?codes=1" target="_blank" rel="noopener">바코드표 인쇄</a>{% endif %}
