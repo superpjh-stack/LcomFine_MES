@@ -209,5 +209,5 @@ def test_status_view(p):
     rq = make_request(prefix, customer_id=cu["id"], item_id=it["id"])
     wo = make_order(prefix, request_id=rq["id"], item_id=it["id"], qty=12)
     r = client("sl").get("/wo/status", params={"q": wo["work_order_no"]})
-    assert r.status_code == 200 and wo["work_order_no"] in r.text and "12.000" in r.text
+    assert r.status_code == 200 and wo["work_order_no"] in r.text and "남은 12<" in r.text
     assert client("sh").get("/wo/status").status_code == 403

@@ -2620,3 +2620,91 @@ html:has(#req-form) { scroll-padding-top:170px; }
 .filters.req-pick { border:0; box-shadow:none; padding-inline:0; }
 .req-pick__head { margin:0; }
 @media (max-width:700px) { .req-actions { width:auto; } }
+
+/* WO-020 생산지시서 */
+html:has(#order-form) { scroll-padding-top:170px; }
+.grid.item-grid td.wo-wrap { white-space:normal; }
+.order-actions { flex-wrap:wrap; width:230px; }
+.sheet__big { font-size:18px; }
+.sheet__barcode { display:flex; justify-content:flex-end; margin-top:-12mm !important; }
+.sheet__art { max-width:100%; max-height:95mm; object-fit:contain; align-self:center; }
+@media (max-width:700px) { .order-actions { width:auto; } }
+
+/* WO-030 생산순서관리 */
+html:has(#seq-list) { scroll-padding-top:170px; }
+.seq-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:16px; }
+.seq-card { display:flex; flex-direction:column; gap:10px; margin:0; min-width:0; }
+.seq-card h2 { margin:0; }
+.seq-card ol { margin:0; padding-left:20px; display:grid; gap:8px; }
+.seq-card li { overflow-wrap:anywhere; }
+.seq-card li small { display:block; }
+.seq-card .btn { margin-top:auto; justify-content:center; text-align:center; }
+.seq-note { margin:0; padding:10px 20px; }
+.seq-no b { font-size:17px; }
+.seq-handle { cursor:grab; padding:8px; margin-right:4px; color:var(--muted); user-select:none; }
+.seq-actions { flex-wrap:wrap; width:240px; }
+.seq-to { display:inline-flex; gap:4px; align-items:center; }
+.seq-to input[type=number] { width:60px; min-width:0; }
+tr.is-dragging { opacity:.5; }
+.grid tbody tr:target > td { background:var(--brand-soft); }
+@media (max-width:700px) { .seq-actions { width:auto; } .seq-handle { display:none; } .seq-to input[type=number] { min-height:44px; } }
+
+/* WO-040 공정상태 */
+.stage-bar { display:grid; grid-template-columns:30px 90px minmax(44px,auto); gap:8px; align-items:center; font-size:13px; justify-content:start; }
+.stage-bar .num { text-align:right; }
+.stage-bar progress { width:100%; height:8px; accent-color:var(--brand); }
+.stage-bar.is-done progress { accent-color:var(--ok); }
+.stage-actions { flex-wrap:wrap; width:88px; }
+@media (max-width:700px) { .item-grid td.stage-bars { flex-basis:100%; } .stage-bar { grid-template-columns:30px minmax(0,1fr) 70px; } .stage-actions { width:auto; } }
+
+/* MAT-010 원자재 입고 — 바코드 */
+html:has(#receipt-form), html:has(#receipt-edit) { scroll-padding-top:170px; }
+.receipt .scanner-bar input[data-scan] { font-size:18px; min-height:48px; }
+.receipt .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+.receipt .actions { margin-top:14px; }
+.grid.receipt-lines td { padding-block:5px; height:auto; }
+.receipt-msg { grid-column:1 / -1; margin:0; font-weight:600; }
+.receipt-msg.is-ok { color:var(--ok); }
+.receipt-msg.is-bad { color:var(--bad); }
+.receipt-lines input, .receipt-lines select { width:100%; min-width:0; min-height:40px; }
+.receipt-lines td:first-child { width:38%; max-width:360px; }
+.receipt-lines tr.is-current > td { background:var(--brand-soft); }
+.receipt-done { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
+.receipt-done .item-actions { margin-left:auto; flex-wrap:wrap; }
+.receipt-setup { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
+.receipt-actions { flex-wrap:wrap; width:190px; }
+.labels { display:grid; grid-template-columns:repeat(auto-fill,minmax(84mm,1fr)); gap:5mm; }
+.label-card { display:grid; gap:1.5mm; justify-items:center; text-align:center; padding:4mm 2mm; border:1px dashed gray; break-inside:avoid; overflow-wrap:anywhere; font-size:13px; }
+.label-card > * { max-width:100%; }
+.label-card__code { font-family:var(--mono); font-size:16px; }
+@media (max-width:700px) {
+  .receipt-actions { width:auto; }
+  .labels { grid-template-columns:minmax(0,1fr); }
+  .receipt-lines thead { display:none; }
+  .receipt-lines, .receipt-lines tbody { display:block; min-width:0; }
+  .receipt-lines tr { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .grid.receipt-lines td { display:block; padding:0; border:0; height:auto; white-space:normal; width:auto; max-width:none; }
+  .grid.receipt-lines td:first-child { grid-column:1 / -1; }
+  .receipt-lines input, .receipt-lines select { min-height:44px; }
+}
+
+/* MAT-020 불출 — 바코드 */
+html:has(#issue-form) { scroll-padding-top:170px; }
+.issue-order h2 { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.issue-order p { margin:6px 0 0; }
+.issue-tools { display:flex; flex-wrap:wrap; align-items:end; gap:10px 16px; margin:12px 0 8px; }
+.issue-sum { padding-bottom:10px; }
+.issue-lots .inline-fields { display:flex; gap:6px; align-items:center; }
+.issue-lots input[name=qty] { width:110px; min-height:40px; }
+.grid.issue-lots td { height:auto; padding-block:6px; }
+.issue-lots tr.is-current > td { background:var(--brand-soft); }
+.issue-blocked th { text-align:left; font-weight:500; padding:10px; }
+@media (max-width:700px) {
+  .issue-lots thead { display:none; }
+  .issue-lots, .issue-lots tbody { display:block; min-width:0; }
+  .issue-lots tr { display:grid; grid-template-columns:1fr auto; gap:6px 10px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .issue-lots tr[hidden] { display:none; }
+  .grid.issue-lots td, .grid.issue-lots th { display:block; padding:0; border:0; white-space:normal; }
+  .grid.issue-lots td:first-child, .grid.issue-lots td:last-child { grid-column:1 / -1; }
+  .issue-lots input[name=qty] { min-height:44px; flex:1; }
+}

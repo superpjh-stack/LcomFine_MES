@@ -6,13 +6,15 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
 from ...db import conn
 from .. import nav, notify, numbering, rbac, templating
-from ..util import audit, http, screen
-from ..util.forms import bad, choice, day, like, pk, qty, ref_id, s
+from ..util import audit, barcode, http, screen
+from ..util.forms import bad, choice, day, integer, like, pk, qty, ref_id, s
 from ..lookups import edit_row, exists_or_404, item_choice, item_ref
 from .std import data_uri
 
@@ -247,54 +249,99 @@ def request_update(request: Request, id: str, request_no: str | None = Form(None
 
 
 # ── WO-020 생산지시서 ───────────────────────────────────────────────────
-def _load_for_item(item_id: int | None) -> tuple[list[dict], list[dict]]:
-    """그 제품의 사용 중 사양(STD-010) · 시안(STD-040) — 사용 중지는 불러오지 않는다."""
+def _load_for_item(item_id: int | None, keep_spec: int | None = None, keep_art: int | None = None) -> tuple[list[dict], list[dict]]:
+    """그 제품의 사용 중 사양(STD-010) · 시안(STD-040). 사용 중지는 그 지시서에 이미 붙은 것(keep)만 — 수정 저장 때 빠지지 않게."""
     if item_id is None:
         return [], []
-    specs = conn.q("select id, revision, title from spec_sheet where item_id = %s and use_yn = 'Y' order by revision desc",
-                   (item_id,))
-    arts = conn.q("select id, version, title from artwork where item_id = %s and use_yn = 'Y' order by version desc",
-                  (item_id,))
+    specs = conn.q("""select id, revision, title, use_yn from spec_sheet where item_id = %s and (use_yn = 'Y' or id = %s)
+                       order by revision desc""", (item_id, keep_spec))
+    arts = conn.q("""select id, version, title, use_yn from artwork where item_id = %s and (use_yn = 'Y' or id = %s)
+                      order by version desc""", (item_id, keep_art))
     return specs, arts
+
+
+#: 지시 목록의 모집단 — 조회 조건(상태 · 빠른 필터 제외)까지
+_ORDER_BASE = """with base as (
+    select w.id, w.work_order_no, r.request_no, c.customer_name, i.item_code, i.item_name, w.qty, w.equipment_code, w.spec_sheet_id,
+           w.artwork_id, w.planned_on, w.status, w.note, r.due_date, (r.due_date - current_date) as d_day,
+           sp.revision as spec_revision, a.version as artwork_version, v.daily_good_qty, v.receipt_qty,
+           (exists (select 1 from production_daily d where d.work_order_id = w.id)
+            or exists (select 1 from product_receipt pr where pr.work_order_id = w.id and pr.canceled_at is null)
+            or exists (select 1 from material_issue_line l join material_issue m on m.id = l.issue_id
+                        where l.work_order_id = w.id and m.canceled_at is null)) as has_work
+      from work_order w
+      join production_request r on r.id = w.request_id
+      join customer c on c.id = r.customer_id
+      join item i on i.id = w.item_id
+      join v_work_order_status v on v.work_order_id = w.id
+      left join spec_sheet sp on sp.id = w.spec_sheet_id
+      left join artwork a on a.id = w.artwork_id
+     where (%(q)s::text is null or w.work_order_no ilike %(q)s or r.request_no ilike %(q)s or c.customer_name ilike %(q)s
+            or i.item_code ilike %(q)s or i.item_name ilike %(q)s or w.note ilike %(q)s)
+       and (%(eq)s::text is null or w.equipment_code = %(eq)s)
+), marked as (
+    select b.*, (b.status in ('발행', '진행') and b.d_day < 0) as is_late,
+           (b.status in ('발행', '진행') and b.d_day between 0 and 7) as is_week,
+           (b.status in ('발행', '진행') and b.planned_on is null) as is_noplan
+      from base b)"""
+#: 지시할 의뢰 — 이미 낸 지시(취소 제외)의 수 · 수량까지
+_ORDER_REQUEST = """select r.id, r.request_no, r.qty, r.due_date, (r.due_date - current_date) as d_day, r.status, r.note, r.item_id,
+           i.item_code, i.item_name, c.customer_name, coalesce(o.n, 0) as order_count, coalesce(o.qty, 0) as ordered_qty
+      from production_request r join item i on i.id = r.item_id join customer c on c.id = r.customer_id
+      left join (select request_id, count(*) as n, sum(qty) as qty from work_order where status <> '취소' group by request_id) o
+             on o.request_id = r.id"""
+ORDER_PICK = 50
 
 
 @router.get(nav.path_of("WO-020"), response_class=HTMLResponse)
 def orders(request: Request, request_no: str | None = None, q: str | None = None, status: str | None = None,
-           edit: str | None = None, user: rbac.User = rbac.require_screen("WO-020")):
-    """F-WO-023 — 지시 목록. `?request_no=` 로 그 의뢰의 지시서 작성 폼을 연다(사양·시안 불러오기)."""
-    rows = conn.q(
-        """select w.id, w.work_order_no, r.request_no, c.customer_name, i.item_code, i.item_name, w.qty, w.equipment_code,
-                  w.planned_on, w.status, r.due_date, s.revision as spec_revision, a.version as artwork_version
-             from work_order w
-             join production_request r on r.id = w.request_id
-             join customer c on c.id = r.customer_id
-             join item i on i.id = w.item_id
-             left join spec_sheet s on s.id = w.spec_sheet_id
-             left join artwork a on a.id = w.artwork_id
-            where (%(q)s::text is null or w.work_order_no ilike %(q)s or r.request_no ilike %(q)s
-                   or i.item_code ilike %(q)s or i.item_name ilike %(q)s)
-              and (%(st)s::text is null or w.status = %(st)s)
-            order by w.id desc limit 1000""",
-        {"q": like(q), "st": choice(status, "상태", ORDER_STATUSES, required=False)})
-    picked = None
-    if s(request_no, "의뢰번호"):
-        picked = conn.q1("""select r.id, r.request_no, r.qty, r.due_date, r.status, r.item_id, i.item_code, i.item_name,
-                                   c.customer_name
-                              from production_request r join item i on i.id = r.item_id
-                              join customer c on c.id = r.customer_id where r.request_no = %s""", (s(request_no, "의뢰번호"),))
+           equipment: str | None = None, due: str | None = None, edit: str | None = None, pq: str | None = None,
+           user: rbac.User = rbac.require_screen("WO-020")):
+    """F-WO-023 — 지시 목록. `?request_no=` 로 그 의뢰의 지시서 작성 폼을 연다(사양·시안 불러오기).
+    `edit=new` 지시할 의뢰 고르기 · `edit=<id>` 수정 · `due=late|week|noplan` 납기 지남 · 7일 안 · 예정일 없음."""
+    params = {"q": like(q), "eq": s(equipment, "설비"), "st": choice(status, "상태", ORDER_STATUSES, required=False),
+              "due": choice(due, "납기", ("late", "week", "noplan"), required=False)}
+    rows = conn.q(f"""{_ORDER_BASE} select * from marked
+                       where (%(st)s::text is null or status = %(st)s)
+                         and (%(due)s::text is null or case %(due)s when 'late' then is_late when 'week' then is_week else is_noplan end)
+                       order by array_position(array['진행', '발행', '완료', '취소'], status), due_date, id desc limit 1000""", params)
+    counts = conn.q1(f"""{_ORDER_BASE} select count(*) as total, count(*) filter (where is_late) as late,
+                                count(*) filter (where is_week) as week, count(*) filter (where is_noplan) as noplan,
+                                count(*) filter (where status = '발행') as "발행", count(*) filter (where status = '진행') as "진행",
+                                count(*) filter (where status = '완료') as "완료", count(*) filter (where status = '취소') as "취소"
+                           from marked""", params)
+    waiting = conn.q1("select count(*) as n from production_request where status in ('확인대기', '확정')")["n"]
+    picked, found = None, []
+    picking = edit == "new"
+    ed = None if picking else edit_row("work_order", edit)
+    if s(request_no, "의뢰번호") and ed is None:
+        picked = conn.q1(_ORDER_REQUEST + " where r.request_no = %s", (s(request_no, "의뢰번호"),))
         if picked is None:
             raise bad("의뢰번호", s(request_no, "의뢰번호"), "없는 의뢰번호입니다")
-    ed = edit_row("work_order", edit)
-    specs, arts = _load_for_item((ed or picked or {}).get("item_id"))
-    open_requests = conn.q(
-        """select r.request_no, r.status, c.customer_name, i.item_code, r.qty, r.due_date
-             from production_request r join customer c on c.id = r.customer_id join item i on i.id = r.item_id
-            where r.status = any(%s) order by r.due_date, r.id limit 500""", (list(REQUEST_ORDERABLE),))
+        picked["orderable"] = picked["status"] in REQUEST_ORDERABLE
+        picked["left_qty"] = max(picked["qty"] - picked["ordered_qty"], 0)
+        last = conn.q1("""select w.equipment_code from work_order w join sys_common_code e on e.group_code = '설비'
+                             and e.code = w.equipment_code and e.use_yn = 'Y'
+                           where w.item_id = %s and w.status <> '취소' order by w.id desc limit 1""", (picked["item_id"],))
+        picked["last_equipment"] = last["equipment_code"] if last else ""
+        picking = False
+    elif picking:            # 찾지 않았으면 지시를 기다리는 의뢰만, 찾으면 이미 지시한 의뢰(추가 지시)까지
+        found = conn.q(_ORDER_REQUEST + """ where r.status = any(%(sts)s)
+                           and (%(q)s::text is null or r.request_no ilike %(q)s or c.customer_name ilike %(q)s
+                                or i.item_code ilike %(q)s or i.item_name ilike %(q)s)
+                         order by array_position(array['확정', '확인대기', '지시완료'], r.status), r.due_date, r.id limit %(lim)s""",
+                       {"q": like(pq), "sts": list(REQUEST_ORDERABLE) if like(pq) else ["확정", "확인대기"], "lim": ORDER_PICK})
+    info = conn.q1("""select r.request_no, r.due_date, r.qty as request_qty, i.item_code, i.item_name, c.customer_name
+                        from production_request r join customer c on c.id = r.customer_id, item i
+                       where r.id = %s and i.id = %s""", (ed["request_id"], ed["item_id"])) if ed else None
+    specs, arts = _load_for_item(ed["item_id"], ed["spec_sheet_id"], ed["artwork_id"]) if ed \
+        else _load_for_item(picked["item_id"] if picked else None)
     return templating.render(request, "wo/orders.html",
-                             {"rows": rows, "edit": ed, "picked": picked, "specs": specs, "artworks": arts,
-                              "open_requests": open_requests, "equipment": equipment_codes(),
+                             {"rows": rows, "counts": counts, "waiting": waiting, "edit": ed, "info": info, "picked": picked,
+                              "picking": picking, "found": found, "pick_limit": ORDER_PICK, "pq": pq or "",
+                              "specs": specs, "artworks": arts, "equipment": equipment_codes(),
                               "statuses": ORDER_STATUSES, "next_no": number_preview(numbering.WO),
-                              "form": {"q": q or "", "status": status or "", "request_no": request_no or ""}},
+                              "form": {"q": q or "", "status": status or "", "equipment": equipment or "", "due": due or ""}},
                              screen_id="WO-020")
 
 
@@ -352,7 +399,7 @@ def order_create(request: Request, request_id: str | None = Form(None), request_
         notify.emit(cur, "order_issued", link=order_link(no), dedupe_key=f"order_issued:{no}",
                     text=f"생산지시 발행 {no} · 의뢰 {rq['request_no']} — 불출 준비")
         notify.handle_by_link(cur, request_link(rq["request_no"]), user)
-    resp = http.saved(request, f"생산지시서를 작성했습니다 ({no})", back=nav.path_of("WO-020"),
+    resp = http.saved(request, f"생산지시서를 작성했습니다 ({no}) — 아래에서 바로 출력할 수 있습니다", back=f"{nav.path_of('WO-020')}?q={quote(no)}",
                       data={"id": new_id, "work_order_no": no, "request_no": rq["request_no"]})
     audit.log_change(request, user, "F-WO-021", f"work_order:{no}", f"생산지시 작성 · 의뢰 {rq['request_no']}")
     return resp
@@ -409,50 +456,61 @@ def order_print(request: Request, id: str, user: rbac.User = rbac.require_fn("F-
     if row is None:
         raise http.not_found()
     row["artwork_src"] = data_uri(row["content_type"], row.pop("image")) if row["content_type"] else None
+    row["barcode"] = barcode.svg(row["work_order_no"], height_mm=10)
     return templating.render(request, "wo/order_print.html", {"row": row, "page_title": "생산지시서 출력"},
                              screen_id="WO-020")
 
 
 # ── WO-030 생산순서관리 ─────────────────────────────────────────────────
-_SEQ_SQL = """
-select w.id, w.work_order_no, w.status, w.qty, w.planned_on, w.equipment_code, i.item_code, i.item_name,
-       r.request_no, r.due_date, ws.seq_no
+#: 설비별 순서 — 정한 순서, 그다음 정하지 않은 지시(진행 중 · 예정일 · 납기 · 등록 순)
+_SEQ_ORDER = "ws.seq_no nulls last, (w.status = '진행') desc, w.planned_on nulls last, r.due_date, w.id"
+_SEQ_FROM = """
   from work_order w
   join item i on i.id = w.item_id
   join production_request r on r.id = w.request_id
+  join customer c on c.id = r.customer_id
   left join work_sequence ws on ws.work_order_id = w.id and ws.equipment_code = w.equipment_code
- where w.equipment_code = %s and w.status in ('발행', '진행')
- order by ws.seq_no nulls last, w.planned_on nulls last, w.id
-"""
+ where w.status in ('발행', '진행')"""
+_SEQ_COLS = """w.id, w.work_order_no, w.status, w.qty, w.planned_on, w.equipment_code, i.item_code, i.item_name, c.customer_name,
+       r.request_no, r.due_date, (r.due_date - current_date) as d_day, ws.seq_no"""
+_SEQ_SQL = f"select {_SEQ_COLS} {_SEQ_FROM} and w.equipment_code = %s order by {_SEQ_ORDER}"
+SEQ_MOVES = ("up", "down", "first", "to", "due")
 
 
 @router.get(nav.path_of("WO-030"), response_class=HTMLResponse)
-def sequence(request: Request, user: rbac.User = rbac.require_screen("WO-030")):
-    """F-WO-032 — 설비별 작업 순서 (진행 중인 지시 = 발행 · 진행). 설비는 SYS-030 공통코드."""
-    groups = []
-    codes = conn.q("""select code, code_name, use_yn from sys_common_code where group_code = '설비'
-                      union select distinct w.equipment_code, w.equipment_code, 'N' from work_order w
-                       where w.equipment_code is not null
-                         and not exists (select 1 from sys_common_code c where c.group_code = '설비'
-                                          and c.code = w.equipment_code)
-                      order by 1""")
-    for c in codes:
-        rows = conn.q(_SEQ_SQL, (c["code"],))
-        if rows or c["use_yn"] == "Y":
-            groups.append({"code": c["code"], "name": c["code_name"], "rows": rows})
-    unassigned = conn.q("""select w.id, w.work_order_no, w.status, i.item_code, r.request_no from work_order w
-                             join item i on i.id = w.item_id join production_request r on r.id = w.request_id
-                            where w.equipment_code is null and w.status in ('발행', '진행') order by w.id""")
-    return templating.render(request, "wo/sequence.html", {"groups": groups, "unassigned": unassigned},
+def sequence(request: Request, eq: str | None = None, q: str | None = None, user: rbac.User = rbac.require_screen("WO-030")):
+    """F-WO-032 — 설비별 작업 순서 (진행 중인 지시 = 발행 · 진행). 설비는 SYS-030 공통코드. `eq` 그 설비의 순서표 · `q` 지시가 어느 설비 몇 번째인지."""
+    groups: dict[str, dict] = {c["code"]: {"code": c["code"], "name": c["code_name"], "use_yn": c["use_yn"], "rows": []}
+                               for c in conn.q("select code, code_name, use_yn from sys_common_code where group_code = '설비' order by sort_no, code")}
+    for r in conn.q(f"select {_SEQ_COLS} {_SEQ_FROM} and w.equipment_code is not null order by w.equipment_code, {_SEQ_ORDER}"):
+        g = groups.setdefault(r["equipment_code"], {"code": r["equipment_code"], "name": r["equipment_code"], "use_yn": "N", "rows": []})
+        g["rows"].append({**r, "pos": len(g["rows"]) + 1})
+    for g in groups.values():
+        g["late"] = sum(r["d_day"] < 0 for r in g["rows"])
+    picked = None
+    if s(eq, "설비"):
+        picked = groups.get(s(eq, "설비"))
+        if picked is None:
+            raise http.not_found("없는 설비입니다")
+    word = (s(q, "검색") or "").lower()
+    found = [r for g in groups.values() for r in g["rows"]
+             if any(word in r[k].lower() for k in ("work_order_no", "request_no", "item_code", "item_name", "customer_name"))] if word else []
+    unassigned = conn.q(f"select {_SEQ_COLS} {_SEQ_FROM} and w.equipment_code is null order by r.due_date, w.id")
+    return templating.render(request, "wo/sequence.html",
+                             {"groups": [g for g in groups.values() if g["rows"] or g["use_yn"] == "Y"], "picked": picked,
+                              "q": s(q, "검색") or "", "found": found, "unassigned": unassigned,
+                              "can_order": rbac.can(user, "WO-020", "W")},
                              screen_id="WO-030")
 
 
 @router.post("/wo/sequence/{id}/move")
-def sequence_move(request: Request, id: str, direction: str | None = Form(None),
+def sequence_move(request: Request, id: str, direction: str | None = Form(None), position: str | None = Form(None),
                   user: rbac.User = rbac.require_fn("F-WO-031")):
-    """같은 설비 안에서 지시의 순서를 한 칸 옮긴다 — direction = up | down."""
+    """같은 설비 안에서 지시의 순서를 옮긴다 — direction = up | down 한 칸 · first 맨 앞 · to `position` 번째 ·
+    due 그 설비 전체를 납기 순으로(진행 중인 지시가 먼저)."""
     wid = pk(id)
-    dirn = choice(direction, "방향", ("up", "down"))
+    dirn = choice(direction, "방향", SEQ_MOVES)
+    to = integer(position, "순서", required=True, minimum=1) if dirn == "to" else None
     with conn.tx() as cur:
         row = exists_or_404(cur, "work_order", wid, "id, work_order_no, equipment_code, status")
         eq = row["equipment_code"]
@@ -462,39 +520,82 @@ def sequence_move(request: Request, id: str, direction: str | None = Form(None),
             raise bad("상태", f"{row['status']} 지시는 순서를 옮길 수 없습니다")
         cur.execute("select pg_advisory_xact_lock(hashtext(%s))", (f"work_sequence:{eq}",))
         cur.execute(_SEQ_SQL, (eq,))
-        ids = [r["id"] for r in cur.fetchall()]
+        rows = cur.fetchall()
+        ids = [r["id"] for r in rows]
         i = ids.index(wid)
-        j = i - 1 if dirn == "up" else i + 1
-        if j < 0 or j >= len(ids):
-            raise bad("방향", "이미 맨 앞입니다" if dirn == "up" else "이미 맨 뒤입니다")
-        ids[i], ids[j] = ids[j], ids[i]
+        if dirn == "due":
+            ids = [r["id"] for r in sorted(rows, key=lambda r: (r["status"] != "진행", r["due_date"], r["id"]))]
+            j = ids.index(wid)
+        else:
+            j = {"up": i - 1, "down": i + 1, "first": 0, "to": (to or 0) - 1}[dirn]
+            if j < 0 or (dirn == "first" and i == 0):
+                raise bad("방향", "이미 맨 앞입니다")
+            if j >= len(ids):
+                raise bad("방향" if dirn == "down" else "순서", "이미 맨 뒤입니다" if dirn == "down" else f"1 ~ {len(ids)} 사이여야 합니다")
+            ids.insert(j, ids.pop(i))
         cur.execute("delete from work_sequence where equipment_code = %s or work_order_id = any(%s)", (eq, ids))
         for n, oid in enumerate(ids, 1):
             cur.execute("insert into work_sequence (work_order_id, equipment_code, seq_no, created_by) "
                         "values (%s, %s, %s, %s)", (oid, eq, n, user.login_id))
-    resp = http.saved(request, f"작업 순서를 옮겼습니다 ({row['work_order_no']} → {j + 1}번째)",
-                      back=nav.path_of("WO-030"), data={"id": wid, "seq_no": j + 1, "order": ids})
+    msg = f"{eq}의 작업 순서를 납기 빠른 순으로 바꿨습니다" if dirn == "due" else f"작업 순서를 옮겼습니다 ({row['work_order_no']} → {j + 1}번째)"
+    resp = http.saved(request, msg, back=nav.path_of("WO-030") + ("" if dirn == "due" else f"#wo-{wid}"),
+                      data={"id": wid, "seq_no": j + 1, "order": ids})
     audit.log_change(request, user, "F-WO-031", f"work_sequence:{eq}/{row['work_order_no']}",
-                     f"순서 {i + 1} → {j + 1}")
+                     "설비 전체 납기 순 정렬" if dirn == "due" else f"순서 {i + 1} → {j + 1}")
     return resp
 
 
 # ── WO-040 공정상태 ─────────────────────────────────────────────────────
+#: 지시가 지금 있는 단계 — 화면에서 부르는 이름. 기록(불출 · 일보 · 입고 · 출하)과 지시 상태에서 그때그때 읽는다(저장하지 않는다)
+STAGES = ("불출 대기", "생산 대기", "생산 중", "입고 대기", "출하 대기", "출하 완료", "취소")
+_STATUS_BASE = """with base as (
+    select v.*, w.equipment_code, i.item_code, i.item_name, c.customer_name, r.due_date, (r.due_date - current_date) as d_day,
+           (select max(d.work_date) from production_daily d where d.work_order_id = w.id) as last_daily,
+           exists (select 1 from material_issue_line l join material_issue m on m.id = l.issue_id and m.canceled_at is null
+                    where l.work_order_id = w.id) as issued
+      from v_work_order_status v
+      join work_order w on w.id = v.work_order_id
+      join item i on i.id = v.item_id
+      join production_request r on r.id = v.request_id
+      join customer c on c.id = r.customer_id
+     where (%(q)s::text is null or v.work_order_no ilike %(q)s or v.request_no ilike %(q)s or i.item_code ilike %(q)s
+            or i.item_name ilike %(q)s or c.customer_name ilike %(q)s)
+       and (%(eq)s::text is null or w.equipment_code = %(eq)s)
+       and (%(st)s::text is null or v.status = %(st)s)
+), staged as (
+    select b.*, case
+             when status = '취소' then '취소'
+             when shipped_qty >= order_qty or (status = '완료' and receipt_qty > 0 and shipped_qty >= receipt_qty) then '출하 완료'
+             when receipt_qty >= order_qty or (status = '완료' and receipt_qty > 0) then '출하 대기'
+             when daily_good_qty >= order_qty or status = '완료' then '입고 대기'
+             when last_daily is not null or receipt_qty > 0 or status = '진행' then '생산 중'
+             when issued then '생산 대기'
+             else '불출 대기' end as stage
+      from base b
+), marked as (
+    select s.*, (stage not in ('출하 완료', '취소') and d_day < 0) as is_late,
+           (stage not in ('출하 완료', '취소') and d_day between 0 and 7) as is_week
+      from staged s)"""
+
+
 @router.get(nav.path_of("WO-040"), response_class=HTMLResponse)
-def status(request: Request, q: str | None = None,
-           user: rbac.User = rbac.require_screen("WO-040")):
-    """F-WO-041 — 지시별 공정 진행 상태. 뷰 `v_work_order_status` 를 읽기만 한다."""
+def status(request: Request, q: str | None = None, equipment: str | None = None, stage: str | None = None,
+           due: str | None = None, user: rbac.User = rbac.require_screen("WO-040")):
+    """F-WO-041 — 지시별 공정 진행 상태. 뷰 `v_work_order_status` 를 읽기만 한다. `stage` 지금 단계 · `due=late|week` 납기 지남 · 7일 안."""
     st = request.query_params.get("status")
-    rows = conn.q(
-        """select v.*, i.item_code, i.item_name, r.due_date, c.customer_name
-             from v_work_order_status v
-             join item i on i.id = v.item_id
-             join production_request r on r.id = v.request_id
-             join customer c on c.id = r.customer_id
-            where (%(q)s::text is null or v.work_order_no ilike %(q)s or v.request_no ilike %(q)s or i.item_code ilike %(q)s)
-              and (%(st)s::text is null or v.status = %(st)s)
-            order by v.work_order_id desc limit 1000""",
-        {"q": like(q), "st": choice(st, "상태", ORDER_STATUSES, required=False)})
+    params = {"q": like(q), "eq": s(equipment, "설비"), "st": choice(st, "상태", ORDER_STATUSES, required=False),
+              "stage": choice(stage, "단계", STAGES, required=False), "due": choice(due, "납기", ("late", "week"), required=False),
+              "stages": list(STAGES)}
+    rows = conn.q(f"""{_STATUS_BASE} select * from marked
+                       where (%(stage)s::text is null or stage = %(stage)s)
+                         and (%(due)s::text is null or case %(due)s when 'late' then is_late else is_week end)
+                       order by greatest(array_position(%(stages)s::text[], stage), 5), due_date, work_order_id limit 1000""", params)
+    counts = {r["stage"]: r for r in conn.q(f"""{_STATUS_BASE} select stage, count(*) as n, count(*) filter (where is_late) as late,
+                                                   count(*) filter (where is_week) as week from marked group by stage""", params)}
     return templating.render(request, "wo/status.html",
-                             {"rows": rows, "statuses": ORDER_STATUSES, "form": {"q": q or "", "status": st or ""}},
+                             {"rows": rows, "stages": STAGES, "counts": {k: counts[k]["n"] if k in counts else 0 for k in STAGES},
+                              "total": sum(c["n"] for c in counts.values()), "late": sum(c["late"] for c in counts.values()),
+                              "week": sum(c["week"] for c in counts.values()), "equipment": equipment_codes(),
+                              "form": {"q": q or "", "status": st or "", "equipment": equipment or "", "stage": stage or "",
+                                       "due": due or ""}},
                              screen_id="WO-040")

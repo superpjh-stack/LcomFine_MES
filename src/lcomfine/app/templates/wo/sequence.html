@@ -1,54 +1,102 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
+{% import "inv/_ui.html" as u %}
+{% set path = nav.path_of('WO-030') %}
+{% set can_move = fn_allowed.get("F-WO-031") %}
+{% macro eq_url(code, id="") %}{{ path }}?eq={{ code | urlencode }}{% if id %}#wo-{{ id }}{% endif %}{% endmacro %}
+{% macro eq_name(g) %}{{ g.code }}{% if g.code != g.name %} · {{ g.name }}{% endif %}{% endmacro %}
 {% macro move(r, dirn, label, disabled) -%}
-{% if fn_allowed.get("F-WO-031") %}
-<form method="post" action="/wo/sequence/{{ r.id }}/move" class="inline">
-  <input type="hidden" name="direction" value="{{ dirn }}">
-  <button type="submit" class="btn btn-sm"{% if disabled %} disabled{% endif %} aria-label="{{ r.work_order_no }} {{ label }}">{{ label }}</button>
-</form>
-{% endif %}
+<form method="post" action="/wo/sequence/{{ r.id }}/move" class="inline"><input type="hidden" name="direction" value="{{ dirn }}"><button type="submit" class="btn btn-sm"{% if disabled %} disabled{% endif %} aria-label="{{ r.work_order_no }} {{ label }}">{{ label }}</button></form>
 {%- endmacro %}
+{% macro product(r) %}<strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}</small><small class="muted">지시 {{ r.work_order_no }} · 의뢰 {{ r.request_no }}</small>{% endmacro %}
 {% block help %}
-{{ ui.help_item("이 화면에서 할 일", "설비별로 진행 중인 지시(발행 · 진행)의 작업 순서를 「위로」 · 「아래로」 옮겨 정합니다.") }}
+{{ ui.help_item("이 화면에서 할 일", "설비를 골라 진행 중인 지시(발행 · 진행)의 작업 순서를 정합니다.") }}
+{{ ui.help_item("순서 바꾸는 법", "줄 왼쪽의 ⠿ 를 끌어다 놓거나, 「맨 앞」 · 「위로」 · 「아래로」 를 누르거나, 번호를 적고 「번째로」 를 누릅니다. 바꾸면 바로 저장됩니다.") }}
 {{ ui.help_rule("설비가 정해지지 않은 지시는 순서를 정할 수 없습니다. 생산지시서에서 설비를 먼저 고릅니다.") }}
-{{ ui.help_rule("순서를 정한 적 없는 지시는 예정일 · 등록 순으로 뒤에 섭니다.") }}
+{{ ui.help_rule("순서를 정한 적 없는 지시는 정한 지시 뒤에 진행 중 · 예정일 · 납기 순으로 섭니다.") }}
 {{ f.next("WO-020", "지시서에서 설비 · 예정일 고치기") }}
 {{ f.next("SYS-030", "설비 코드 관리") }}
 {% endblock %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
 
-{{ ui.step_guide([
-  ("설비별 지시 목록 확인", "생산지시서(WO-020)에서 설비가 배정된 발행 · 진행 지시가 표시됩니다"),
-  ("작업 순서 조정", "행 우측 「위로」 · 「아래로」 버튼으로 설비별 투입 순서 지정"),
-  ("자재 불출 및 생산 진행", "자재 불출(MAT-020) 후 순서대로 생산일보(PRD-010) 입력")
-], next_screen_id="MAT-020", next_label="자재 불출(MAT-020)로 이동") }}
-{% for g in groups %}
-<section class="panel panel--grid">
-  <h2>{{ g.code }} · {{ g.name }} <small class="muted">{{ g.rows | length }}건</small></h2>
-  {% if g.rows %}
-  <div class="grid-wrap"><table class="grid plain">
-    <thead><tr><th class="num">순서</th><th>지시번호</th><th>의뢰번호</th><th>제품</th><th class="num">수량</th><th>예정일</th><th>납기</th><th>상태</th><th></th></tr></thead>
-    <tbody>
-    {% for r in g.rows %}
-    <tr>
-      <td class="num">{{ loop.index }}{% if r.seq_no is none %} <small class="muted">미지정</small>{% endif %}</td>
-      <td><code>{{ r.work_order_no }}</code></td><td><code>{{ r.request_no }}</code></td>
-      <td><code>{{ r.item_code }}</code> {{ r.item_name }}</td><td class="num">{{ r.qty | num(3) }}</td>
-      <td>{{ r.planned_on | dt }}</td><td>{{ r.due_date | dt }}</td><td>{{ ui.chip(r.status) }}</td>
-      <td>{{ move(r, "up", "위로", loop.first) }} {{ move(r, "down", "아래로", loop.last) }}</td>
+<nav class="status-pills" aria-label="설비 고르기">
+  <a class="status-pill{{ ' is-active' if not picked }}" href="{{ path }}"{% if not picked %} aria-current="true"{% endif %}>전체 설비</a>
+  {% for g in groups if g.rows or (picked and picked.code == g.code) %}{% set on = picked and picked.code == g.code %}<a class="status-pill{{ ' is-active' if on }}" href="{{ eq_url(g.code) }}"{% if on %} aria-current="true"{% endif %}>{{ g.name }} <b class="num">{{ g.rows | length }}</b></a>
+  {% endfor %}
+</nav>
+
+{% if picked %}
+<section class="panel panel--grid" id="seq-list">
+  <h2>{{ eq_name(picked) }} 작업 순서 <small class="muted">{{ picked.rows | length }}건{% if picked.late %} · 납기 지남 {{ picked.late }}건{% endif %}</small>
+    {% if can_move and picked.rows | length > 1 %}<form method="post" action="/wo/sequence/{{ picked.rows[0].id }}/move" class="inline"><input type="hidden" name="direction" value="due"><button type="submit" class="btn btn-sm" data-confirm="{{ picked.name }} 지시 {{ picked.rows | length }}건을 납기 빠른 순으로 다시 세울까요? 진행 중인 지시가 먼저 오고, 지금까지 정한 순서는 바뀝니다.">납기 빠른 순으로</button></form>{% endif %}</h2>
+  {% set unset = picked.rows | selectattr("seq_no", "none") | list | length %}
+  {% if unset %}<p class="muted seq-note">{% if unset == picked.rows | length %}아직 순서를 정하지 않은 설비입니다. 진행 중 · 예정일 · 납기 순으로 보입니다.{% else %}「새 지시」 {{ unset }}건은 아직 순서를 정하지 않아 맨 뒤에 있습니다.{% endif %}</p>{% endif %}
+  {% if picked.rows %}
+  {% if can_move %}<form method="post" data-seq-form hidden><input type="hidden" name="direction" value="to"><input type="hidden" name="position" value=""></form>{% endif %}
+  <div class="grid-wrap"><table class="grid plain item-grid">
+    <thead><tr><th>순서</th><th>제품 · 거래처</th><th class="num">수량</th><th>납기</th><th>상태</th>{% if can_move %}<th>순서 바꾸기</th>{% endif %}</tr></thead>
+    <tbody{% if can_move %} data-seq-list{% endif %}>
+    {% for r in picked.rows %}
+    <tr id="wo-{{ r.id }}" data-seq-url="/wo/sequence/{{ r.id }}/move">
+      <td class="seq-no">{% if can_move %}<span class="seq-handle" data-seq-handle title="끌어서 옮기기" aria-hidden="true">⠿</span>{% endif %}<b>{{ r.pos }}</b></td>
+      <td class="item-cell wo-wrap">{{ product(r) }}</td>
+      <td class="num">{{ u.q(r.qty) }}</td>
+      <td class="changed-cell">{{ r.due_date | dt }} <small>{{ ui.due_chip(r.d_day) }}</small>{% if r.planned_on %}<small class="muted">예정 {{ r.planned_on | dt }}</small>{% endif %}</td>
+      <td class="changed-cell">{{ ui.chip(r.status) }}{% if r.seq_no is none and unset != picked.rows | length %} <small><span class="chip chip--warn">새 지시</span></small>{% endif %}</td>
+      {% if can_move %}<td><span class="item-actions seq-actions">
+        {{ move(r, "first", "맨 앞", loop.first) }}{{ move(r, "up", "위로", loop.first) }}{{ move(r, "down", "아래로", loop.last) }}
+        <form method="post" action="/wo/sequence/{{ r.id }}/move" class="inline seq-to"><input type="hidden" name="direction" value="to"><input type="number" name="position" min="1" max="{{ picked.rows | length }}" value="{{ r.pos }}" required aria-label="{{ r.work_order_no }} 옮길 순서"><button type="submit" class="btn btn-sm">번째로</button></form>
+        {% if can_order %}<a class="btn btn-sm" href="{{ nav.path_of('WO-020') }}?edit={{ r.id }}#order-form" aria-label="{{ r.work_order_no }} 설비 변경">설비 변경</a>{% endif %}
+      </span></td>{% endif %}
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% else %}{{ ui.empty("이 설비에 진행 중인 지시가 없습니다.") }}{% endif %}
 </section>
 {% else %}
-<section class="panel">{{ ui.empty() }}</section>
-{% endfor %}
-<section class="panel">
-  <h2>설비 미정 지시 <small class="muted">{{ unassigned | length }}건</small></h2>
-  {{ ui.table([("work_order_no", "지시번호"), ("request_no", "의뢰번호"), ("item_code", "제품"), ("status", "상태")], unassigned) }}
+<form class="filters" method="get" action="{{ path }}" role="search" aria-label="지시 찾기">
+  <label class="field field--grow"><span>어느 설비 몇 번째인지 찾기</span><input type="search" name="q" value="{{ q }}" placeholder="제품 · 거래처 · 지시번호 일부만 입력해도 됩니다"></label>
+  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if q %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
+</form>
+{% if q %}
+<section class="panel panel--grid">
+  <h2>찾은 지시 <small class="muted">{{ found | length | num }}건</small></h2>
+  {% if found %}<div class="grid-wrap"><table class="grid item-grid">
+    <thead><tr><th>제품 · 거래처</th><th>설비 · 순서</th><th>납기</th><th>상태</th><th>보기</th></tr></thead>
+    <tbody>{% for r in found %}<tr>
+      <td class="item-cell wo-wrap">{{ product(r) }}</td><td><strong>{{ r.equipment_code }}</strong> {{ r.pos }}번째</td>
+      <td class="changed-cell">{{ r.due_date | dt }} <small>{{ ui.due_chip(r.d_day) }}</small></td><td>{{ ui.chip(r.status) }}</td>
+      <td><a class="btn btn-sm" href="{{ eq_url(r.equipment_code, r.id) }}" aria-label="{{ r.work_order_no }} 순서 보기">순서 보기</a></td>
+    </tr>{% endfor %}</tbody></table></div>
+  {% else %}{{ ui.empty("미수집 — 진행 중인 지시 가운데 찾는 것이 없습니다.") }}{% endif %}
 </section>
+{% else %}
+{% if unassigned %}
+<section class="panel panel--grid">
+  <h2>설비를 정해야 하는 지시 <small class="muted">{{ unassigned | length }}건</small></h2>
+  <div class="grid-wrap"><table class="grid item-grid">
+    <thead><tr><th>제품 · 거래처</th><th class="num">수량</th><th>납기</th><th>관리</th></tr></thead>
+    <tbody>{% for r in unassigned %}<tr>
+      <td class="item-cell wo-wrap">{{ product(r) }}</td><td class="num">{{ u.q(r.qty) }}</td><td class="changed-cell">{{ r.due_date | dt }} <small>{{ ui.due_chip(r.d_day) }}</small></td>
+      <td>{% if can_order %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of('WO-020') }}?edit={{ r.id }}#order-form" aria-label="{{ r.work_order_no }} 설비 정하기">설비 정하기</a>{% endif %}</td>
+    </tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
+<div class="seq-cards">
+  {% for g in groups if g.rows %}
+  <section class="panel seq-card">
+    <h2>{{ eq_name(g) }} <small class="muted">{{ g.rows | length }}건{% if g.late %} · 납기 지남 {{ g.late }}건{% endif %}</small></h2>
+    <ol>{% for r in g.rows[:3] %}<li><a href="{{ eq_url(g.code, r.id) }}"><strong>{{ r.item_name }}</strong></a><small class="muted">{{ r.work_order_no }} · {{ u.q(r.qty) }} · 납기 {{ r.due_date | dt }}</small>{% if r.status == "진행" %} {{ ui.chip(r.status) }}{% endif %}</li>{% endfor %}</ol>
+    <a class="btn" href="{{ eq_url(g.code) }}">{{ g.name }} 순서 {{ "정하기" if can_move else "보기" }}</a>
+  </section>
+  {% else %}<section class="panel">{{ ui.empty("미수집 — 설비가 정해진 진행 중 지시가 없습니다.") }}</section>
+  {% endfor %}
+</div>
+{% set idle = groups | rejectattr("rows") | map(attribute="name") | list %}
+{% if idle %}<p class="muted">진행 중인 지시가 없는 설비 · {{ idle | join(" · ") }}</p>{% endif %}
+{% endif %}
+{% endif %}
 {% endblock %}

@@ -1,0 +1,30 @@
+{# 인쇄용 라벨 — LOT 라벨(?label=) · 품목·위치 바코드표(?codes=1). 라벨 용지 규격은 미수집이라 A4 에 늘어놓는다 #}
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · {{ system_name }}</title>
+<link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
+<script src="/static/app.js?v={{ asset_v }}"></script>
+</head>
+<body class="sheet-page" data-ui-user="{{ user.id if user else '' }}">
+<div class="sheet-bar">
+  <button type="button" class="btn btn-primary" data-print>인쇄하기</button>
+  <a class="btn" href="{{ nav.path_of('MAT-010') }}">원자재 입고로</a>
+  <span class="muted">{{ title }} {{ labels | length }}장 · 크기를 바꾸지 말고(배율 100%) 인쇄해야 잘 읽힙니다</span>
+</div>
+<main class="sheet" id="main">
+  <div class="labels">
+  {% for x in labels %}
+    <section class="label-card">
+      <strong>{{ x.name }}</strong>
+      {% if x.barcode %}{{ x.barcode }}{% else %}<em>바코드로 만들 수 없는 코드입니다 (영문 · 숫자만 됩니다)</em>{% endif %}
+      <b class="label-card__code">{{ x.code }}</b>
+      {% for l in x.lines %}<span>{{ l }}</span>{% endfor %}
+    </section>
+  {% else %}<p>미수집</p>{% endfor %}
+  </div>
+</main>
+</body>
+</html>

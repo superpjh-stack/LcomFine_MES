@@ -860,6 +860,187 @@
     });
   });
 
+  /* 순서 끌어 옮기기 — `<tbody data-seq-list>` 의 줄을 `[data-seq-handle]` 로 끌면 놓은 자리 번호를 `[data-seq-form]` 으로 보낸다. */
+  document.querySelectorAll("[data-seq-list]").forEach(function (body) {
+    var row = null, start = -1, dropped = false, form = document.querySelector("[data-seq-form]");
+    body.addEventListener("mousedown", function (e) {
+      var h = e.target.closest("[data-seq-handle]"); if (h) h.closest("tr").draggable = true;
+    });
+    body.addEventListener("mouseup", function (e) { var tr = e.target.closest("tr"); if (tr) tr.draggable = false; });
+    body.addEventListener("dragstart", function (e) {
+      var tr = e.target.closest ? e.target.closest("tr") : null; if (!tr || !tr.draggable) return;
+      row = tr; start = Array.prototype.indexOf.call(body.children, row); dropped = false;
+      e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); row.classList.add("is-dragging");
+    });
+    body.addEventListener("dragover", function (e) {
+      if (!row) return; e.preventDefault();
+      var over = e.target.closest("tr"); if (!over || over === row) return;
+      var r = over.getBoundingClientRect(); body.insertBefore(row, e.clientY < r.top + r.height / 2 ? over : over.nextSibling);
+    });
+    body.addEventListener("drop", function (e) { if (row) { e.preventDefault(); dropped = true; } });
+    body.addEventListener("dragend", function () {
+      if (!row) return;
+      var moved = row, now = Array.prototype.indexOf.call(body.children, moved);
+      row = null; moved.draggable = false; moved.classList.remove("is-dragging");
+      if (now === start) return;
+      if (!dropped) { body.removeChild(moved); body.insertBefore(moved, body.children[start] || null); return; }   // 밖에 놓으면 되돌린다
+      form.action = moved.dataset.seqUrl; form.elements.position.value = now + 1; form.submit();
+    });
+  });
+
+  /* 한글 상태에서 찍힌 바코드(예: ㅁ → a)를 두벌식 자판의 영문 글쇠로 되돌린다 */
+  var CHO = "r R s e E f a q Q t T d w W c z x v g".split(" "), JUNG = "k o i O j p u P h hk ho hl y n nj np nl b m ml l".split(" ");
+  var JONG = ["", "r", "R", "rt", "s", "sw", "sg", "e", "f", "fr", "fa", "fq", "ft", "fx", "fv", "fg", "a", "q", "qt", "t", "T", "d", "w", "c", "z", "x", "v", "g"];
+  var JAMO = "r R rt s sw sg e E f fr fa fq ft fx fv fg a q Q qt t T d w W c z x v g".split(" ").concat(JUNG);
+  function keys(text) {
+    return Array.prototype.map.call(text.normalize("NFC"), function (ch) {
+      var c = ch.charCodeAt(0), n = c - 0xAC00;
+      if (n >= 0 && n < 11172) return CHO[Math.floor(n / 588)] + JUNG[Math.floor(n % 588 / 28)] + JONG[n % 28];
+      return c >= 0x3131 && c <= 0x3163 ? JAMO[c - 0x3131] : ch;
+    }).join("");
+  }
+  /* 바코드 입고(MAT-010) — `form[data-receipt]` 의 줄을 스캔으로 만든다. 저장은 사람이 「입고 등록」을 눌러야 한다.
+     찍은 값 = 품목 코드 → 새 줄 · 위치 코드 → 그 줄(과 다음 줄)의 위치 · 그 밖 → 그 줄의 공급사 LOT(비어 있을 때만). */
+  (function () {
+    var form = document.querySelector("form[data-receipt]"); if (!form) return;
+    var bar = document.querySelector("form[data-receipt-scan]"), input = bar.querySelector("[data-scan]"), msg = bar.querySelector("[data-receipt-msg]");
+    var body = form.querySelector("[data-receipt-rows]"), tpl = form.querySelector("[data-receipt-template]");
+    var key = uiPrefix + "receipt:" + uiUser, current = null, place = "";
+    var head = ["supplier_name", "received_on", "note"], cells = ["item_id", "qty", "supplier_lot_no", "location_id"];
+    function field(row, name) { return row.querySelector("[name=" + name + "]"); }
+    function say(text, kind) { msg.textContent = text; msg.className = "receipt-msg" + (kind ? " is-" + kind : ""); }
+    function pick(row) { current = row; Array.prototype.forEach.call(body.children, function (r) { r.classList.toggle("is-current", r === row); }); }
+    function save() {
+      var rows = Array.prototype.map.call(body.children, function (r) { return cells.map(function (c) { return field(r, c).value; }); });
+      var draft = { rows: rows, head: head.map(function (n) { return form.elements[n].value; }) };
+      try { if (uiUser && rows.length) sessionStorage.setItem(key, JSON.stringify(draft)); else sessionStorage.removeItem(key); }
+      catch (e) { console.warn("입고 임시 보관 실패", e); }
+    }
+    function add(values) {
+      var row = tpl.content.firstElementChild.cloneNode(true); body.appendChild(row);
+      cells.forEach(function (c, i) { if (values[i]) field(row, c).value = values[i]; });
+      pick(row); save(); return row;
+    }
+    function match(name, code) {
+      return Array.prototype.filter.call(tpl.content.querySelectorAll("[name=" + name + "] option[data-code]"), function (o) { return o.dataset.code.toLowerCase() === code.toLowerCase(); });
+    }
+    function take(raw) {
+      var code = raw.trim(), typed = keys(code); if (!code) return;
+      var item = match("item_id", code)[0] || match("item_id", typed)[0];
+      if (item) {
+        var row = add([item.value, "", "", place]);
+        say(item.textContent + " — 수량을 적고 Enter 를 누르세요.", "ok"); field(row, "qty").focus(); return;
+      }
+      var spots = match("location_id", code); if (!spots.length) spots = match("location_id", typed);
+      if (spots.length > 1) { say("같은 위치 코드가 여러 창고에 있습니다. 줄에서 직접 골라 주세요: " + code, "bad"); return; }
+      if (spots.length) {
+        place = spots[0].value; if (current) field(current, "location_id").value = place;
+        save(); say("입고 위치를 " + spots[0].textContent + " (으)로 정했습니다.", "ok"); return;
+      }
+      if (current && !field(current, "supplier_lot_no").value) {
+        var lot = /[ㄱ-ㅣ]/.test(code) ? typed.toUpperCase() : code, itemId = field(current, "item_id").value;
+        var twice = Array.prototype.some.call(body.children, function (r) { return r !== current && field(r, "item_id").value === itemId && field(r, "supplier_lot_no").value === lot; });
+        if (twice) { say("같은 품목 · 같은 공급사 LOT 이 이미 목록에 있습니다: " + lot, "bad"); return; }
+        field(current, "supplier_lot_no").value = lot; save();
+        if (!field(current, "qty").value) field(current, "qty").focus();
+        say("공급사 LOT 으로 넣었습니다: " + lot + " (품목 바코드였다면 등록되지 않은 품목입니다)", "ok"); return;
+      }
+      say("등록되지 않은 바코드입니다: " + code, "bad");
+    }
+    function flush() { var v = input.value; input.value = ""; take(v); }
+    bar.addEventListener("submit", function (e) { e.preventDefault(); flush(); });
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.isComposing) setTimeout(flush, 0); });   // 한글 조합 중의 Enter
+    body.addEventListener("focusin", function (e) { var r = e.target.closest("tr"); if (r) pick(r); });
+    body.addEventListener("click", function (e) {
+      if (!e.target.closest("[data-receipt-del]")) return;
+      e.target.closest("tr").remove(); pick(body.lastElementChild); save(); input.focus();
+    });
+    form.addEventListener("input", save); form.addEventListener("change", save);
+    form.addEventListener("keydown", function (e) {     // 스캐너의 Enter 가 저장을 누르지 않게
+      if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
+      e.preventDefault();
+      if (e.target.name === "qty") {
+        var v = e.target.value.trim();
+        if (v && !/^[\d,]{1,9}(\.\d{1,3})?$/.test(v)) { e.target.value = ""; save(); take(v); return; }   // 수량칸에 찍힌 바코드
+        if (!v) return;
+      }
+      input.focus();
+      if (e.target.name === "qty") say("다음 바코드를 찍으세요. (공급사 LOT · 위치 · 다음 품목)", "");
+    });
+    form.querySelector("[data-receipt-add]").addEventListener("click", function () { field(add(["", "", "", place]), "item_id").focus(); });
+    form.querySelector("[data-receipt-clear]").addEventListener("click", function () {
+      if (body.children.length && !window.confirm("찍은 줄을 모두 지울까요?")) return;
+      body.textContent = ""; current = null; save(); say("품목 바코드부터 찍어 주세요.", ""); input.focus();
+    });
+    form.addEventListener("submit", function (e) { if (!body.children.length) { e.preventDefault(); say("입고할 품목을 먼저 찍어 주세요.", "bad"); input.focus(); } });
+    try {
+      var done = document.querySelector("[data-receipt-done]");      // 막 저장된 입고를 처음 볼 때만 비운다 — 그 화면에서 이어 찍은 줄은 남긴다
+      if (done && sessionStorage.getItem(key + ":done") !== done.dataset.receiptDone) { sessionStorage.removeItem(key); sessionStorage.setItem(key + ":done", done.dataset.receiptDone); }
+      var draft = JSON.parse(sessionStorage.getItem(key) || "null");
+      if (draft) {
+        draft.rows.forEach(add); head.forEach(function (n, i) { form.elements[n].value = draft.head[i]; }); save();
+        say("저장하지 않은 줄 " + draft.rows.length + "개를 다시 불러왔습니다.", "");
+      }
+    } catch (e) { console.warn("입고 임시 보관 읽기 실패", e); }
+  }());
+
+  /* 바코드 불출(MAT-020) — LOT 라벨을 찍으면 그 LOT 줄에 가용 수량 전량을 넣고 맨 위로 올린다. 저장은 「불출 등록」 단추로만.
+     목록에 없는 값이고 아직 고른 LOT 이 없으면 지시번호로 보고 그 지시를 연다. */
+  (function () {
+    var form = document.querySelector("form[data-issue]"); if (!form) return;
+    var bar = document.querySelector("form[data-issue-scan]"), input = bar.querySelector("[data-scan]"), msg = bar.querySelector("[data-receipt-msg]");
+    var body = form.querySelector("[data-issue-rows]"), sum = form.querySelector("[data-issue-sum]"), filter = form.querySelector("[data-issue-filter]");
+    function say(text, kind) { msg.textContent = text; msg.className = "receipt-msg" + (kind ? " is-" + kind : ""); }
+    function rows() { return Array.prototype.slice.call(form.querySelectorAll("tr[data-lot]")); }
+    function qty(r) { return r.querySelector("input[name=qty]:not([type=hidden])"); }
+    function chosen() { return rows().filter(function (r) { var q = qty(r); return q && Number(q.value.replace(/,/g, "")) > 0; }); }
+    function update() {
+      var c = chosen(); rows().forEach(function (r) { r.classList.toggle("is-current", c.indexOf(r) >= 0); });
+      sum.textContent = c.length ? "고른 LOT " + c.length + "개" : "고른 LOT 없음";
+    }
+    function take(raw) {
+      var code = raw.trim(); if (!code) return;
+      var alt = keys(code).toLowerCase(), want = code.toLowerCase();
+      var hit = rows().filter(function (r) { var l = r.dataset.lot.toLowerCase(); return l === want || l === alt; });
+      if (!hit.length) {
+        if (!chosen().length) { location.href = bar.action + "?wo=" + encodeURIComponent(/[ㄱ-ㅣ가-힣]/.test(code) ? keys(code).toUpperCase() : code); return; }
+        say("이 화면에 없는 LOT 입니다: " + code + " (재고가 없거나 취소된 LOT)", "bad"); return;
+      }
+      var ok = hit.filter(function (r) { return r.dataset.status === "가용"; });
+      if (!ok.length) {
+        var st = hit[0].dataset.status;
+        say(hit[0].dataset.lot + " 은(는) " + st + " LOT 이라 불출할 수 없습니다" + (st === "보류" ? " (입고검사 불합격)" : " — 입고검사 합격 뒤 불출합니다"), "bad"); return;
+      }
+      filter.value = ""; rows().forEach(function (r) { r.hidden = false; });
+      ok.forEach(function (r) { body.insertBefore(r, body.firstChild); });
+      var q = qty(ok[0]);
+      if (ok.length > 1) { q.focus(); say(ok[0].dataset.lot + " 이(가) 여러 위치에 있습니다. 꺼낸 위치의 수량을 적으세요.", ""); update(); return; }
+      if (!q.value) q.value = ok[0].dataset.avail;
+      q.focus(); q.select(); update();
+      say(ok[0].dataset.lot + " — 전량 " + ok[0].dataset.avail + " 을(를) 넣었습니다. 일부만 쓰면 고치고 Enter 를 누르세요.", "ok");
+    }
+    function flush() { var v = input.value; input.value = ""; take(v); }
+    bar.addEventListener("submit", function (e) { e.preventDefault(); flush(); });
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.isComposing) setTimeout(flush, 0); });
+    form.addEventListener("input", function (e) { if (e.target !== filter) update(); });
+    form.addEventListener("click", function (e) { if (e.target.closest("[data-fill-qty]")) setTimeout(update, 0); });
+    filter.addEventListener("input", function () {
+      var w = filter.value.trim().toLowerCase();
+      rows().forEach(function (r) { r.hidden = !!w && r.textContent.toLowerCase().indexOf(w) < 0 && chosen().indexOf(r) < 0; });
+    });
+    form.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
+      e.preventDefault();
+      if (e.target.name === "qty") {
+        var v = e.target.value.trim();
+        if (v && !/^[\d,]{1,9}(\.\d{1,3})?$/.test(v)) { e.target.value = ""; update(); take(v); return; }   // 수량칸에 찍힌 바코드
+      }
+      if (e.target !== filter) { input.focus(); say("다음 LOT 을 찍거나 「불출 등록」을 누르세요.", ""); }
+    });
+    form.addEventListener("submit", function (e) { if (!chosen().length) { e.preventDefault(); say("불출할 LOT 을 먼저 찍어 주세요.", "bad"); input.focus(); } });
+    update();
+  }());
+
   /* 인쇄 단추 — `<button data-print>` */
   document.querySelectorAll("[data-print]").forEach(function (b) { b.addEventListener("click", function () { window.print(); }); });
 

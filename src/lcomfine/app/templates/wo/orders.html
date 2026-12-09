@@ -1,95 +1,140 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
+{% import "inv/_ui.html" as u %}
+{% set path = nav.path_of('WO-020') %}
+{% set keep = {} %}{% for k, v in form.items() if v %}{% set _ = keep.update({k: v}) %}{% endfor %}
+{% set back = path ~ ("?" ~ (keep | urlencode) if keep else "") %}
+{% set can_new, can_edit, can_print = fn_allowed.get("F-WO-021"), fn_allowed.get("F-WO-022"), fn_allowed.get("F-WO-024") %}
+{% macro plain(v) %}{{ ("%f" | format(v)).rstrip("0").rstrip(".") if v is not none else "" }}{% endmacro %}
+{% macro pill(label, n, cond={}) %}
+{% set on = cond.get("status", "") == form.status and cond.get("due", "") == form.due %}
+{% set query = dict(cond) %}{% for k in ("q", "equipment") if form[k] %}{% set _ = query.update({k: form[k]}) %}{% endfor %}
+<a class="status-pill{{ ' is-active' if on }}" href="{{ path }}{% if query %}?{{ query | urlencode }}{% endif %}"{% if on %} aria-current="true"{% endif %}>{{ label }} <b class="num">{{ n | num }}</b></a>
+{% endmacro %}
+{% macro change_btn(r, label, status, confirm) %}
+<form method="post" action="/wo/orders/{{ r.id }}" class="inline">{% for k, v in {"spec_sheet_id": r.spec_sheet_id or "", "artwork_id": r.artwork_id or "", "qty": plain(r.qty), "equipment_code": r.equipment_code or "", "planned_on": r.planned_on or "", "note": r.note or "", "status": status}.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<button type="submit" class="btn btn-sm" data-confirm="{{ confirm }}">{{ label }}</button></form>
+{% endmacro %}
+{% macro opts_fields(spec_value, art_value, eq_value) %}
+{% set spec_opts, art_opts, eq_opts = [], [], [] %}
+{% for x in specs %}{% set _ = spec_opts.append((x.id, "개정 " ~ x.revision ~ " · " ~ x.title ~ ("" if x.use_yn == "Y" else " (사용 중지)"))) %}{% endfor %}
+{% for x in artworks %}{% set _ = art_opts.append((x.id, "차수 " ~ x.version ~ " · " ~ x.title ~ ("" if x.use_yn == "Y" else " (사용 중지)"))) %}{% endfor %}
+{% for e in equipment %}{% set _ = eq_opts.append((e.code, e.code if e.code == e.code_name else e.code ~ " · " ~ e.code_name)) %}{% endfor %}
+{% if eq_value and eq_value not in equipment | map(attribute="code") | list %}{% set _ = eq_opts.append((eq_value, eq_value ~ " (사용 중지)")) %}{% endif %}
+{{ f.select("equipment_code", "설비", eq_opts, eq_value, blank="미정") }}
+{{ caller() }}
+{{ f.select("spec_sheet_id", "제조사양기준서", spec_opts, spec_value or "", blank="불러오지 않음" if specs else "이 제품에 등록된 사양 없음") }}
+{{ f.select("artwork_id", "시안", art_opts, art_value or "", blank="불러오지 않음" if artworks else "이 제품에 등록된 시안 없음") }}
+{% endmacro %}
 {% block help %}
-{{ ui.help_item("이 화면에서 할 일", "생산의뢰 한 건을 골라 생산지시서를 만들고, 제조사양기준서 · 시안을 불러와 함께 출력합니다.") }}
-{{ ui.help_rule("「확인대기」 · 「확정」 의뢰로만 지시서를 만들 수 있습니다. 지시서를 만들면 의뢰가 「지시완료」로 바뀝니다.") }}
-{{ ui.help_rule("그 제품의 사양 · 시안만 불러올 수 있고, 사용 중지된 것은 불러오지 않습니다.") }}
+{{ ui.help_item("이 화면에서 할 일", "생산의뢰 한 건을 골라 생산지시서를 만들고, 출력해 현장에 전달합니다.") }}
+{{ ui.help_item("작성하는 법", "「＋ 지시서 작성」에서 의뢰를 고르면 남은 수량 · 지난 설비 · 최신 사양과 시안이 채워집니다. 확인하고 저장하세요.") }}
+{{ ui.help_rule("이미 지시한 의뢰에 지시를 더 내려면 의뢰 고르기에서 검색하세요. 지시서를 만들면 의뢰가 「지시완료」로 바뀝니다.") }}
+{{ ui.help_rule("그 제품의 사양 · 시안만 불러올 수 있고, 사용 중지된 것은 새로 고를 수 없습니다.") }}
 {{ ui.help_rule("지시번호는 저장할 때 자동으로 붙고 바꿀 수 없습니다. 자재 불출 · 제품 입고에서 이 번호를 고릅니다.") }}
 {{ f.next("WO-030", "설비별 작업 순서 정하기") }}
 {{ f.next("MAT-020", "지시번호로 자재 불출") }}
 {% endblock %}
 {% block body %}
-{% set st_opts = [] %}{% for s in statuses %}{% set _ = st_opts.append((s, s)) %}{% endfor %}
-{% set eq_opts = [] %}{% for e in equipment %}{% set _ = eq_opts.append((e.code, e.code ~ " · " ~ e.code_name)) %}{% endfor %}
-{% set spec_opts = [] %}{% for x in specs %}{% set _ = spec_opts.append((x.id, "개정 " ~ x.revision ~ " · " ~ x.title)) %}{% endfor %}
-{% set art_opts = [] %}{% for x in artworks %}{% set _ = art_opts.append((x.id, "차수 " ~ x.version ~ " · " ~ x.title)) %}{% endfor %}
 {% call ui.screen_head(screen.name) %}
-  {% if fn_allowed.get("F-WO-021") and not edit and not picked %}<a class="btn btn-primary" href="#order-form">＋ 지시서 작성</a>{% endif %}
+  {% if can_new and not edit and not picked and not picking %}<a class="btn btn-primary" href="{{ path }}?edit=new#order-form">＋ 지시서 작성</a>{% endif %}
 {% endcall %}
 
-{{ ui.step_guide([
-  ("생산의뢰 선택", "확인대기 · 확정 상태 의뢰 선택 후 「사양·시안 불러오기」"),
-  ("설비 · 예정일 입력", "제조사양기준서 · 시안 확인 후 저장"),
-  ("현장 배포 및 자재 불출", "지시서 출력 또는 「자재 불출」로 이동")
-], next_screen_id="MAT-020", next_label="자재 불출(MAT-020)로 이동") }}
-
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field field--grow"><span>검색</span><input type="search" name="q" value="{{ form.q }}" placeholder="지시번호 · 의뢰번호 · 제품"></label>
-  {{ f.select("status", "상태", st_opts, form.status, blank="전체") }}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.q or form.status %}<a class="btn btn-ghost" href="{{ nav.path_of('WO-020') }}">초기화</a>{% endif %}</div>
-</form>
-
 {% if edit %}
-{% call f.form_box("지시서 수정 — " ~ edit.work_order_no, "/wo/orders/" ~ edit.id, "F-WO-022", open=true, cancel=nav.path_of("WO-020"), icon="✎", id="order-form") %}
-  {{ f.input("work_order_no", "지시번호", edit.work_order_no, readonly=true) }}
-  {{ f.select("spec_sheet_id", "제조사양기준서", spec_opts, edit.spec_sheet_id, blank="불러오지 않음") }}
-  {{ f.select("artwork_id", "시안", art_opts, edit.artwork_id, blank="불러오지 않음") }}
-  {{ f.input("qty", "지시 수량", edit.qty, type="number", required=true, step="0.001") }}
-  {{ f.select("equipment_code", "설비", eq_opts, edit.equipment_code, blank="미정") }}
-  {{ f.input("planned_on", "생산 예정일", edit.planned_on, type="date") }}
+{% set st_opts = [] %}{% for s in statuses %}{% set _ = st_opts.append((s, s)) %}{% endfor %}
+{% call f.form_box("지시서 수정 — " ~ edit.work_order_no, "/wo/orders/" ~ edit.id, "F-WO-022", open=true, cancel=back, icon="✎", id="order-form") %}
+  <p class="field--wide spec-product"><strong>{{ info.item_name }}</strong> <span class="muted">{{ info.item_code }} · {{ info.customer_name }}</span><br>
+    <span class="muted">지시 {{ edit.work_order_no }} · 의뢰 {{ info.request_no }} · 의뢰 수량 {{ u.q(info.request_qty) }} · 납기 {{ info.due_date | dt }}</span></p>
+  {{ f.input("qty", "지시 수량", plain(edit.qty), type="number", required=true, step="0.001") }}
+  {% call opts_fields(edit.spec_sheet_id, edit.artwork_id, edit.equipment_code) %}{{ f.input("planned_on", "생산 예정일", edit.planned_on, type="date") }}{% endcall %}
   {{ f.select("status", "상태", st_opts, edit.status, required=true, blank=none) }}
   {{ f.input("note", "비고", edit.note) }}
 {% endcall %}
+{% elif picked and not picked.orderable %}
+<section class="panel" id="order-form"><p><strong>{{ picked.status }}된 의뢰라 지시서를 만들 수 없습니다</strong> — 의뢰 {{ picked.request_no }} · {{ picked.item_name }}</p>
+  <a class="btn" href="{{ path }}?edit=new#order-form">다른 의뢰 고르기</a></section>
 {% elif picked %}
-{% call f.form_box("지시서 작성 — 의뢰 " ~ picked.request_no ~ " · 다음 번호 " ~ next_no, "/wo/orders", "F-WO-021", open=true, cancel=nav.path_of("WO-020"), id="order-form") %}
+{% call f.form_box("지시서 작성 — 의뢰 " ~ picked.request_no, "/wo/orders", "F-WO-021", open=true, cancel=path, id="order-form") %}
+  <p class="field--wide spec-product"><strong>{{ picked.item_name }}</strong> <span class="muted">{{ picked.item_code }} · {{ picked.customer_name }}</span> <a class="btn btn-sm" href="{{ path }}?edit=new#order-form">다른 의뢰 고르기</a><br>
+    <span class="muted">의뢰 수량 {{ u.q(picked.qty) }} · 납기 {{ picked.due_date | dt }} · 다음 지시번호 {{ next_no }}{% if picked.note %} · 비고 {{ picked.note }}{% endif %}</span>
+    {% if picked.status == "확인대기" %}<br><span class="chip chip--warn">아직 확정하지 않은 의뢰입니다</span>{% endif %}
+    {% if picked.order_count %}<br><span class="chip chip--warn">이미 지시 {{ picked.order_count }}건 · {{ u.q(picked.ordered_qty) }} — {% if picked.left_qty %}남은 수량 {{ u.q(picked.left_qty) }}{% else %}의뢰 수량을 모두 지시했습니다{% endif %}</span>{% endif %}</p>
   <input type="hidden" name="request_id" value="{{ picked.id }}">
-  <p class="field field--wide"><span>의뢰</span><strong>{{ picked.request_no }} · {{ picked.customer_name }} · <code>{{ picked.item_code }}</code> {{ picked.item_name }} · 납기 {{ picked.due_date | dt }} · {{ picked.status }}</strong></p>
-  {{ f.select("spec_sheet_id", "제조사양기준서 불러오기", spec_opts, (specs[0].id if specs else ""), blank="불러오지 않음") }}
-  {{ f.select("artwork_id", "시안 불러오기", art_opts, (artworks[0].id if artworks else ""), blank="불러오지 않음") }}
-  {{ f.input("qty", "지시 수량", picked.qty, type="number", required=true, step="0.001") }}
-  {{ f.select("equipment_code", "설비", eq_opts, "", blank="미정") }}
-  {{ f.input("planned_on", "생산 예정일", type="date") }}
+  {{ f.input("qty", "지시 수량", plain(picked.left_qty) if picked.left_qty else "", type="number", required=true, step="0.001") }}
+  {% call opts_fields(specs[0].id if specs else "", artworks[0].id if artworks else "", picked.last_equipment) %}{{ f.input("planned_on", "생산 예정일", type="date") }}{% endcall %}
   {{ f.input("note", "비고") }}
 {% endcall %}
 {% else %}
-{% call ui.form_details("지시서 작성", open=(flash and flash.kind == "warn"), allowed=fn_allowed.get("F-WO-021")) %}
-<form method="get" id="order-form">
-  {% set rq_opts = [] %}{% for r in open_requests %}{% set _ = rq_opts.append((r.request_no, r.request_no ~ " · " ~ r.customer_name ~ " · " ~ r.item_code ~ " · 납기 " ~ (r.due_date | dt) ~ " · " ~ r.status)) %}{% endfor %}
-  <div class="form-grid">{{ f.select("request_no", "생산의뢰", rq_opts, form.request_no, required=true) }}</div>
-  <div class="actions"><button type="submit" class="btn btn-primary">사양·시안 불러오기</button></div>
-</form>
+{% call ui.form_details("지시서 작성", open=picking, allowed=can_new) %}
+<div id="order-form">
+  <p class="req-pick__head"><strong>지시할 의뢰 고르기</strong> {% if picking %}<small class="muted">{% if pq %}「{{ pq }}」{% else %}지시를 기다리는 의뢰{% endif %} {{ found | length }}건{% if found | length == pick_limit %}(앞 {{ pick_limit }}건 — 검색으로 좁혀 주세요){% endif %}</small> <a class="btn btn-sm" href="{{ path }}">취소</a>{% endif %}</p>
+  <form class="filters req-pick" method="get" action="{{ path }}#order-form" role="search" aria-label="의뢰 찾기">
+    <input type="hidden" name="edit" value="new">
+    <label class="field field--grow"><span>의뢰 찾기 (이미 지시한 의뢰도 찾습니다)</span><input type="search" name="pq" value="{{ pq }}" placeholder="제품 · 거래처 · 의뢰번호 일부만 입력해도 됩니다"></label>
+    <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button></div>
+  </form>
+  {% if found %}
+  <div class="grid-wrap"><table class="grid item-grid">
+    <thead><tr><th>제품 · 거래처</th><th class="num">의뢰 수량</th><th>납기</th><th>상태</th><th>선택</th></tr></thead>
+    <tbody>{% for r in found %}<tr>
+      <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}</small><small class="muted">의뢰 {{ r.request_no }} · {{ r.item_code }}</small></td>
+      <td class="num">{{ u.q(r.qty) }}</td>
+      <td class="changed-cell">{{ r.due_date | dt }} <small>{{ ui.due_chip(r.d_day) }}</small></td>
+      <td class="changed-cell">{{ ui.chip(r.status) }}{% if r.order_count %} <small class="muted">지시 {{ r.order_count }}건 · {{ u.q(r.ordered_qty) }}</small>{% endif %}</td>
+      <td><a class="btn btn-sm btn-primary" href="{{ path }}?request_no={{ r.request_no | urlencode }}#order-form" aria-label="{{ r.item_name }} 의뢰 {{ r.request_no }} 선택">선택</a></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% elif picking %}{{ ui.empty("미수집 — 찾는 의뢰가 없습니다. 검색어를 줄여 주세요." if pq else "지시를 기다리는 의뢰가 없습니다. 이미 지시한 의뢰에 더 지시하려면 위에서 찾아 주세요.") }}{% endif %}
+</div>
 {% endcall %}
 {% endif %}
 
+{% if not picking %}
+<nav class="status-pills" aria-label="지시 빠른 필터">
+  {% if can_new and waiting %}<a class="status-pill" href="{{ path }}?edit=new#order-form">지시할 의뢰 <b class="num">{{ waiting | num }}</b></a>{% endif %}
+  {{ pill("전체", counts.total) }}
+  {% for key, label in (("late", "납기 지남"), ("week", "납기 7일 안"), ("noplan", "예정일 없음")) if counts[key] or form.due == key %}{{ pill(label, counts[key], {"due": key}) }}{% endfor %}
+  {% for s in statuses %}{{ pill(s, counts[s], {"status": s}) }}{% endfor %}
+</nav>
+
+<form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  <label class="field field--grow"><span>지시서 찾기</span><input type="search" name="q" value="{{ form.q }}" placeholder="제품 · 거래처 · 지시번호 · 의뢰번호 일부만 입력해도 됩니다"></label>
+  {% set eq_filter = [] %}{% for e in equipment %}{% set _ = eq_filter.append((e.code, e.code_name)) %}{% endfor %}
+  {{ f.select("equipment", "설비", eq_filter, form.equipment, blank="전체") }}
+  {% for k in ("status", "due") if form[k] %}<input type="hidden" name="{{ k }}" value="{{ form[k] }}">{% endfor %}
+  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if keep %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
+</form>
+
 <section class="panel panel--grid">
-  <h2>지시 목록 <small class="muted">{{ rows | length }}건</small></h2>
-  <div class="status-pills" role="navigation" aria-label="상태별 빠른 필터">
-    <span class="status-pills__label">상태 필터</span>
-    <a class="status-pill{% if not form.status %} is-active{% endif %}" href="{{ nav.path_of('WO-020') }}{% if form.q %}?q={{ form.q | urlencode }}{% endif %}">전체</a>
-    {% for s in statuses %}
-    <a class="status-pill{% if form.status == s %} is-active{% endif %}" href="{{ nav.path_of('WO-020') }}?status={{ s | urlencode }}{% if form.q %}&amp;q={{ form.q | urlencode }}{% endif %}">{{ s }}</a>
-    {% endfor %}
-  </div>
+  <h2>지시 목록 <small class="muted">{{ rows | length | num }}건{% if rows | length == 1000 %}(최대 1,000건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
   {% if rows %}
-  <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>지시번호</th><th>의뢰번호</th><th>거래처</th><th>제품</th><th class="num">지시 수량</th><th>설비</th><th>예정일</th>
-      <th>납기</th><th>사양</th><th>시안</th><th>상태</th><th></th></tr></thead>
+  <div class="grid-wrap"><table class="grid item-grid">
+    <thead><tr><th>제품 · 거래처</th><th class="num">지시 수량</th><th>설비 · 예정일</th><th>납기</th><th>진행</th><th>관리</th></tr></thead>
     <tbody>
     {% for r in rows %}
-    <tr>
-      <td><code>{{ r.work_order_no }}</code></td><td><code>{{ r.request_no }}</code></td><td>{{ r.customer_name }}</td>
-      <td><code>{{ r.item_code }}</code> {{ r.item_name }}</td><td class="num">{{ r.qty | num(3) }}</td>
-      <td>{{ r.equipment_code | txt }}</td><td>{{ r.planned_on | dt }}</td><td>{{ r.due_date | dt }}</td>
-      <td>{{ ("개정 " ~ r.spec_revision) if r.spec_revision else "-" }}</td><td>{{ ("차수 " ~ r.artwork_version) if r.artwork_version else "-" }}</td>
-      <td>{{ ui.chip(r.status) }}</td>
-      <td><a class="btn btn-sm" href="/wo/orders/{{ r.id }}/print" target="_blank" rel="noopener">출력</a>
-          {% if screen_visible("MAT-020") and r.status != "취소" %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-020') }}?wo={{ r.work_order_no }}">자재 불출</a>{% endif %}
-          {{ f.edit_link("F-WO-022", "edit=" ~ r.id) }}</td>
+    <tr class="{{ 'is-selected' if edit and edit.id == r.id }}{{ ' dim' if r.status == '취소' }}">
+      <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}</small><small class="muted">지시 {{ r.work_order_no }} · 의뢰 {{ r.request_no }}</small>
+        {% if r.spec_revision or r.artwork_version %}<small class="muted">{% if r.spec_revision %}사양 개정 {{ r.spec_revision }}{% endif %}{% if r.spec_revision and r.artwork_version %} · {% endif %}{% if r.artwork_version %}시안 차수 {{ r.artwork_version }}{% endif %}</small>{% endif %}</td>
+      <td class="num">{{ u.q(r.qty) }}</td>
+      <td class="changed-cell">{{ r.equipment_code or "설비 미정" }} <small class="muted">{{ r.planned_on | dt if r.planned_on else "예정일 없음" }}</small></td>
+      <td class="changed-cell">{{ r.due_date | dt }} {% if r.status in ("발행", "진행") %}<small>{{ ui.due_chip(r.d_day) }}</small>{% endif %}</td>
+      <td class="changed-cell">{{ ui.chip(r.status) }}{% if r.daily_good_qty %} <small class="muted">생산 {{ u.q(r.daily_good_qty) }}</small>{% endif %}{% if r.receipt_qty %} <small class="muted">입고 {{ u.q(r.receipt_qty) }}</small>{% endif %}</td>
+      <td><span class="item-actions order-actions">
+        {% if can_print %}<a class="btn btn-sm" href="/wo/orders/{{ r.id }}/print" target="_blank" rel="noopener" aria-label="{{ r.work_order_no }} 출력">출력</a>{% endif %}
+        {% if screen_visible("MAT-020") and r.status in ("발행", "진행") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-020') }}?wo={{ r.work_order_no | urlencode }}">자재 불출</a>{% endif %}
+        {% if can_edit %}
+        {% if r.status == "발행" %}{{ change_btn(r, "생산 시작", "진행", "「" ~ r.item_name ~ "」 지시 " ~ r.work_order_no ~ " 를 「진행」으로 바꿀까요?") }}
+        {% elif r.status == "진행" %}{{ change_btn(r, "생산 완료", "완료", "「" ~ r.item_name ~ "」 지시 " ~ r.work_order_no ~ " 를 「완료」로 바꿀까요?") }}{% endif %}
+        <a class="btn btn-sm" href="{{ path }}?{{ dict(keep, edit=r.id) | urlencode }}#order-form" aria-label="{{ r.work_order_no }} 수정">수정</a>
+        {% if r.status == "발행" and not r.has_work %}{{ change_btn(r, "지시 취소", "취소", "「" ~ r.item_name ~ "」 지시 " ~ r.work_order_no ~ " 를 취소할까요? 기록은 남고, 수정에서 상태를 되돌릴 수 있습니다.") }}{% endif %}
+        {% endif %}
+      </span></td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% elif keep %}{{ ui.empty("미수집 — 조건에 맞는 지시서가 없습니다. 검색어를 줄이거나 「초기화」를 눌러 주세요.") }}
+  {% else %}{{ ui.empty("미수집 — 작성된 지시서가 없습니다.") }}{% endif %}
 </section>
+{% endif %}
 {% endblock %}
