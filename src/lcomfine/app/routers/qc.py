@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
@@ -133,7 +134,16 @@ def incoming(request: Request, user: rbac.User = rbac.require_screen("QC-010")):
         sql += " and exists (select 1 from lot_stock s where s.lot_kind = '원자재' and s.lot_id = m.id and s.status = %s)"
         params.append(f["status"])
     rows = conn.q(sql + " order by q.seq is not null, r.received_on desc, m.lot_no limit 500", params)
+    edit = qs(request, "edit")
+    selected = next((r for r in rows if str(r["id"]) == edit), None)
+    list_url = nav.path_of("QC-010") + "?" + urlencode({k: v for k, v in f.items() if v})
+    for row in rows:
+        row["select_url"] = list_url + ("&" if not list_url.endswith("?") else "") + urlencode({"edit": row["id"]}) + "#inspection-editor"
     return templating.render(request, "qc/incoming.html", {
+        "selected": selected, "selection_missing": bool(edit and not selected), "list_url": list_url,
+        "counts": {"대기": sum(r["seq"] is None for r in rows),
+                   "합격": sum(r["result"] == "합격" for r in rows),
+                   "불합격": sum(r["result"] == "불합격" for r in rows)},
         "pending": [r for r in rows if r["seq"] is None], "judged": [r for r in rows if r["seq"] is not None],
         "f": f, "results": RESULTS, "can_w": rbac.can(user, "QC-010", "W")}, screen_id="QC-010")
 
@@ -151,6 +161,7 @@ def _incoming_write(request, user, fn_id: str, lot_id: int | None, lot_no: str |
             notify.handle_by_link(cur, f"{nav.path_of('QC-010')}?receipt={lot['receipt_id']}", user)
     verb = "재판정" if rejudge else "판정"
     resp = http.saved(request, f"{lot['lot_no']} 입고검사 {verb}: {result} → 재고 {out['status']}",
+                      back=nav.path_of("QC-010"),
                       data={"lot_no": lot["lot_no"], "seq": out["seq"], "status": out["status"]})
     audit.log_change(request, user, fn_id, f"incoming_inspection:{lot['lot_no']}#{out['seq']}", f"입고검사 {verb} {result}")
     return resp
@@ -207,8 +218,19 @@ def product(request: Request, user: rbac.User = rbac.require_screen("QC-020")):
         sql += " and exists (select 1 from lot_stock s where s.lot_kind = '제품' and s.lot_id = p.id and s.status = %s)"
         params.append(f["status"])
     rows = conn.q(sql + " order by q.seq is not null, p.created_at desc, p.lot_no limit 500", params)
+    edit = qs(request, "edit")
+    selected = next((r for r in rows if str(r["id"]) == edit), None)
+    list_url = nav.path_of("QC-020") + "?" + urlencode({k: v for k, v in f.items() if v})
+    for row in rows:
+        row["select_url"] = list_url + ("&" if not list_url.endswith("?") else "") + urlencode({"edit": row["id"]}) + "#inspection-editor"
     return templating.render(request, "qc/product.html", {
-        "pending": [r for r in rows if r["seq"] is None], "judged": [r for r in rows if r["seq"] is not None],
+        "selected": selected, "selection_missing": bool(edit and not selected), "list_url": list_url,
+        "counts": {"대기": sum(r["seq"] is None and not r["parent_lot_id"] for r in rows),
+                   "합격": sum(r["result"] == "합격" for r in rows),
+                   "불합격": sum(r["result"] == "불합격" for r in rows)},
+        "pending": [r for r in rows if r["seq"] is None and not r["parent_lot_id"]],
+        "inherited": [r for r in rows if r["seq"] is None and r["parent_lot_id"]],
+        "judged": [r for r in rows if r["seq"] is not None],
         "f": f, "results": RESULTS, "can_w": rbac.can(user, "QC-020", "W")}, screen_id="QC-020")
 
 
@@ -228,7 +250,7 @@ def _product_write(request, user, fn_id: str, lot_id: int | None, lot_no: str | 
     msg = f"{lot['lot_no']} 제품검사 {verb}: {result} → 재고 {out['status']}"
     if shipped and result == "불합격":
         msg += " — 이미 확정된 출하는 바꾸지 않습니다(D-515 · 반품·정정은 SHP-020)"
-    resp = http.saved(request, msg, data={"lot_no": lot["lot_no"], "seq": out["seq"], "status": out["status"],
+    resp = http.saved(request, msg, back=nav.path_of("QC-020"), data={"lot_no": lot["lot_no"], "seq": out["seq"], "status": out["status"],
                                           "shipped_after": bool(shipped)})
     audit.log_change(request, user, fn_id, f"product_inspection:{lot['lot_no']}#{out['seq']}", f"제품검사 {verb} {result}")
     return resp
@@ -260,13 +282,13 @@ def rejudge_product(request: Request, id: str, result: str = Form(""),
 # ── QC-030 검사 이력 ──────────────────────────────────────────────────────
 HISTORY_SQL = """
 select * from (
-  select '입고검사' as kind, m.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector, q.note, q.items,
+  select '입고검사' as kind, q.id as inspection_id, m.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector, q.note, q.items,
          lag(q.result) over (partition by q.material_lot_id order by q.seq) as prev_result,
          lag(q.inspected_at) over (partition by q.material_lot_id order by q.seq) as prev_at,
          q.seq = max(q.seq) over (partition by q.material_lot_id) as is_latest
     from incoming_inspection q join material_lot m on m.id = q.material_lot_id join item i on i.id = m.item_id
   union all
-  select '제품검사', p.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector, q.note, q.items,
+  select '제품검사', q.id, p.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector, q.note, q.items,
          lag(q.result) over (partition by q.product_lot_id order by q.seq),
          lag(q.inspected_at) over (partition by q.product_lot_id order by q.seq),
          q.seq = max(q.seq) over (partition by q.product_lot_id)
@@ -278,6 +300,10 @@ select * from (
 def history(request: Request, user: rbac.User = rbac.require_screen("QC-030")):
     f = {k: qs(request, k) for k in ("from", "to", "item", "result", "kind", "lot")}
     d_from, d_to = date_in(f["from"], "시작일"), date_in(f["to"], "종료일")
+    if d_from and d_to and d_from > d_to:
+        raise _bad("조회 기간", "종료일은 시작일과 같거나 이후여야 합니다")
+    if f["kind"] and f["kind"] not in ("입고검사", "제품검사"):
+        raise _bad("검사 구분", "입고검사 또는 제품검사를 고르세요")
     if f["result"] and f["result"] not in RESULTS:
         raise _bad("판정", f"모르는 판정입니다: {f['result'][:20]}")
     sql, params = HISTORY_SQL, []
@@ -300,4 +326,20 @@ def history(request: Request, user: rbac.User = rbac.require_screen("QC-030")):
         sql += " and h.lot_no ilike %s"
         params.append(f"%{f['lot']}%")
     rows = conn.q(sql + " order by h.inspected_at desc, h.lot_no, h.seq desc limit 1000", params)
-    return templating.render(request, "qc/history.html", {"rows": rows, "f": f, "results": RESULTS}, screen_id="QC-030")
+    base = nav.path_of("QC-030")
+    filters = {k: v for k, v in f.items() if v}
+    list_url = base + ("?" + urlencode(filters) if filters else "")
+    detail = qs(request, "detail")
+    selected = None
+    for row in rows:
+        row["detail_key"] = f"{row['kind']}:{row['inspection_id']}"
+        row["detail_url"] = base + "?" + urlencode({**filters, "detail": row["detail_key"]}) + "#history-detail"
+        if row["detail_key"] == detail:
+            selected = row
+    result_links = {result: base + "?" + urlencode({**filters, "result": result}) for result in ("", *RESULTS)}
+    return templating.render(request, "qc/history.html", {
+        "rows": rows, "f": f, "results": RESULTS, "result_links": result_links,
+        "selected": selected, "selection_missing": bool(detail and not selected), "list_url": list_url,
+        "counts": {"전체 이력": len(rows), "합격": sum(r["result"] == "합격" for r in rows),
+                   "불합격": sum(r["result"] == "불합격" for r in rows)},
+    }, screen_id="QC-030")

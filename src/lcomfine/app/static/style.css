@@ -227,6 +227,18 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   flex-wrap: wrap;
   box-shadow: inset 0 3px 0 var(--brand), 0 1px 3px rgba(15, 23, 42, .04);
 }
+.hdr__identity {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: none;
+  min-height: 60px;
+}
+.hdr__identity .brand {
+  padding-right: 20px;
+  border-right: 1px solid var(--line);
+  min-height: 36px;
+}
 .brand {
   display: inline-flex;
   align-items: center;
@@ -242,14 +254,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .brand::before {
   content: "";
   flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
   background: linear-gradient(145deg, color-mix(in srgb, var(--brand) 88%, #fff), var(--brand-strong));
   box-shadow: 0 2px 6px color-mix(in srgb, var(--brand) 38%, transparent), inset 0 1px 0 rgba(255, 255, 255, .28);
-  background-image: linear-gradient(var(--brand-ink), var(--brand-ink)), linear-gradient(var(--brand-ink), var(--brand-ink));
-  background-size: 2.5px 10px, 8px 2.5px;
-  background-position: 7px 5.5px, 7px 13px;
+  background-image: linear-gradient(#fff, #fff), linear-gradient(#fff, #fff), linear-gradient(145deg, color-mix(in srgb, var(--brand) 88%, #fff), var(--brand-strong));
+  background-size: 3px 14px, 11px 3px, 100% 100%;
+  background-position: 9px 7px, 9px 18px, center;
   background-repeat: no-repeat;
 }
 .crumb {
@@ -270,7 +282,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .crumb strong { color: var(--ink); font-weight: 600; }
 .crumb code { font-size: 12px; padding: 1px 5px; background: var(--surface); }
 .hdr__r { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.hdr__menu { display: inline-flex; font-weight: 600; }
+.hdr__menu { display: inline-flex; gap: 7px; font-weight: 600; border: 1px solid var(--line); background: var(--surface); }
 .cmd-trigger {
   gap: 7px;
   height: 32px;
@@ -1309,6 +1321,8 @@ rect.viz-t-ok, rect.viz-t-warn, rect.viz-t-bad, rect.viz-t-muted { stroke: none;
   body.menu-open { overflow: hidden; }
   .shell { grid-template-columns: minmax(0, 1fr); }
   .hdr { position: static; }
+  .hdr__identity { flex-basis: 100%; justify-content: space-between; border-bottom: 1px solid var(--line-subtle); }
+  .hdr__identity .brand { flex: 1; }
   .side {
     position: fixed;
     top: 0;
@@ -2575,3 +2589,117 @@ html:has(#product-form), html:has(#product-edit) { scroll-padding-top:170px; }
 .grid.item-grid td.item-cell:has(~ td .hist-actions) { white-space:normal; }
 .hist-actions { width:120px; }
 @media (max-width:700px) { .hist-kinds { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+
+/* PRD-010 생산일보 — 하루 단위 */
+html:has(#daily-form) { scroll-padding-top:170px; }
+.prd-day { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin:4px 0 14px; }
+.prd-day__pick input { min-height:36px; font-size:16px; font-weight:600; }
+.prd-day__sum { margin-left:auto; color:var(--muted); font-size:13.5px; }
+.prd-day__sum b { color:var(--ink); }
+#focus-daily-form .form-grid { display:grid; grid-template-columns:160px 160px minmax(0, 1fr); gap:12px 16px; }
+@media (max-width:700px) { #focus-daily-form .form-grid { grid-template-columns:1fr 1fr; } #focus-daily-form .field--wide { grid-column:1 / -1; } }
+.prd-where { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:end; margin:10px 0; }
+.prd-links { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; }
+.prd-spec summary { cursor:pointer; font-size:13.5px; }
+.prd-due { font-size:14px !important; }
+.prd-bar { display:block; width:140px; max-width:100%; height:6px; border-radius:3px; background:var(--line); overflow:hidden; margin-bottom:4px; }
+.prd-bar i { display:block; height:100%; background:var(--brand); }
+.prd-loss { color:chocolate; }
+.prd-grid tr.is-current > td { background:var(--brand-soft); }
+.grid.item-grid td.item-cell:has(~ td .prd-actions) { white-space:normal; }
+.prd-actions { width:170px; }
+@media (max-width:700px) { .prd-day__sum { margin-left:0; width:100%; } }
+
+
+/* PRD-020 생산일보출력 — 화면은 미리보기, 인쇄는 A4 가로 양식만 */
+.prd-near { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 0; }
+.prd-sheets { overflow-x:auto; }
+.prd-sheet.sheet { max-width:297mm; min-height:0; margin:12px 0 20px; padding:12mm 14mm; box-shadow:0 1px 4px rgba(0, 0, 0, .12); page:prd-landscape; }
+.prd-sheet__head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; border-bottom:2px solid black; padding-bottom:3mm; }
+.prd-sheet__head h1 { margin:0; text-align:left; }
+.prd-sheet__table { font-size:12.5px; }
+.prd-sheet__table thead th { width:auto; background:whitesmoke; text-align:center; }
+.prd-sheet__table td.num, .prd-sheet__table th.num { text-align:right; white-space:nowrap; }
+.prd-sheet__table td small { color:dimgray; }
+.prd-sheet__eq th { width:auto; background:gainsboro; font-size:13px; }
+.prd-sheet__eq small { font-weight:400; color:dimgray; }
+.prd-sheet__sub th, .prd-sheet__sub td { background:whitesmoke; font-weight:600; }
+.prd-sheet__table tfoot th, .prd-sheet__table tfoot td { background:gainsboro; font-weight:700; border-top:2px solid black; }
+.prd-sheet__table tr { break-inside:avoid; }
+@page prd-landscape { size:A4 landscape; margin:8mm; }
+@media print {
+  body:has(.prd-sheet) .prd-print-bar, body:has(.prd-sheet) .dash-tabs, body:has(.prd-sheet) .basis-note,
+  body:has(.prd-sheet) .popup-layer { display:none !important; }
+  body:has(.prd-sheet) .main { padding:0; margin:0; min-height:0; }
+  body:has(.prd-sheet), body:has(.prd-sheet) .shell { min-height:0; height:auto; }
+  .prd-sheets { overflow:visible; }
+  .prd-sheet.sheet { display:block; max-width:none; margin:0; padding:0; box-shadow:none; }
+  .prd-sheet__table { margin-top:3mm; }
+  .prd-sheet__table tfoot { display:table-row-group; }
+  .prd-sheet .sheet__foot { margin-top:2mm; }
+  .prd-sheet + .prd-sheet { break-before:page; }
+}
+
+
+/* PRD-030 생산일보현황 */
+.ps-grid { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:16px; margin-bottom:16px; }
+.ps-grid .panel { margin:0; }
+.ps-bars { list-style:none; margin:8px 0 0; padding:0; display:grid; gap:4px; max-height:320px; overflow-y:auto; }
+.ps-bars a { display:grid; grid-template-columns:90px minmax(0, 1fr) auto; grid-template-rows:auto auto; gap:2px 10px; align-items:center;
+  padding:6px 8px; border-radius:8px; color:var(--ink); text-decoration:none; }
+.ps-bars a:hover { background:var(--hover); }
+.ps-bars li.is-active a { background:var(--brand-soft); }
+.ps-bars__name { font-weight:600; font-size:13.5px; }
+.ps-bars__bar { height:10px; border-radius:5px; background:var(--line); overflow:hidden; }
+.ps-bars__bar i { display:block; height:100%; background:var(--brand); }
+.ps-bars__val { font-weight:600; }
+.ps-bars small { grid-column:2 / -1; font-size:12px; }
+.ps-bars__all { grid-template-columns:1fr !important; font-size:13px; color:var(--brand) !important; }
+.ps-cols { display:flex; align-items:flex-end; gap:1px; min-width:0; overflow:hidden; height:160px; margin-top:12px; padding-bottom:2px; border-bottom:1px solid var(--line); }
+.ps-cols__col { flex:1 1 0; height:100%; display:flex; align-items:flex-end; min-width:0; }
+.ps-cols__col i { display:block; width:100%; background:var(--brand); border-radius:2px 2px 0 0; min-height:1px; }
+.ps-cols__col:hover i { opacity:.7; }
+.ps-cols__axis { display:flex; justify-content:space-between; margin:4px 0 6px; font-size:12px; }
+.ps-legacy > summary { cursor:pointer; list-style:none; }
+.ps-legacy > summary h2 { display:inline; }
+.ps-legacy > summary::before { content:"▸ "; color:var(--muted); }
+.ps-legacy[open] > summary::before { content:"▾ "; }
+@media (max-width:900px) { .ps-grid { grid-template-columns:minmax(0, 1fr); } }
+
+
+/* PRD-040 생산 로스 — 비율 없이 원 수량 막대 (D-519) */
+.lr-tools { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 16px; padding:0 0 8px; }
+.lr-legend { display:flex; align-items:center; gap:6px; margin:0 0 6px; font-size:12.5px; }
+.lr-key { display:inline-block; width:12px; height:8px; border-radius:2px; margin-left:8px; }
+.lr-key--order, .lr-bar--order { background:slategray; }
+.lr-key--good, .lr-bar--good { background:var(--brand); }
+.lr-key--loss, .lr-bar--loss { background:darkorange; }
+.lr-bars { min-width:180px; }
+.lr-bar { display:flex; width:180px; max-width:100%; height:8px; margin:3px 0; border-radius:4px; background:var(--line); overflow:hidden; }
+.lr-bar i { display:block; flex-basis:0; min-width:0; }
+.lr-short { color:chocolate; }
+@media (max-width:700px) { .lr-bars { min-width:0; } }
+
+/* INS-010 검사일보 — 하루 단위 */
+.grid.item-grid td.item-cell:has(~ td .ins-actions) { white-space:normal; }
+.ins-actions { width:70px; }
+.ins-defects { border:1px solid var(--line); border-radius:10px; padding:10px 14px 14px; margin:12px 0; display:grid;
+  grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:10px 12px; }
+.ins-defects legend { padding:0 6px; font-weight:600; font-size:14px; }
+#ins-daily-form .form-grid { display:grid; grid-template-columns:minmax(0, 1fr); }
+.ins-history { margin-top:14px; }
+.ins-history > summary { cursor:pointer; font-weight:600; padding:4px 0; }
+
+/* INS-020 검사일보출력 — 생산일보출력 양식(.prd-sheet) 위에 불량유형 칸 */
+.ins-sheet .prd-sheet__table { font-size:12px; }
+.ins-sheet__type { font-size:11px; white-space:nowrap; }
+.ins-sheet .prd-sheet__table thead tr + tr th { background:whitesmoke; }
+.ins-sheet .prd-sheet__table tbody td:first-child { white-space:nowrap; }
+
+/* INS-030 검사일보현황 — 생산일보현황(.ps-*) 위에 불량 색 */
+.ins-bar--defect, .ins-key--defect { background:darkorange !important; }
+.ins-key--insp { background:var(--brand); }
+.ins-col i { position:relative; }
+.ins-col i b { position:absolute; left:0; right:0; bottom:0; background:darkorange; min-height:0; }
+.lr-grid .lr-bars { min-width:150px; }
+.lr-grid .lr-bar { width:150px; }

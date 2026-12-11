@@ -1,17 +1,46 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
-{% import "inv/_ui.html" as u %}
 {% import "lot/_trace.html" as t %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/forward-trace.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
+<div class="incoming forward-trace">
 {{ ui.screen_head(screen.name) }}
-
-<form class="filters" method="get" role="search" aria-label="추적 조건">
-  <label class="field field--grow"><span>원자재 LOT</span><input name="lot_no" value="{{ f.lot_no }}" required data-scan autofocus></label>
-  <div class="filters__go"><button type="submit" class="btn btn-primary">추적</button>{% if f.lot_no %}<a class="btn btn-ghost" href="{{ nav.path_of('LOT-010') }}">초기화</a>{% endif %}</div>
-</form>
-{% if error %}<p class="alert alert--bad" role="alert">{{ error }}</p>{% endif %}
-
+<section class="panel" id="trace-search">
+  <h2>원자재 LOT으로 이후 이력 찾기</h2>
+  <p class="muted" id="trace-help">원자재 LOT 번호를 입력하거나 스캔하세요. 불출·작업지시·제품 LOT·출하로 이어지는 연결 이력을 확인합니다.</p>
+  <form class="filters" method="get" role="search" aria-label="추적 조건">
+    <label class="field field--grow"><span>원자재 LOT 번호 (필수)</span><input name="lot_no" value="{{ f.lot_no }}" required data-scan autofocus placeholder="원자재 LOT 번호 입력" aria-describedby="trace-help{% if error %} trace-error{% endif %}"{% if error %} aria-invalid="true"{% endif %}></label>
+    <div class="filters__go"><button type="submit" class="btn btn-primary">이력 추적</button><a class="btn btn-ghost" href="{{ nav.path_of('LOT-010') }}">초기화</a></div>
+  </form>
+  {% if error %}<div class="alert alert--bad" role="alert" id="trace-error"><strong>{{ error }}</strong><p>원자재 LOT 번호인지 확인해 주세요. 제품 LOT이나 출하 번호로 찾으려면 {% if screen_visible('LOT-020') %}<a href="{{ nav.path_of('LOT-020') }}">역방향 추적</a>{% else %}역방향 추적 화면{% endif %}을 이용하세요.</p></div>{% endif %}
+</section>
 {% if r %}
-{{ t.render(r) }}
-{% elif not error %}{{ ui.empty("원자재 LOT 번호를 넣고 「추적」을 누릅니다") }}{% endif %}
+<section class="panel trace-context" id="trace-summary">
+  <h2>추적 기준 <code>{{ r.start.no }}</code></h2>
+  <p>입력한 원자재 LOT과 그 아래 분할 LOT의 연결 기록을 조회했습니다. 분할 LOT을 입력한 경우 원 LOT의 다른 분할 LOT까지 포함하지 않습니다.</p>
+  <div class="kpis">
+    {{ ui.kpi('연결된 원자재 LOT', r.material_lots | length) }}
+    {{ ui.kpi('연결된 제품 LOT', r.product_lots | length) }}
+    {{ ui.kpi('연결된 출하', r.shipments | length, '취소 제외 · 지시와 확정 포함') }}
+  </div>
+  <p class="muted">불출과 제품 LOT은 작업지시를 통해 연결됩니다. 단계별 건수는 연결 기록 수이며, 공정 완료율이나 원자재별 실제 투입 비율을 뜻하지 않습니다.</p>
+</section>
+{% if r.rejected_after_shipment %}
+<section class="panel alert alert--bad" role="alert">
+  <h2>출하 후 불합격 — 확인이 필요합니다</h2>
+  <p>확정된 출하에 포함된 제품 LOT이 이후 재판정에서 불합격되었습니다. 기존 출하 기록은 유지됩니다.{% if screen_visible('SHP-020') %} 반품·정정은 <a href="{{ nav.path_of('SHP-020') }}">출하 확정 화면</a>에서 확인하세요.{% endif %}</p>
+  <ul>{% for x in r.rejected_after_shipment %}<li data-flag="rejected-after-shipment"><strong>{{ x.product_lot_no }}</strong> · 출하 {{ x.shipment_no }} · 확정 {{ x.confirmed_at | dt }} · {{ x.seq }}차 불합격 {{ x.inspected_at | dt }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{{ t.chain(r) }}
+{% set notes = {'material_lots':'입력한 LOT과 분할된 자식 LOT입니다. 원 입고 LOT으로 분할 관계를 확인하세요.', 'issues':'원자재 LOT이 어떤 작업지시에 불출되었는지 확인합니다.', 'work_orders':'불출과 연결된 작업지시입니다. 지시 수량은 실제 생산 완료 수량과 다를 수 있습니다.', 'product_lots':'작업지시에서 연결된 제품 LOT과 현재 판정입니다. 출하 연결 수량에는 미확정 출하지시도 포함됩니다.', 'shipments':'취소를 제외한 연결 출하입니다. 상태와 확정 일시를 확인해 실제 출하 완료 여부를 구분하세요.'} %}
+{% for st in r.steps %}
+<section class="panel" id="step-{{ st.key }}" tabindex="-1">
+  <div class="trace-step-head"><h2>{{ loop.index }}. {{ st.label }} <small class="muted">{{ r[st.key] | length }}건</small></h2><a class="btn btn-sm btn-ghost" href="#trace-summary">요약으로</a></div>
+  <p class="muted">{{ notes[st.key] }}</p>
+  {% if r[st.key] %}{{ t.step_table(st.key, r[st.key], friendly=true) }}{% else %}{{ ui.empty('이 LOT에서 연결된 ' ~ st.label ~ ' 기록이 없습니다. 이후 업무가 진행되었는지 또는 연결 기록이 등록되었는지 확인하세요.') }}{% endif %}
+</section>
+{% endfor %}
+{% elif not error %}<section class="panel">{{ ui.empty('조회할 원자재 LOT을 입력해 주세요. 연결된 불출부터 출하 거래처까지 단계별로 확인할 수 있습니다.') }}</section>{% endif %}
+</div>
 {% endblock %}

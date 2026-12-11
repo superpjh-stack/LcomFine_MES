@@ -1,0 +1,10 @@
+.upload-history-filename { max-width:260px; white-space:normal; overflow-wrap:anywhere; }
+.upload-history-detail-head { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+.upload-history-detail-head h2 { margin:0; overflow-wrap:anywhere; }
+.upload-history-state { padding:16px; border-left:3px solid var(--brand); background:var(--surface-subtle); line-height:1.8; }
+.upload-history-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin:24px 0; }
+.upload-history-facts > div { padding:16px; border:1px solid var(--line); border-radius:8px; }
+.upload-history-facts dt { color:var(--muted); font-size:13px; margin-bottom:8px; }
+.upload-history-facts dd { margin:0; overflow-wrap:anywhere; }
+.upload-history #upload-history-detail,.upload-history #upload-history-list { scroll-margin-top:110px; }
+@media(max-width:700px) { .upload-history-facts { grid-template-columns:1fr; } .upload-history .filters__go { flex-wrap:wrap; } }

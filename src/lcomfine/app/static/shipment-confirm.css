@@ -1,0 +1,16 @@
+.confirm-workspace .confirm-lot { margin:6px 0 10px; }
+.confirm-workspace .confirm-lot > div { margin:4px 0; }
+.confirm-record-notice { padding:14px 16px; border-left:3px solid var(--warn); background:var(--warn-soft); color:var(--warn); border-radius:4px; }
+.confirm-record-note { padding:0 20px; font-size:13px; }
+.confirm-workspace .incoming-inputs > * { min-width:0; }
+.confirm-workspace .incoming-inputs select,.confirm-workspace textarea { width:100%; max-width:100%; }
+.confirm-workspace .shipment-review__identity code { overflow-wrap:anywhere; }
+.confirm-workspace .shipment-review .actions { flex-wrap:wrap; }
+.confirm-workspace .shipment-checks label { padding:12px; border:1px solid var(--line); border-radius:8px; }
+.confirm-workspace .shipment-checks label:has(input:checked) { background:var(--ok-soft); border-color:var(--ok); }
+.confirm-workspace .shipment-checks input { flex-shrink:0; width:20px; height:20px; }
+@media(max-width:700px) {
+ .confirm-workspace .shipment-bucket { padding:12px; flex-direction:column; align-items:flex-start; }
+ .confirm-workspace .shipment-review__identity h3 { overflow-wrap:anywhere; }
+ .confirm-workspace .incoming-save button { width:100%; }
+}

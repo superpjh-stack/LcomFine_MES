@@ -2,28 +2,44 @@
 {% import "_macros.html" as ui %}
 {% import "_charts.html" as ch %}
 {% import "shp/_f.html" as f %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/production-reports.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
+<div class="incoming production-report">
 {{ ui.screen_head(screen.name) }}
 {{ f.notice(notice) }}
 
+<section class="panel"><h2>조회 조건</h2><p class="muted">작업일 기준으로 설비별 생산·양품·로스와 가동·정지 시간을 비교합니다. 시작일과 종료일을 모두 포함합니다.</p>
 <form class="filters" method="get" role="search" aria-label="조회 조건 — 기간 선택">
   {{ f.input("date_from", "시작일", form.date_from, type="date") }}
   {{ f.input("date_to", "종료일", form.date_to, type="date") }}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button></div>
+  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button><a class="btn btn-ghost" href="{{ nav.path_of('PRP-020') }}">초기화</a></div>
 </form>
+</section>
+{% if not notice %}<p class="muted report-scope">조회 기간: {{ form.date_from }} ~ {{ form.date_to }} · 양끝 날짜 포함</p>{% endif %}
 
+{% if not notice %}
+<div class="kpis">
+{% for key,label in [('produced_qty','생산 수량'),('good_qty','양품 수량'),('loss_qty','로스 수량')] %}
+{% set values = rows | map(attribute=key) | reject('none') | list %}
+{{ ch.kpi_tile(key, label, values | sum if values else none, digits=3, note='조회 기간의 기록된 수량 합계') }}
+{% endfor %}
+{{ ch.kpi_tile('entries', '일보가 있는 설비', rows | selectattr('entries') | list | length, unit='대') }}
+</div>
+<p class="report-note">로스율은 산식이 정해지지 않아 미확정입니다. 생산·양품·로스의 기록 수량으로 비교하세요. 여러 제품을 합산한 수량이므로 제품 단위 차이에도 유의하세요.</p>
+{% if not (rows | selectattr('entries') | list) %}<section class="panel">{{ ui.empty('조회 기간에 등록된 생산일보가 없습니다. 기간을 바꾸거나 일보 등록 여부를 확인하세요.') }}</section>{% endif %}
+{% endif %}
 {% if rows %}
 {% set gl_rows = [] %}{% for r in rows %}{% set _ = gl_rows.append({"label": r.equipment_name or r.equipment_code, "parts": [{"label": "양품", "value": r.good_qty}, {"label": "로스", "value": r.loss_qty}]}) %}{% endfor %}
 {% call ch.grid() %}
 {{ ch.chart_panel("good_by_equipment", "설비별 양품 수량", series, "설비", "양품 수량", kind="hbar", sort=true) }}
 <section class="panel viz-panel">
-  <header class="viz-panel__head"><h2>설비별 양품 · 로스</h2><span class="viz-panel__sub">막대 길이 = 생산 수량</span></header>
-  {% if rows | selectattr("good_qty") | list %}{{ ch.stacked(gl_rows, ["양품", "로스"], "설비", "good_loss") }}{% else %}{{ ui.empty() }}{% endif %}
+  <header class="viz-panel__head"><h2>설비별 양품 · 로스</h2><span class="viz-panel__sub">막대 길이 = 양품 + 로스</span></header>
+  {% if (rows | selectattr("good_qty") | list) or (rows | selectattr("loss_qty") | list) %}{{ ch.stacked(gl_rows, ["양품", "로스"], "설비", "good_loss") }}{% else %}{{ ui.empty("표시할 양품·로스 수량이 없습니다. 0 또는 미입력 여부는 아래 표에서 확인하세요.") }}{% endif %}
 </section>
 {% endcall %}
 {% endif %}
 <section class="panel panel--grid">
-  <h2>기계별 생산 · 로스 통계 <small class="muted">로스율 {{ ui.undecided(loss_decision, "로스율 산식 미정 — 원 수량으로 판단") }}</small></h2>
+  <h2>설비별 생산·로스 상세</h2><p class="report-table-note muted">시간 단위: 분 · 0은 기록된 값, 미수집은 기록이 없는 값입니다. 설비별 지시 수에는 같은 지시가 중복될 수 있습니다.</p>
   {% if rows %}
   <div class="grid-wrap"><table class="grid">
     <thead><tr><th>설비 코드</th><th>설비</th><th class="num">지시 수</th><th class="num">일보 행</th><th class="num">생산</th><th class="num">양품</th><th class="num">로스</th><th>로스율</th><th class="num">가동(분)</th><th class="num">정지(분)</th></tr></thead>
@@ -42,4 +58,5 @@
   {% else %}{{ ui.empty() }}{% endif %}
 </section>
 {% call ui.basis() %}생산 로스율 {{ ui.undecided(loss_decision) }} — 산식이 정해지지 않아 생산 · 양품 · 로스 원 수량을 보입니다{% endcall %}
+</div>
 {% endblock %}

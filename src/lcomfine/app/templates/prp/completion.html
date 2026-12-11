@@ -2,24 +2,30 @@
 {% import "_macros.html" as ui %}
 {% import "_charts.html" as ch %}
 {% import "shp/_f.html" as f %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/production-reports.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
+<div class="incoming production-report">
 {% set cust_opts = [] %}{% for cu in customers %}{% set _ = cust_opts.append((cu.id, cu.customer_code ~ " · " ~ cu.customer_name)) %}{% endfor %}
 {{ ui.screen_head(screen.name) }}
 {{ f.notice(notice) }}
 
+<section class="panel"><h2>조회 조건</h2><p class="muted">제품 입고일 기준으로 거래처·제품별 입고 수량을 집계합니다. 취소된 입고는 제외하며, 일부 입고도 포함합니다.</p>
 <form class="filters" method="get" role="search" aria-label="조회 조건 — 기간·거래처 조건">
   {{ f.input("date_from", "시작일", form.date_from, type="date") }}
   {{ f.input("date_to", "종료일", form.date_to, type="date") }}
   {{ f.select("customer", "거래처", cust_opts, form.customer) }}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button></div>
+  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button><a class="btn btn-ghost" href="{{ nav.path_of('PRP-030') }}">초기화</a></div>
 </form>
+</section>
+{% if not notice %}<p class="muted report-scope">조회 기간: {{ form.date_from }} ~ {{ form.date_to }} · 양끝 날짜 포함</p>{% endif %}
 
 {% if data %}
 <div class="kpis">
-  {{ ch.kpi_tile("", "완료 수량", data.total.qty if data.total.receipts else none, digits=3) }}
-  {{ ch.kpi_tile("", "제품 입고 건수", data.total.receipts or none, unit="건") }}
-  {{ ch.kpi_tile("", "완료 지시 수", data.total.work_orders if data.total.receipts else none, unit="건") }}
+  {{ ch.kpi_tile("", "완료 수량", data.total.qty, digits=3, text="내역 없음" if not data.total.receipts else "", note="취소 제외 · 제품 입고 수량") }}
+  {{ ch.kpi_tile("", "제품 입고 건수", data.total.receipts, unit="건") }}
+  {{ ch.kpi_tile("", "입고된 지시 수", data.total.work_orders, unit="건") }}
 </div>
+<p class="report-note">완료 수량은 제품 입고 수량입니다. 입고된 지시 수는 일부라도 입고된 생산지시 수이며, 지시 전체 완료를 뜻하지 않습니다. 여러 제품을 합산한 수량이므로 제품별 내역을 함께 확인하세요.</p>
 {% set top_s = [] %}{% for r in (data.rows | sort(attribute="qty", reverse=true))[:10] %}{% set _ = top_s.append({"label": r.customer_name ~ " · " ~ r.item_name, "value": r.qty}) %}{% endfor %}
 {% call ch.grid() %}
 {{ ch.chart_panel("monthly_qty", "월별 완료 수량", series, "월", "완료 수량") }}
@@ -29,7 +35,7 @@
   <h2>완료 수량 집계 <small class="muted">{{ data.rows | length }}행</small></h2>
   {% if data.rows %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>거래처</th><th>제품 코드</th><th>제품</th><th class="num">지시 수</th><th class="num">입고 건수</th><th class="num">완료 수량</th></tr></thead>
+    <thead><tr><th>거래처</th><th>제품 코드</th><th>제품</th><th class="num">입고된 지시 수</th><th class="num">입고 건수</th><th class="num">완료 수량</th></tr></thead>
     <tbody>
     {% for r in data.rows %}
     <tr data-customer="{{ r.customer_id }}">
@@ -39,7 +45,8 @@
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% else %}{{ ui.empty("조회 조건에 맞는 제품 입고가 없습니다. 기간·거래처를 확인하거나 조회 조건을 초기화하세요.") }}{% endif %}
 </section>
 {% endif %}
+</div>
 {% endblock %}

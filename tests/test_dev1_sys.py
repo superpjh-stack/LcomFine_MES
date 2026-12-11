@@ -182,7 +182,7 @@ def lp():
 
 @pytest.mark.fn("F-SYS-041")
 def test_logs_four_tabs_200_and_empty_is_uncollected(lp):
-    """탭 4 전부 200 · 내 접두로 거르면 행 0 → 「미수집」 · 원본 표 이름이 화면에 적힌다 · 틀린 구분값 422 · 없앤 탭(ai · dq — D-529) 422."""
+    """탭 4 전부 200 · 내 접두로 거르면 행 0 → 빈 결과 안내 · 원본 표 이름이 화면에 적힌다 · 틀린 구분값 422 · 없앤 탭(ai · dq — D-529) 422."""
     from lcomfine.app.routers import sys as sysr
 
     assert sysr.LOG_TABS == ("access", "change", "erp", "sso")
@@ -191,7 +191,7 @@ def test_logs_four_tabs_200_and_empty_is_uncollected(lp):
                        ("sso", "sys_access_log")):
         r = c.get("/sys/logs", params={"tab": tab, "login": lp})
         assert r.status_code == 200, (tab, r.text[:300])
-        assert "미수집" in r.text and f"<code>{table}" in r.text
+        assert "조회 조건에 맞는 로그가 없습니다" in r.text and f"<code>{table}" in r.text
     assert c.get("/sys/logs", params={"tab": "erp", "log_type": "삭제"}).status_code == 422
     assert c.get("/sys/logs", params={"tab": "sso", "log_type": "모름"}).status_code == 422
     assert c.get("/sys/logs", params={"tab": "erp", "date_from": "2026-13-45"}).status_code == 422
@@ -227,7 +227,7 @@ def test_logs_erp_tab_shows_batches_and_replacement(lp):
     assert f"{lp}B1" not in r.text and f"{lp}B2" in r.text
     # 기간 필터 — 업로드 일시(오늘) 밖이면 0
     r = c.get("/sys/logs", params={"tab": "erp", "login": lp, "date_to": "1979-12-31"})
-    assert "미수집" in r.text and f"{lp}B2" not in r.text
+    assert "조회 조건에 맞는 로그가 없습니다" in r.text and f"{lp}B2" not in r.text
     # 화면은 쓰지 않는다 — 회차 상태 그대로
     assert conn.q("select status from erp_upload_batch where batch_no like %s order by round_no", (lp + "%",)) == \
         [{"status": "교체"}, {"status": "반영"}]
@@ -235,10 +235,10 @@ def test_logs_erp_tab_shows_batches_and_replacement(lp):
 
 @pytest.mark.fn("F-SYS-041")
 def test_logs_sso_tab_uncollected_until_w4(lp):
-    """SSO 탭 — `sys_access_log` 구분 SSO 행만. W4 전엔 행 0 = 「미수집」(0 으로 지어내지 않는다) · 행을 넣으면 사용자·시각·성공 여부가 보인다."""
+    """SSO 탭 — `sys_access_log` 구분 SSO 행만. W4 전엔 행 0 = 빈 결과 안내 · 행을 넣으면 사용자·시각·성공 여부가 보인다."""
     c = client("admin")
     r = c.get("/sys/logs", params={"tab": "sso", "login": lp})
-    assert r.status_code == 200 and "미수집" in r.text and 'data-log-tab="sso" data-n="0"' in r.text
+    assert r.status_code == 200 and "조회 조건에 맞는 로그가 없습니다" in r.text and 'data-log-tab="sso" data-n="0"' in r.text
     if not conn.q1("select count(*) as n from sys_access_log where log_type = 'SSO'")["n"]:
         assert "미수집" in c.get("/sys/logs", params={"tab": "sso"}).text
     with conn.tx() as cur:

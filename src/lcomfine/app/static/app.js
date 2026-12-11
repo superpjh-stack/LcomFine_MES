@@ -658,6 +658,7 @@
   });
 
   document.querySelectorAll('select[name="stock_id"]').forEach(function (sel) {
+    if (sel.closest('[data-shipment-allocation]')) return;
     sel.addEventListener("change", function () {
       var row = sel.closest(".form-grid") || sel.closest("form");
       if (!row) return;
@@ -697,7 +698,7 @@
             var v = parseFloat(c.value);
             if (!isNaN(v) && v > 0) { sum += v; any = true; }
           });
-          if (any) defectTotal.value = String(Math.round(sum * 1000) / 1000);
+          defectTotal.value = any ? String(Math.round(sum * 1000) / 1000) : "0";
         });
       });
     }
@@ -1040,6 +1041,14 @@
     form.addEventListener("submit", function (e) { if (!chosen().length) { e.preventDefault(); say("불출할 LOT 을 먼저 찍어 주세요.", "bad"); input.focus(); } });
     update();
   }());
+
+  /* 바꾸면 바로 조회 — `<input|select data-autosubmit>` 은 값을 바꾸면 그 GET 폼을 제출한다(생산일보 일자 · 설비).
+     입력 중인 POST 폼에는 쓰지 않는다. 스크립트가 없으면 <noscript> 단추로 제출한다. */
+  document.addEventListener("change", function (e) {
+    var el = e.target.closest ? e.target.closest("[data-autosubmit]") : null;
+    if (!el || !el.form || (el.form.method || "get").toLowerCase() !== "get" || !el.value) return;
+    if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit();
+  });
 
   /* 인쇄 단추 — `<button data-print>` */
   document.querySelectorAll("[data-print]").forEach(function (b) { b.addEventListener("click", function () { window.print(); }); });

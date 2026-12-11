@@ -229,7 +229,7 @@ def test_upload_screen_shows_live_batch_errors_and_preview_writes_nothing(c, w):
     html = c["ac"].post("/col/uploads", data={"action": "preview", "period_from": "1991-06-01", "period_to": "1991-06-30"},
                         files={"file": ("p.xlsx", xlsx([row(w.code, "1991-06-10", "5", "0"), row(w.unmapped, "1991-06-11", "5", "0")]), XLSX)},
                         headers={"Accept": "text/html"})
-    assert html.status_code == 200 and "반영하지 않았다" in html.text and 'data-row="3"' in html.text and w.unmapped in html.text
+    assert html.status_code == 200 and "아직 반영 안 됨" in html.text and 'data-row="3"' in html.text and w.unmapped in html.text
 
 
 # ── F-COL-021 업로드 이력 ─────────────────────────────────────────────────

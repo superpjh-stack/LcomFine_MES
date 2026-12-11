@@ -3,58 +3,71 @@
 {% import "_charts.html" as ch %}
 {% import "shp/_f.html" as f %}
 {% import "col/_c.html" as c %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/collections.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
+<div class="incoming collections">
 {% set cust_opts = [] %}{% for cu in customers %}{% set _ = cust_opts.append((cu.id, cu.customer_code ~ " · " ~ cu.customer_name)) %}{% endfor %}
+{% set method_names = {} %}{% for m in methods %}{% set _ = method_names.update({m.method: m.method ~ (" · " ~ m.code_name if m.code_name else "")}) %}{% endfor %}
 {% set m_opts = [] %}{% for m in methods %}{% set _ = m_opts.append((m.method, m.method ~ (" · " ~ m.code_name if m.code_name else ""))) %}{% endfor %}
 {% call ui.screen_head(screen.name) %}{% if data %}{{ c.asof_chip(data.asof) }}{% endif %}
-  {% if data %}<a class="btn" href="?date_from={{ form.date_from }}&amp;date_to={{ form.date_to }}&amp;customer={{ form.customer }}&amp;method={{ form.method | urlencode }}&amp;format=xlsx">엑셀</a>{% endif %}
+  {% if data %}<a class="btn btn-primary" href="?date_from={{ form.date_from }}&amp;date_to={{ form.date_to }}&amp;customer={{ form.customer }}&amp;method={{ form.method | urlencode }}&amp;format=xlsx">조회 결과 엑셀 다운로드</a>{% endif %}
 {% endcall %}
 {{ f.notice(notice) }}
 
+<section class="panel"><h2>조회 조건</h2><p class="muted">현재 반영 중인 ERP 업로드의 정상 행을 조회합니다. 기본 기간은 ERP 업로드 기준일이 속한 달입니다.</p>
 <form class="filters" method="get" role="search" aria-label="조회 조건 — 기간·거래처·수단 조건">
   {{ f.input("date_from", "시작일", form.date_from, type="date") }}
   {{ f.input("date_to", "종료일", form.date_to, type="date") }}
   {{ f.select("customer", "거래처", cust_opts, form.customer) }}
-  {{ f.select("method", "수단", m_opts, form.method) }}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button></div>
+  {{ f.select("method", "수금수단", m_opts, form.method) }}
+  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button><a class="btn btn-ghost" href="{{ nav.path_of('COL-040') }}">초기화</a></div>
 </form>
+</section>
 {% if data %}
+<section class="panel">
+<h2>조회 결과 <small class="muted">{{ form.date_from }} ~ {{ form.date_to }}</small></h2>
 <div class="kpis">
-  {{ ch.kpi_tile("", "수금액 합", data.total.collected_amount, unit="원", note=("" if data.fields.collected_amount else "열 미매핑 — 미확정 (" ~ decision ~ ")")) }}
-  {{ ch.kpi_tile("", "매출액 합", data.total.sales_amount, unit="원", note=("" if data.fields.sales_amount else "열 미매핑 — 미확정 (" ~ decision ~ ")")) }}
-  {{ ch.kpi_tile("", "행", data.total.rows or none, unit="행") }}
+  {% for key,label in [('collected_amount','수금액 합계'),('sales_amount','매출액 합계')] %}
+  {{ ch.kpi_tile(key, label, data.total[key], unit="원", text=('미확정' if not data.fields[key] else ('내역 없음' if not data.rows else '값 없음')) if data.total[key] is none else '', note=('ERP 열 연결이 필요합니다' if not data.fields[key] else '표시된 내역 기준')) }}
+  {% endfor %}
+  {{ ch.kpi_tile("rows", "조회 내역", data.total.rows, unit="행", note="최대 5,000행 표시 · 엑셀도 같은 내역") }}
 </div>
+<p class="muted form-note">금액 단위: 원 · 0은 실제 금액이 0인 경우입니다. ‘미확정’은 ERP 열이 연결되지 않은 상태이며, ‘값 없음’ 또는 ‘—’는 금액이 제공되지 않은 상태입니다.</p>
+{% if not data.fields.collected_amount or not data.fields.sales_amount %}<p class="collections-notice">금액 열 연결을 확인하세요. {% if screen_visible('COL-010') %}<a href="{{ nav.path_of('COL-010') }}">ERP 업로드에서 열 매핑 확인</a>{% endif %}</p>{% endif %}
+{% if data.rows | length >= 5000 %}<p class="collections-notice">조회 내역과 금액 합계는 최대 5,000행 기준입니다. 수금수단별 집계는 조회 조건에 해당하는 전체 행 기준이므로 차이가 날 수 있습니다. 기간이나 거래처를 좁혀 조회하세요.</p>{% endif %}
+</section>
 {% call ch.grid() %}
-{{ ch.chart_panel("by_method", "수단별 수금액", series, "수단", "수금액", kind=("donut" if (series | length) <= 6 else "hbar"), sub="원") }}
+{{ ch.chart_panel("by_method", "수단별 수금액", series, "수단", "수금액", kind="hbar", sub="전체 조회 조건 기준 · 원") }}
 <section class="panel panel--grid">
-  <h2>수단별 <small class="muted">행 · 수금액</small></h2>
+  <h2>수금수단별 집계 <small class="muted">전체 조회 조건 기준</small></h2>
   {% if data.by_method %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>수단</th><th class="num">행</th><th class="num">수금액</th></tr></thead>
-    <tbody>{% for m in data.by_method %}<tr><td>{{ m.method | txt("(수단 없음)") }}</td><td class="num">{{ m.rows | num }}</td><td class="num">{{ m.collected_amount | num }}</td></tr>{% endfor %}</tbody>
+    <thead><tr><th>수금수단</th><th class="num">행 수</th><th class="num">수금액 (원)</th></tr></thead>
+    <tbody>{% for m in data.by_method %}<tr><td>{{ method_names.get(m.method, m.method) | txt("수단 미입력") }}</td><td class="num">{{ m.rows | num }}</td><td class="num">{{ m.collected_amount | num if m.collected_amount is not none else '—' }}</td></tr>{% endfor %}</tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% else %}{{ ui.empty("조회 조건에 맞는 수금 내역이 없습니다. 기간·거래처·수금수단을 확인하거나 조회 조건을 초기화하세요.") }}{% endif %}
 </section>
 {% endcall %}
 <section class="panel panel--grid">
-  <h2>일자별 수금 목록 <small class="muted">{{ data.rows | length }}행</small></h2>
+  <h2>일자별 수금 내역 <small class="muted">{{ data.rows | length }}행 · 금액 단위: 원</small></h2>
+  <p class="muted collections-table-note">거래일자 순으로 표시합니다. 어음 만기 ‘도래’는 오늘까지 만기일이 도달했다는 뜻이며, 미수·연체 여부를 뜻하지 않습니다. 잔액은 ERP 원본에 기재된 값입니다.</p>
   {% if data.rows %}
   <div class="grid-wrap grid-wrap--tall"><table class="grid">
-    <thead><tr><th>일자</th><th>ERP 거래처코드</th><th>거래처</th><th class="num">매출액</th><th class="num">수금액</th><th class="num">잔액</th><th>수단</th><th>어음 만기</th><th>만기 도래</th><th>회차</th></tr></thead>
+    <thead><tr><th>일자</th><th>거래처 / ERP 코드</th><th class="num">매출액</th><th class="num">수금액</th><th class="num">잔액</th><th>수금수단</th><th>어음 만기 / 상태</th><th>회차</th></tr></thead>
     <tbody>
     {% for r in data.rows %}
     <tr data-erp-code="{{ r.erp_code }}" data-customer="{{ r.customer_id | txt('') }}">
-      <td>{{ r.txn_date | dt }}</td><td><code>{{ r.erp_code }}</code></td><td>{{ r.customer_name | txt("미매핑") }}</td>
-      <td class="num">{{ r.sales_amount | num }}</td><td class="num">{{ r.collected_amount | num }}</td><td class="num">{{ r.balance_amount | num }}</td>
-      <td>{{ r.method | txt }}</td><td>{{ r.bill_due_date | dt }}</td>
-      <td>{% if r.bill_due == "도래" %}<span class="chip chip--warn">도래</span>{% elif r.bill_due == "예정" %}<span class="chip chip--muted">예정</span>{% else %}-{% endif %}</td>
+      <td>{{ r.txn_date | dt }}</td><td class="collections-customer">{{ r.customer_name | txt("미매핑") }}<div class="muted">ERP <code>{{ r.erp_code }}</code></div></td>
+      <td class="num">{{ r.sales_amount | num if r.sales_amount is not none else '—' }}</td><td class="num">{{ r.collected_amount | num if r.collected_amount is not none else '—' }}</td><td class="num">{{ r.balance_amount | num if r.balance_amount is not none else '—' }}</td>
+      <td>{{ method_names.get(r.method, r.method) | txt("수단 미입력") }}</td>
+      <td>{{ r.bill_due_date | dt }}<div>{% if r.bill_due == "도래" %}<span class="chip chip--warn">도래</span>{% elif r.bill_due == "예정" %}<span class="chip chip--muted">예정</span>{% endif %}</div></td>
       <td><code>{{ r.batch_no }}</code></td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% else %}{{ ui.empty("조회 조건에 맞는 수금 내역이 없습니다. 기간·거래처·수금수단을 확인하거나 조회 조건을 초기화하세요.") }}{% endif %}
 </section>
 {% endif %}
-{% call ui.basis() %}{{ ui.undecided(decision) }} ERP 엑셀 열 구성 — 매핑되지 않은 열은 비어 있음{% endcall %}
+</div>
 {% endblock %}

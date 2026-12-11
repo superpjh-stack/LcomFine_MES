@@ -1,8 +1,28 @@
 {% extends "base.html" %}{% import "_macros.html" as ui %}{% import "home/_forms.html" as f with context %}
-{% block body %}{% call ui.screen_head(screen.name) %}<span class="tag">파일 비저장 · 회차 보존</span>{% endcall %}
-{% call f.form_box('ERP 재무자료 검증','/mgt/financial-imports','F-MGT-041',enctype='multipart/form-data') %}
-{{ f.input('period_from','시작일',type='date',required=true) }}{{ f.input('period_to','종료일',type='date',required=true) }}{{ f.input('file','엑셀 파일',type='file',required=true) }}
-{% endcall %}
-<section class="panel panel--grid"><h2>업로드 회차 <small class="muted">{{ rows|length }}건</small></h2>{% if rows %}<div class="grid-wrap"><table class="grid"><thead><tr><th>기간</th><th>회차</th><th>파일</th><th>활성 필드</th><th>행/오류</th><th>상태</th><th>관리</th></tr></thead><tbody>
-{% for r in rows %}<tr><td>{{ r.period_from }}~{{ r.period_to }}</td><td>{{ r.round_no }}</td><td>{{ r.source_name }}</td><td>{{ r.fields|join(', ') }}</td><td>{{ r.row_count }}/{{ r.error_count }}</td><td><span class="chip chip--{{ 'ok' if r.status=='반영' else 'muted' }}">{{ r.status }}</span></td><td>{% if r.status=='검증' and fn_allowed.get('F-MGT-042') %}<form method="post" action="/mgt/financial-imports/{{ r.id }}"><button class="btn btn-sm btn-primary" data-confirm="이 회차를 활성 반영할까요?">반영</button></form>{% endif %}</td></tr>{% endfor %}
-</tbody></table></div>{% else %}{{ ui.empty('업로드 회차가 없습니다. 금액 지표는 연계 전입니다') }}{% endif %}</section>{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/management-workflows.css?v={{ asset_v }}"><script src="/static/management-workflows.js?v={{ asset_v }}" defer></script>{% endblock %}
+{% block body %}
+<div class="incoming management-workflow">
+{% set names={'order_amount':'수주매출','shipment_amount':'출하매출','standard_cost':'표준원가','actual_cost':'실제원가'} %}
+{{ ui.screen_head(screen.name) }}
+<section class="panel"><h2>재무자료 검증 업로드</h2>
+<p>기간과 엑셀 파일을 선택해 검증 회차를 만듭니다. 검증만으로 금액 지표에 반영되지 않으며, 아래 회차 목록에서 별도로 반영합니다.</p>
+{% if fn_allowed.get('F-MGT-041') %}
+<form method="post" action="/mgt/financial-imports" enctype="multipart/form-data" data-financial-upload>
+<div class="workflow-fields">{{ f.input('period_from','기준 기간 시작',period_from|default(''),type='date',required=true) }}{{ f.input('period_to','기준 기간 종료',period_to|default(''),type='date',required=true) }}</div>
+<label class="field workflow-file"><span>ERP 재무 엑셀 파일 *</span><input type="file" name="file" accept=".xlsx" required aria-describedby="financial-file-help financial-file-status"></label>
+<p class="muted" id="financial-file-help">.xlsx · 최대 20MB · 첫 번째 시트 · 수식 셀은 오류로 제외됩니다.</p><p id="financial-file-status" role="status">선택한 파일이 없습니다.</p>
+<button class="btn btn-primary" type="submit">파일 검증</button>
+</form>{% else %}<p class="muted">조회 권한으로 접속했습니다. 파일 검증 업로드는 담당 부서에서 진행합니다.</p>{% endif %}
+<details class="workflow-help"><summary>엑셀 열 구성 확인</summary><p>필수 열: <strong>기간 · 거래처 코드 · 품목 코드</strong></p><p>금액 열은 하나 이상 필요합니다: 수주매출 · 출하매출 · 표준원가 · 실제원가</p><p class="muted">기간은 YYYY-MM 형식이며, 거래처·품목 코드는 MES에 등록된 코드와 같아야 합니다. 각 행에는 금액 값이 하나 이상 있어야 합니다.</p></details>
+</section>
+{% if validation %}<section class="panel" id="financial-validation"><h2>검증 결과 — 회차 ID {{ validation.id }}</h2>
+<div class="kpis">{{ ui.kpi('읽은 행',validation.total) }}{{ ui.kpi('반영 가능한 행',validation.total-validation.error_count) }}{{ ui.kpi('제외된 오류 행',validation.error_count) }}</div>
+<p class="workflow-note">검증 회차를 저장했습니다. 아직 금액 지표에는 반영되지 않았습니다. 오류가 있다면 원본을 수정해 다시 검증하거나, 정상 행만 반영할지 확인하세요.</p>
+{% if validation.errors %}<div class="grid-wrap"><table class="grid"><thead><tr><th>엑셀 행</th><th>오류 사유</th></tr></thead><tbody>{% for r in validation.errors %}<tr data-error-row="{{ r.row_no }}"><td>{{ r.row_no }}</td><td class="workflow-wrap">{{ r.error }}</td></tr>{% endfor %}</tbody></table></div><p class="muted">오류 상세는 이번 검증 결과에서 최대 100행 표시합니다. 오류 행은 저장하지 않으므로 페이지를 떠나면 원본 파일을 다시 검증해야 상세를 확인할 수 있습니다.</p>{% else %}<p>오류가 없습니다. 아래 회차의 기간과 파일명을 확인한 뒤 반영하세요.</p>{% endif %}
+<a class="btn" href="#financial-batches">회차 확인하기</a></section>{% endif %}
+<section class="panel" id="financial-batches"><h2>업로드 회차 <small class="muted">최근 {{ rows|length }}건 · 최대 100건</small></h2>
+<p class="workflow-note">반영 시 정상 행만 금액 지표에 포함됩니다. 시작일·종료일이 같은 기존 반영 회차는 교체되며 이력은 보존됩니다. 오류 행은 제외됩니다.</p>
+{% if rows %}<div class="grid-wrap"><table class="grid"><thead><tr><th>기간 / 회차</th><th>파일 / 업로드 일시</th><th>금액 항목</th><th class="num">정상 / 전체 행</th><th class="num">오류 행</th><th>상태</th><th>관리</th></tr></thead><tbody>
+{% for r in rows %}<tr data-financial-batch="{{ r.id }}"><td>{{ r.period_from }} ~ {{ r.period_to }}<div class="muted">{{ r.round_no }}회차 · ID {{ r.id }}</div></td><td class="workflow-wrap">{{ r.source_name }}<div class="muted">{{ r.created_at|dt }}</div></td><td>{% for key in r.fields %}{{ names.get(key,key) }}{% if not loop.last %} · {% endif %}{% endfor %}</td><td class="num">{{ r.row_count-r.error_count }} / {{ r.row_count }}</td><td class="num">{{ r.error_count }}</td><td>{{ ui.chip(r.status) }}{% if r.status=='검증' %}<div class="muted">아직 미반영</div>{% elif r.status=='교체' %}<div class="muted">이전 기록</div>{% endif %}</td><td>{% if r.status=='검증' and fn_allowed.get('F-MGT-042') %}<form method="post" action="/mgt/financial-imports/{{ r.id }}"><button class="btn btn-sm btn-primary" data-confirm="{{ r.source_name }} · 정상 {{ r.row_count-r.error_count }}행을 반영할까요? 오류 {{ r.error_count }}행은 제외되며 같은 기간의 기존 반영 회차는 교체됩니다.">정상 행 반영</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}{{ ui.empty('업로드 회차가 없습니다. 엑셀 파일을 검증한 뒤 반영하면 금액 지표에 연결됩니다.') }}{% endif %}</section>
+</div>{% endblock %}

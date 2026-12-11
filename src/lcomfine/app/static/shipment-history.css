@@ -1,0 +1,11 @@
+.shipment-history .incoming-editor h3 { margin:24px 0 12px; }
+.shipment-history .filters .field { min-width:0; }
+.shipment-history .filters select { max-width:100%; }
+.shipment-history-notice { padding:12px 16px; background:var(--surface-subtle); border-left:3px solid var(--brand); border-radius:4px; }
+.shipment-adjustments { display:grid; gap:12px; }
+.shipment-adjustment { padding:16px; border:1px solid var(--line); border-radius:8px; min-width:0; }
+.shipment-adjustment header { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.shipment-adjustment p { overflow-wrap:anywhere; }
+.shipment-adjustment-reason { white-space:pre-wrap; margin-bottom:0; }
+.shipment-history-actions { display:flex; gap:8px; flex-wrap:wrap; }
+@media(max-width:700px) { .shipment-history .filters__go { width:100%; justify-content:flex-end; } }

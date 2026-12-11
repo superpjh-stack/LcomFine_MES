@@ -2,26 +2,33 @@
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
 {% import "trk/_stages.html" as st %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/customer-overview.css?v={{ asset_v }}"><script src="/static/customer-overview.js?v={{ asset_v }}" defer></script>{% endblock %}
 {% block body %}
+<div class="incoming customer-overview">
 {% set cust_opts = [] %}{% for c in customers %}{% set _ = cust_opts.append((c.id, c.customer_code ~ " · " ~ c.customer_name ~ ("" if c.use_yn == "Y" else " (사용 중지)"))) %}{% endfor %}
 {{ ui.screen_head(screen.name) }}
 
+<section class="panel"><h2>거래처 찾기</h2>
 <form class="filters" method="get" role="search" aria-label="조회 조건">
+  <label class="field" data-customer-search hidden><span>코드·이름 검색</span><input type="search" data-customer-query placeholder="거래처 코드 또는 이름" autocomplete="off"></label>
   {{ f.select("customer", "거래처", cust_opts, form.customer, required=true) }}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button></div>
-</form>
+  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button><a class="btn btn-ghost" href="{{ nav.path_of('TRK-030') }}">초기화</a></div>
+</form><p class="muted" data-customer-count role="status"></p>
+</section>
 
+{% if not picked %}<section class="panel">{{ ui.empty('거래처를 선택하고 조회하면 진행 주문·가용 재고·최근 출하·수금 현황을 함께 확인할 수 있습니다.') }}</section>{% endif %}
 {% if picked %}
 <section class="panel" data-customer="{{ picked.customer_code }}">
-  <h2><code>{{ picked.customer_code }}</code> {{ picked.customer_name }} <small class="muted">담당자 {{ picked.contact_name | txt }} · 연락처 {{ picked.phone | txt }}</small></h2>
+  <h2>{{ picked.customer_name }} <code>{{ picked.customer_code }}</code> {% if picked.use_yn != 'Y' %}<span class="chip chip--muted">사용 중지</span>{% endif %}</h2>
+  <p class="muted">담당자 <strong>{{ picked.contact_name | txt('미등록') }}</strong> · 연락처 <strong>{{ picked.phone | txt('미등록') }}</strong></p>
   <div class="kpis">
-    {{ ui.kpi("진행 중 주문", open_rows | length | num) }}
-    {{ ui.kpi("가용 재고 LOT", stock | length | num) }}
-    {{ ui.kpi("최근 출하", shipments | length | num) }}
+    {{ ui.kpi("조회된 진행 주문", open_rows | length | num) }}
+    {{ ui.kpi("가용 재고 내역", stock | length | num, "LOT·보관 위치별 행 수") }}
+    {{ ui.kpi("최근 출하 내역", shipments | length | num, "지시·확정·취소 포함 · 최대 20건") }}
     {% if receivable.status == "ok" %}
-    {{ ui.kpi("미수 잔액", receivable.receivable_amount | num, "ERP 업로드 기준일 " ~ (erp_asof | dt)) }}
+    {{ ui.kpi("미수 잔액", (receivable.receivable_amount | num) ~ " 원", "ERP 업로드 기준일 " ~ (erp_asof | dt)) }}
     {% elif receivable.decision %}
-    <div class="kpi"><span class="kpi__label">미수 잔액</span><strong class="kpi__value">{{ ui.undecided(receivable.decision) }}</strong>
+    <div class="kpi"><span class="kpi__label">미수 잔액</span><strong class="kpi__value">미확정</strong>
       <span class="kpi__note">ERP 업로드 기준일 {{ erp_asof | dt }}</span></div>
     {% else %}
     {{ ui.kpi("미수 잔액", none, "ERP 업로드 기준일 " ~ ((erp_asof | dt) if erp_asof else "미수집")) }}
@@ -29,38 +36,44 @@
   </div>
 </section>
 
-<section class="panel">
-  <h2>진행 중 주문</h2>
+<nav class="customer-overview-nav" aria-label="거래처 현황 바로가기"><a class="btn" href="#customer-orders">진행 주문</a><a class="btn" href="#customer-stock">가용 재고</a><a class="btn" href="#customer-shipments">최근 출하</a><a class="btn" href="#customer-collections">수금·미수</a></nav>
+<section class="panel" id="customer-orders">
+  <h2>진행 중 주문 <small class="muted">{{ open_rows | length }}건</small></h2>
+  <p class="muted">납기가 가까운 순 · 취소·출하 완료 제외 · 최대 500건의 의뢰에서 진행 주문을 표시합니다. 단계는 수량이 기록된 마지막 단계이며 전체 수량 완료를 뜻하지 않습니다.</p>
   {% if open_rows %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>의뢰번호</th><th>제품</th><th class="num">의뢰 수량</th><th>납기</th><th>단계</th><th class="num">남은 수량</th></tr></thead>
+    <thead><tr><th>의뢰번호</th><th>제품</th><th class="num">의뢰 수량</th><th>납기</th><th>마지막 기록 단계</th><th class="num">미출하 잔량</th></tr></thead>
     <tbody>
     {% for r in open_rows %}
-    <tr><td><a href="{{ nav.path_of('TRK-010') }}?request={{ r.request_no }}"><code>{{ r.request_no }}</code></a></td>
-      <td><code>{{ r.item_code }}</code> {{ r.item_name }}</td><td class="num">{{ r.qty | num(3) }}</td><td>{{ r.due_date | dt }}</td>
-      <td>{{ st.bar(r) }}</td><td class="num">{{ r.remaining | num(3) }}</td></tr>
+    <tr><td><a href="{{ nav.path_of('TRK-010') }}?request={{ r.request_no | urlencode }}"><code>{{ r.request_no }}</code></a></td>
+      <td><code>{{ r.item_code }}</code> {{ r.item_name }}</td><td class="num">{{ r.qty | num(3) }}</td><td>{{ r.due_date | dt }}<div>{{ ui.due_chip(r.d_day) }}</div></td>
+      <td>{{ r.current or "수량 기록 없음" }}</td><td class="num">{{ r.remaining | num(3) }}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% else %}{{ ui.empty("진행 중인 주문이 없습니다.") }}{% endif %}
 </section>
 
-<section class="panel">
+<section class="panel" id="customer-stock">
   <h2>가용 재고 <small class="muted">가용 = 현재고 − 할당</small></h2>
-  {{ ui.table([("item_code", "품목"), ("item_name", "제품"), ("lot_no", "LOT"), ("warehouse_code", "창고"), ("location_code", "위치"), {"key": "qty", "label": "현재고", "num": true}, {"key": "allocated_qty", "label": "할당", "num": true}, {"key": "available_qty", "label": "가용", "num": true}], stock) }}
+  <p class="muted">이 거래처가 의뢰한 제품의 가용 재고입니다. 거래처 전용으로 확보된 물량을 뜻하지 않습니다. 동일 LOT도 보관 위치에 따라 여러 행으로 표시됩니다.</p>
+  {% if stock %}{{ ui.table([("item_code", "품목"), ("item_name", "제품"), ("lot_no", "LOT"), ("warehouse_code", "창고"), ("location_code", "위치"), {"key": "qty", "label": "현재고", "num": true}, {"key": "allocated_qty", "label": "할당", "num": true}, {"key": "available_qty", "label": "가용", "num": true}], stock) }}{% else %}{{ ui.empty("해당 제품에 가용 재고가 없습니다.") }}{% endif %}
 </section>
 
-<section class="panel">
-  <h2>최근 출하</h2>
-  {{ ui.table([("shipment_no", "출하 번호"), ("request_no", "의뢰번호"), ("status", "상태"), ("due_date", "납기"), ("confirmed_at", "확정"), {"key": "qty", "label": "수량", "num": true}], shipments) }}
+<section class="panel" id="customer-shipments">
+  <h2>최근 출하 <small class="muted">최대 20건</small></h2><p class="muted">확정일 또는 등록일이 최근인 순입니다. 지시·확정·취소 상태를 함께 표시하며, 확정일이 없는 내역은 출하 완료로 보지 않습니다.</p>
+  {% if shipments %}<div class="grid-wrap"><table class="grid"><thead><tr><th>출하 번호 / 의뢰번호</th><th>상태</th><th>납기</th><th>확정 일시</th><th class="num">수량</th></tr></thead><tbody>
+  {% for r in shipments %}<tr><td><code>{{ r.shipment_no }}</code><div class="muted">{{ r.request_no | txt('연결된 의뢰 없음') }}</div></td><td>{{ ui.chip(r.status) }}</td><td>{{ r.due_date | dt }}</td><td>{{ r.confirmed_at | dt }}</td><td class="num">{{ r.qty | num(3) }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}{{ ui.empty('등록된 출하 내역이 없습니다.') }}{% endif %}
 </section>
 
-<section class="panel" data-receivable="{{ receivable.status }}" data-asof="{{ (erp_asof | dt) if erp_asof else '' }}">
+<section class="panel" id="customer-collections" data-receivable="{{ receivable.status }}" data-asof="{{ (erp_asof | dt) if erp_asof else '' }}">
   <h2>수금·미수 <small class="muted">ERP 업로드 기준일 {{ (erp_asof | dt) if erp_asof else "미수집" }}</small></h2>
+  <p class="muted">금액 단위: 원 · 미수 잔액 = ERP 매출 합계 − 수금 합계. 0원·미수집·미확정은 서로 다른 상태입니다.</p>
   <p class="muted form-note">{% if receivable.erp_codes %}ERP 거래처코드 {% for code in receivable.erp_codes %}<code>{{ code }}</code>{% if not loop.last %} · {% endif %}{% endfor %} · 반영 행 {{ receivable.rows | num }}{% else %}이 거래처에 매핑된 ERP 거래처코드가 없다{% endif %}</p>
   {% if receivable.status == "ok" %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th class="num">매출</th><th class="num">수금</th><th class="num">미수 잔액</th><th>마지막 거래일</th><th>ERP 업로드 기준일</th></tr></thead>
+    <thead><tr><th class="num">매출 (원)</th><th class="num">수금 (원)</th><th class="num">미수 잔액 (원)</th><th>마지막 거래일</th><th>ERP 업로드 기준일</th></tr></thead>
     <tbody><tr>
       <td class="num">{{ receivable.sales_amount | num }}</td><td class="num">{{ receivable.collected_amount | num }}</td>
       <td class="num"><strong>{{ receivable.receivable_amount | num }}</strong></td>
@@ -69,18 +82,18 @@
   </table></div>
   {% elif receivable.decision %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th class="num">매출</th><th class="num">수금</th><th class="num">미수 잔액</th><th>마지막 거래일</th><th>ERP 업로드 기준일</th></tr></thead>
+    <thead><tr><th class="num">매출 (원)</th><th class="num">수금 (원)</th><th class="num">미수 잔액 (원)</th><th>마지막 거래일</th><th>ERP 업로드 기준일</th></tr></thead>
     <tbody><tr>
-      <td class="num">{{ ui.undecided(receivable.decision) }}</td><td class="num">{{ receivable.collected_amount | num }}</td>
-      <td class="num">{{ ui.undecided(receivable.decision) }}</td>
+      <td class="num">미확정</td><td class="num">{{ receivable.collected_amount | num }}</td>
+      <td class="num">미확정</td>
       <td>{{ receivable.last_txn_date | dt }}</td><td>{{ erp_asof | dt }}</td>
     </tr></tbody>
   </table></div>
-  <p class="undecided">매출액 열이 매핑되지 않아 매출 · 미수 잔액을 낼 수 없습니다 — {{ ui.undecided(receivable.decision) }}. 수금 합만 보입니다.</p>
+  <p class="undecided">매출액 열이 연결되지 않아 매출·미수 잔액이 미확정입니다. 수금 합계만 확인할 수 있습니다.</p>
   {% else %}
-  {{ ui.empty(receivable.status) }}
+  {{ ui.empty("수금·미수 데이터가 아직 없습니다. ERP 코드 연결과 업로드 반영 여부를 확인하세요. 미수집은 잔액 0원을 뜻하지 않습니다.") }}
   {% endif %}
 </section>
 {% endif %}
-{% call ui.basis() %}ERP 수금현황 그대로 · 미수 잔액 = 매출 합 − 수금 합(가설 D-803) · 가용 재고 = 현재고 − 출하 할당{% endcall %}
+</div>
 {% endblock %}

@@ -1,0 +1,12 @@
+.customer-map .kpis { margin-top:16px; }
+.customer-map .form-grid { align-items:start; }
+.map-customer-choice { min-width:0; display:grid; gap:10px; }
+.map-customer-choice select { width:100%; min-width:0; }
+.map-customer-choice p { margin:0; }
+.map-context { padding:16px; border-left:3px solid var(--brand); background:var(--surface-subtle); overflow-wrap:anywhere; }
+.map-name { max-width:260px; white-space:normal; overflow-wrap:anywhere; }
+.customer-map #map-form,.customer-map #map-list { scroll-margin-top:110px; }
+@media(max-width:700px) { .customer-map .form-grid { grid-template-columns:minmax(0,1fr); } .customer-map .filters .field { min-width:0; } .customer-map .actions { flex-wrap:wrap; } }
+.customer-map .panel--grid > p { margin:16px 20px; }
+.customer-map .form-grid { grid-template-columns:repeat(2,minmax(0,1fr)) minmax(240px,2fr); }
+@media(max-width:700px) { .customer-map .form-grid { grid-template-columns:minmax(0,1fr); } }

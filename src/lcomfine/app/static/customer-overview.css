@@ -1,0 +1,8 @@
+.customer-overview .filters { display:flex; flex-wrap:wrap; gap:16px; }
+.customer-overview .filters .field { flex:1 1 260px; min-width:0; }
+.customer-overview .filters select { width:100%; max-width:100%; }
+.customer-overview h2 { overflow-wrap:anywhere; }
+.customer-overview-nav { display:flex; flex-wrap:wrap; gap:10px; }
+.customer-overview section[id] { scroll-margin-top:110px; }
+.customer-overview .kpi__value { overflow-wrap:anywhere; }
+@media(max-width:700px) { .customer-overview-nav .btn { flex:1 1 40%; } }

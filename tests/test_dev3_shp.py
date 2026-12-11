@@ -1,6 +1,7 @@
 # tests/test_dev3_shp.py — SHP 출하 (개발3): 출하 지시(할당 · 행 잠금) · 확정(판정 차단 · 재고 감소 · stock_move) · 반품·정정 · 이력.
 # 기준 데이터는 test_dev3_world.World 가 SQL 로 직접 만들고 지운다(다른 개발자 화면 · 시드에 기대지 않는다).
 import threading
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -248,7 +249,7 @@ def test_orders_screen_lists_and_prefills(c, w):
     assert r.status_code == 200 and w.request_no in r.text and "남은" in r.text and lot["lot_no"] in r.text
     assert c["sl"].get("/shp/orders", params={"request_no": "없는-번호"}).status_code == 422
     r = c["sl"].get("/shp/orders", params={"lot": lot["lot_no"]})
-    assert r.status_code == 200 and f'<option value="{lot["stock_id"]}" selected>' in r.text
+    assert r.status_code == 200 and re.search(rf'<option value="{lot["stock_id"]}"[^>]* selected>', r.text)
     assert c["sl"].get("/shp/orders", params={"lot": "없는-LOT"}).status_code == 422
     assert c["sl"].get("/shp/orders", params={"due_from": "2026-13-40"}).status_code == 422
     assert c["sl"].get("/shp/orders", params={"edit": "999999999999"}).status_code == 404
@@ -371,10 +372,11 @@ def test_history_groups_adjust_rows_under_original(c, w):
     r = c["ac"].get("/shp/history", params={"date_from": today, "date_to": today, "customer": str(w.customer_id),
                                             "item": str(w.item_id)})
     assert r.status_code == 200 and no in r.text
+    r = c["ac"].get("/shp/history", params={"no": no, "detail": oid})
     assert f'data-adjust-of="{no}"' in r.text and "파손 반품 (예시)" in r.text
     assert r.text.index(no) < r.text.index("파손 반품 (예시)")
     r = c["ac"].get("/shp/history", params={"customer": str(w.customer_id), "date_from": "2000-01-01", "date_to": "2000-01-02"})
-    assert r.status_code == 200 and f"<code>{no}</code>" not in r.text and "미수집" in r.text
+    assert r.status_code == 200 and f"<code>{no}</code>" not in r.text and "조회 조건에 맞는 확정 출하가 없습니다" in r.text
     assert c["ac"].get("/shp/history", params={"date_from": "nope"}).status_code == 422
     assert login("ds").get("/shp/history").status_code == 403
     assert conn.q1("select count(*) n from stock_move where ref_table = 'shipment_order' and ref_id = %s", (oid,))["n"] == 1

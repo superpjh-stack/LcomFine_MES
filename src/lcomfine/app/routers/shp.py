@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -207,6 +208,8 @@ def orders_screen(request: Request, customer: str | None = None, status: str | N
                                           from production_request q join customer c on c.id = q.customer_id
                                           join item i on i.id = q.item_id
                                          where q.status <> '취소' order by q.id desc limit 200""")}
+    filters = {k: v for k, v in form.items() if v}
+    ctx["status_links"] = {s: P_ORDERS + "?" + urlencode({**filters, "status": s}) for s in ("", "지시", "확정", "취소")}
     if edit is not None:
         oid = _path_id(edit)
         o = conn.q1("""select o.*, c.customer_code, c.customer_name, q.request_no
@@ -216,6 +219,7 @@ def orders_screen(request: Request, customer: str | None = None, status: str | N
             raise http.not_found()
         o["lines"] = _order_lines([oid]).get(oid, [])
         ctx["edit"] = o
+        ctx["slots"] = max(LINE_SLOTS, len(o["lines"]))
     try:
         cid = _opt_id(customer, "거래처")
         f = _date(due_from, "납기 시작", required=False)
@@ -249,6 +253,9 @@ def orders_screen(request: Request, customer: str | None = None, status: str | N
         return _bad_request_screen(request, "shp/orders.html", ctx, "SHP-010", exc)
     edit_ids = [ln["stock_id"] for ln in ctx["edit"]["lines"] if ln["stock_id"]] if ctx["edit"] else []
     ctx["stock"] = _available_stock(ctx["prefill"]["item_id"] if ctx["prefill"] else None, edit_ids)
+    own_allocations = {ln["stock_id"]: ln["qty"] for ln in ctx["edit"]["lines"]} if ctx["edit"] else {}
+    for stock in ctx["stock"]:
+        stock["assignable"] = stock["available"] + own_allocations.get(stock["id"], Decimal(0))
     rows = conn.q(
         """select o.id, o.shipment_no, o.status, o.due_date, o.confirmed_at, o.created_at, o.note,
                   c.customer_code, c.customer_name, q.request_no,
@@ -437,16 +444,20 @@ def confirm_screen(request: Request, no: str | None = None,
     if review_id:
         review_key = _path_id(review_id)
         review = next((r for r in pending if r["id"] == review_key), None)
-    elif q and len(pending) == 1:
+    elif q and len(pending) == 1 and request.query_params.get("overview") != "1":
         review = pending[0]
     counts = {"all": len(pending), "ready": sum(r["ready"] for r in pending),
               "blocked": sum(not r["ready"] for r in pending)}
     if readiness:
         pending = [r for r in pending if r["ready"] == (readiness == "ready")]
+    adjust_id = request.query_params.get("adjust")
+    adjustment = next((r for r in confirmed if str(r["id"]) == adjust_id), None) if adjust_id else None
+    list_url = request.url.remove_query_params(["review", "adjust"]).include_query_params(overview="1").replace(fragment="confirm-targets")
     return templating.render(request, "shp/confirm.html",
                              {"pending": pending, "confirmed": confirmed, "lines": lines, "form": {"no": q or ""},
                               "adjust_kinds": ADJUST_KINDS, "readiness": readiness, "counts": counts,
-                              "review": review, "review_missing": bool(review_id and not review)},
+                              "review": review, "review_missing": bool(review_id and not review),
+                              "adjustment": adjustment, "adjustment_missing": bool(adjust_id and not adjustment), "list_url": list_url},
                              screen_id="SHP-020")
 
 
@@ -570,11 +581,14 @@ def history_screen(request: Request, date_from: str | None = None, date_to: str 
     form = {"date_from": date_from or "", "date_to": date_to or "", "customer": customer or "", "item": item or "",
             "no": (no or "").strip()}
     ctx: dict = {"form": form, "customers": _customers(), "rows": [], "lines": {}, "adjusts": {}, "notice": None,
+                 "selected": None, "selection_missing": False, "counts": {"확정 출하": 0, "반품 기록": 0, "정정 기록": 0},
                  "items": conn.q("select id, item_code, item_name from item where item_type = '제품' order by item_code"),
                  "trace_path": nav.path_of("LOT-020")}
     try:
         f = _date(date_from, "확정일 시작", required=False)
         t = _date(date_to, "확정일 끝", required=False)
+        if f and t and f > t:
+            raise http.validation_error("확정일 끝은 시작일과 같거나 이후여야 합니다")
         cid = _opt_id(customer, "거래처")
         iid = _opt_id(item, "품목")
     except HTTPException as exc:   # 조회 조건 오류(422)만 화면으로 되그린다 — 그 밖은 그대로 올린다
@@ -603,5 +617,16 @@ def history_screen(request: Request, date_from: str | None = None, date_to: str 
                              from shipment_adjust a left join product_lot p on p.id = a.product_lot_id
                             where a.shipment_order_id = any(%s) order by a.id""", (ids,)):
             adjusts.setdefault(a["shipment_order_id"], []).append(a)
-    ctx.update(rows=rows, lines=_order_lines(ids), adjusts=adjusts)
+    filters = {k: v for k, v in form.items() if v}
+    list_url = P_HISTORY + ("?" + urlencode(filters) if filters else "")
+    detail = request.query_params.get("detail", "")
+    selected = next((r for r in rows if str(r["id"]) == detail), None)
+    for row in rows:
+        row["detail_url"] = P_HISTORY + "?" + urlencode({**filters, "detail": row["id"]}) + "#shipment-history-detail"
+        row["return_count"] = sum(a["kind"] == "반품" for a in adjusts.get(row["id"], []))
+        row["correction_count"] = sum(a["kind"] == "정정" for a in adjusts.get(row["id"], []))
+    ctx.update(rows=rows, lines=_order_lines(ids), adjusts=adjusts, selected=selected,
+               list_url=list_url, selection_missing=bool(detail and not selected),
+               counts={"확정 출하": len(rows), "반품 기록": sum(r["return_count"] for r in rows),
+                       "정정 기록": sum(r["correction_count"] for r in rows)})
     return templating.render(request, "shp/history.html", ctx, screen_id="SHP-030")

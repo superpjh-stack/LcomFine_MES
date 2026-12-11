@@ -1,15 +1,18 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/system-screens.css?v={{ asset_v }}"><script src="/static/system-screens.js?v={{ asset_v }}" defer></script>{% endblock %}
 {% block body %}
+<div class="incoming system-screen system-roles">
 {% call ui.screen_head(screen.name) %}
   {% if fn_allowed.get("F-SYS-021") %}<button type="submit" form="roles-form" class="btn btn-primary" data-confirm="권한을 저장할까요? 다음 요청부터 반영됩니다.">저장</button>{% endif %}
 {% endcall %}
 <div class="kpis">
-  {{ ui.kpi("권한 칸", counts["전체"] | num) }}{{ ui.kpi("W 칸", counts.W | num) }}{{ ui.kpi("R 칸", counts.R | num) }}
+  {{ ui.kpi("권한 칸", counts["전체"] | num) }}{{ ui.kpi("등록·수정 권한 (W)", counts.W | num) }}{{ ui.kpi("조회 권한 (R)", counts.R | num) }}
   {{ ui.kpi("기본값과 다른 칸", changed | num, "기본 매트릭스 대비") }}
 </div>
 
+<section class="panel"><h2>권한 확인</h2><p>W: 등록·수정 및 조회 · R: 조회만 · 접근 불가: 메뉴가 보이지 않음. 별표(*)는 시스템 기본값과 다른 설정입니다.</p><p class="system-note">저장하면 다음 요청부터 권한이 반영됩니다. 검색으로 숨긴 화면의 설정도 함께 저장되며, 검색은 권한값을 바꾸지 않습니다.</p><div class="filters"><label class="field field--grow"><span>화면 검색</span><input type="search" data-permission-query placeholder="화면 이름 또는 ID"></label><label><input type="checkbox" data-permission-changed> 이번에 변경한 화면만</label><button class="btn" type="button" data-permission-reset>검색 초기화</button></div><p data-permission-count role="status" class="muted"></p><p data-permission-pending role="status">아직 변경한 항목이 없습니다.</p></section>
 <form method="post" action="/sys/roles" id="roles-form" style="display:contents">
 <section class="panel">
   <h2>역할 목록</h2>
@@ -28,18 +31,18 @@
 <section class="panel panel--grid">
   <h2>화면 × 부서 권한</h2>
   <div class="grid-wrap grid-wrap--tall"><table class="grid grid--matrix plain">
-    <thead><tr><th>화면</th>{% for r in roles %}<th class="c" title="{{ r.name }}">{{ r.code }}</th>{% endfor %}</tr></thead>
+    <thead><tr><th>화면</th>{% for r in roles %}<th class="c" title="{{ r.name }}">{{ r.name }}<br><small>{{ r.code }}</small></th>{% endfor %}</tr></thead>
     <tbody>
     {% for m in matrix %}
-    <tr>
+    <tr data-permission-row>
       <th scope="row"><code>{{ m.screen.screen_id }}</code> {{ m.screen.name }}</th>
       {% for c in m.cells %}
       <td class="c"{% if c.changed %} title="기본값 {{ c.default or '없음' }}"{% endif %}>
         {% if fn_allowed.get("F-SYS-021") %}
         <select name="cell:{{ c.role }}:{{ m.screen.screen_id }}" aria-label="{{ m.screen.screen_id }} {{ c.role }}">
-          <option value=""{% if not c.level %} selected{% endif %}>·</option>
-          <option value="R"{% if c.level == "R" %} selected{% endif %}>R</option>
-          <option value="W"{% if c.level == "W" %} selected{% endif %}>W</option>
+          <option value=""{% if not c.level %} selected{% endif %}>접근 불가</option>
+          <option value="R"{% if c.level == "R" %} selected{% endif %}>R · 조회</option>
+          <option value="W"{% if c.level == "W" %} selected{% endif %}>W · 등록·수정</option>
         </select>{% if c.changed %} <b aria-label="기본값과 다름">*</b>{% endif %}
         {% else %}{{ c.level or "·" }}{% endif %}
       </td>
@@ -53,5 +56,7 @@
 <div class="actions"><button type="submit" class="btn btn-primary" data-confirm="권한을 저장할까요? 다음 요청부터 반영됩니다.">저장</button></div>
 {% endif %}
 </form>
-{% call ui.basis() %}W = 등록 · 수정 · R = 조회만 · · = 메뉴에 안 보임 · 기본값과 다른 칸에 * · 저장하면 다음 요청부터 반영 · 시드를 다시 돌리면 매트릭스 기본값으로 되돌아갑니다{% endcall %}
+<details class="panel"><summary>운영 참고</summary><p class="muted">시드를 다시 돌리면 매트릭스 기본값으로 되돌아갑니다.</p></details>
+
+</div>
 {% endblock %}

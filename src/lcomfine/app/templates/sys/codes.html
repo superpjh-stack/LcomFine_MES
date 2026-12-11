@@ -1,19 +1,26 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/system-screens.css?v={{ asset_v }}"><script src="/static/system-screens.js?v={{ asset_v }}" defer></script>{% endblock %}
 {% block body %}
+<div class="incoming system-screen system-codes">
 {% set g_opts = [] %}{% for g in groups %}{% set _ = g_opts.append((g, g)) %}{% endfor %}
 {% call ui.screen_head(screen.name) %}
   {% if fn_allowed.get("F-SYS-031") and not edit %}<a class="btn btn-primary" href="#code-form">＋ 공통코드 등록</a>{% endif %}
 {% endcall %}
 
+<section class="panel"><h2>공통코드 찾기</h2>
 <form class="filters" method="get" role="search" aria-label="조회 조건">
+  <label class="field field--grow"><span>코드·이름 검색</span><input type="search" name="q" value="{{ form.q }}" placeholder="코드 값·이름·비고"></label>
+  {{ f.select("use","사용 여부",[("Y","사용"),("N","사용 중지")],form.use,blank="전체") }}
   {{ f.select("group", "코드 그룹", g_opts, form.group, blank="전체") }}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.group %}<a class="btn btn-ghost" href="{{ nav.path_of('SYS-030') }}">초기화</a>{% endif %}</div>
+  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.group or form.q or form.use %}<a class="btn btn-ghost" href="{{ nav.path_of('SYS-030') }}">초기화</a>{% endif %}</div>
 </form>
+</section>
 
 {% if edit %}
-{% call f.form_box("공통코드 수정 — " ~ edit.group_code ~ " · " ~ edit.code, "/sys/codes", "F-SYS-031", open=true, cancel=nav.path_of("SYS-030"), icon="✎", id="code-form") %}
+{% call f.form_box("공통코드 수정 — " ~ edit.group_code ~ " · " ~ edit.code, "/sys/codes", "F-SYS-031", open=true, cancel=request.url.remove_query_params("edit").replace(fragment="system-list"), icon="✎", id="code-form") %}
+  <p class="system-wide system-note">그룹과 코드 값은 유지됩니다. 이름·표시 순서·비고·사용 여부를 수정할 수 있습니다.</p>
   <input type="hidden" name="id" value="{{ edit.id }}">
   {{ f.input("group_code", "코드 그룹", edit.group_code, readonly=true) }}
   {{ f.input("code", "코드 값", edit.code, readonly=true) }}
@@ -32,8 +39,9 @@
 {% endcall %}
 {% endif %}
 
-<section class="panel panel--grid">
+<section class="panel panel--grid" id="system-list">
   <h2>공통코드 <small class="muted">{{ rows | length }}건</small></h2>
+  <p class="system-table-note muted">표시 순서가 작은 코드부터 나열합니다. 삭제 시 참조 기록이 있으면 삭제 대신 사용 중지로 전환됩니다.</p>
   {% if rows %}
   <div class="grid-wrap"><table class="grid">
     <thead><tr><th>코드 그룹</th><th>코드 값</th><th>코드 이름</th><th class="num">순서</th><th>비고</th><th>사용</th><th></th></tr></thead>
@@ -42,12 +50,13 @@
     <tr>
       <td>{{ r.group_code }}</td><td><code>{{ r.code }}</code></td><td>{{ r.code_name }}</td><td class="num">{{ r.sort_no }}</td>
       <td>{{ r.note | txt }}</td><td>{{ f.use_chip(r.use_yn) }}</td>
-      <td>{{ f.edit_link("F-SYS-031", "edit=" ~ r.id) }}
+      <td>{% if fn_allowed.get("F-SYS-031") %}<a class="btn btn-sm" href="{{ request.url.include_query_params(edit=r.id).replace(fragment='code-form') }}">수정</a>{% endif %}
           {{ f.del_btn("/sys/codes", "F-SYS-031", hidden={"id": r.id, "action": "delete"}) }}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% else %}{{ ui.empty("조회 조건에 맞는 공통코드가 없습니다. 그룹이나 검색 조건을 확인하세요.") }}{% endif %}
 </section>
+</div>
 {% endblock %}

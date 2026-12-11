@@ -1,0 +1,6 @@
+.moves-source { max-height:360px; }
+.moves-workspace select { max-width:100%; }
+.moves-workspace .incoming-inputs > * { min-width:0; }
+.moves-workspace .incoming-inputs select { width:100%; }
+.moves-note { max-width:240px; white-space:normal; overflow-wrap:anywhere; }
+.moves-workspace #move-form,.moves-workspace #move-edit { scroll-margin-top:110px; }

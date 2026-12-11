@@ -1,48 +1,39 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
+{% macro difference(q) %}<span class="adj-diff">{% if q > 0 %}증가 +{{ u.q(q) }}{% elif q < 0 %}감소 {{ u.q(q) }}{% else %}차이 없음 0{% endif %}</span>{% endmacro %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/adjustments.css?v={{ asset_v }}"><script src="/static/adjustments.js?v={{ asset_v }}" defer></script>{% endblock %}
 {% block body %}
-{% call ui.screen_head(screen.name) %}
-  {% if can_w and locations %}<a class="btn btn-primary" href="#adj-form">＋ 재고 조정</a>{% endif %}
-{% endcall %}
-
-{% call ui.form_details("재고 조정 등록", open=(flash and flash.kind == "warn"), allowed=can_w) %}
-  {% if not locations %}{{ ui.empty("등록된 위치가 없습니다 — 기준정보 창고·위치 관리에서 먼저 등록합니다") }}{% else %}
-  <form method="post" action="{{ nav.path_of('INV-030') }}" id="adj-form">
-    <div class="form-grid">
-      <label class="field"><span>구분 <b aria-hidden="true">*</b></span><select name="lot_kind" required>{% for k in kinds %}<option>{{ k }}</option>{% endfor %}</select></label>
-      <label class="field"><span>LOT 번호 <b aria-hidden="true">*</b></span><input name="lot_no" required></label>
-      <label class="field"><span>위치 <b aria-hidden="true">*</b></span><select name="location_id" required>{% for l in locations %}<option value="{{ l.id }}">{{ l.warehouse_code }} / {{ l.location_code }}</option>{% endfor %}</select></label>
-      <label class="field"><span>실사 수량 <b aria-hidden="true">*</b></span><input name="actual_qty" inputmode="decimal" required></label>
-      <label class="field field--wide"><span>차이 사유 <b aria-hidden="true">*</b></span><input name="reason" required></label>
-    </div>
-    <div class="actions"><button class="btn btn-primary" data-confirm="조정 이력은 고치거나 지울 수 없습니다. 등록할까요?">등록</button></div>
-  </form>
-  {% endif %}
-{% endcall %}
-
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field field--grow"><span>LOT</span><input type="search" name="lot" value="{{ f.lot }}"></label>
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if f.lot %}<a class="btn btn-ghost" href="{{ nav.path_of('INV-030') }}">초기화</a>{% endif %}</div>
-</form>
-
-<section class="panel panel--grid">
-  <h2>조정 이력 <small class="muted">{{ rows | length }}건</small></h2>
-  {% if not rows %}{{ ui.empty() }}{% else %}
-  <div class="grid-wrap grid-wrap--tall">
-  <table class="grid">
-    <thead><tr><th>조정 일시</th><th>구분</th><th>LOT</th><th>품목</th><th>위치</th><th class="num">장부</th><th class="num">실사</th>
-      <th class="num">차이</th><th>차이 사유</th><th>등록자</th></tr></thead>
-    <tbody>
-    {% for r in rows %}
-      <tr><td>{{ r.adjusted_at | dt }}</td><td>{{ r.lot_kind }}</td><td><code>{{ r.lot_no | txt }}</code></td>
-        <td>{{ r.item_code | txt }} {{ r.item_name | txt }}</td><td>{{ r.location_code }}</td>
-        <td class="num">{{ u.q(r.book_qty) }}</td><td class="num">{{ u.q(r.actual_qty) }}</td><td class="num">{{ u.q(r.diff_qty) }}</td>
-        <td>{{ r.reason }}</td><td>{{ r.created_by | txt }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
-</section>
+<div class="incoming adj-workspace">
+{{ ui.screen_head(screen.name) }}
+{% if selection_missing %}<p role="status">선택한 재고 또는 이력이 조회 결과에 없습니다. 검색 조건을 확인해 주세요.</p>{% endif %}
+{% if can_w %}
+<section class="panel panel--grid"><h2>실사 대상 재고 <small class="muted">최대 100행 · 현재고 0인 재고 포함</small></h2>
+<form class="filters" method="get" role="search" aria-label="실사 대상 검색">
+{% if f.lot %}<input type="hidden" name="lot" value="{{ f.lot }}">{% endif %}
+<label class="field field--grow"><span>LOT·품목 검색</span><input type="search" name="source_q" value="{{ source_q }}" placeholder="LOT 번호, 품목 코드 또는 품목명"></label><button class="btn btn-primary">재고 찾기</button></form>
+{% if not sources %}{{ ui.empty('조회 조건에 맞는 재고가 없습니다. LOT 또는 품목 검색 조건을 확인해 주세요.') }}{% else %}
+<div class="grid-wrap adj-source"><table class="grid"><thead><tr><th>LOT / 품목</th><th>창고 / 위치</th><th class="num">장부 수량</th><th class="num">출하 할당</th><th>재고 상태</th><th>선택</th></tr></thead><tbody>
+{% for r in sources %}<tr{% if selected and selected.id == r.id %} class="is-selected"{% endif %}><td><code>{{ r.lot_no }}</code><div>{{ r.item_name }}</div><small class="muted">{{ r.lot_kind }} · {{ r.item_code }}</small></td><td>{{ r.warehouse_name }}<div>{{ r.warehouse_code }} / {{ r.location_code }}</div></td><td class="num">{{ u.q(r.qty) }}</td><td class="num">{{ u.q(r.allocated_qty) }}</td><td>{{ u.stock_chips(r.status, r.allocated_qty) }}</td><td><a class="btn btn-sm" href="{{ r.select_url }}" aria-label="{{ r.lot_no }} {{ r.location_code }} 실사 대상 선택">선택</a></td></tr>{% endfor %}
+</tbody></table></div>{% endif %}</section>
+{% if selected %}
+<section class="panel incoming-editor" id="adj-form" tabindex="-1" aria-labelledby="adj-title"><div class="incoming-heading"><h2 id="adj-title">실사 수량 등록</h2><a class="btn btn-ghost" href="{{ list_url }}">닫기</a></div>
+<div class="incoming-lot"><code>{{ selected.lot_no }}</code>{{ u.stock_chips(selected.status, selected.allocated_qty) }}</div>
+<dl class="incoming-facts"><div><dt>품목 / 구분</dt><dd>{{ selected.item_name }}<small>{{ selected.item_code }} · {{ selected.lot_kind }}</small></dd></div><div><dt>창고 / 위치</dt><dd>{{ selected.warehouse_name }}<small>{{ selected.warehouse_code }} / {{ selected.location_code }}</small></dd></div><div><dt>출하 할당량</dt><dd>{{ u.q(selected.allocated_qty) }}<small>실사 수량은 할당량보다 작을 수 없습니다.</small></dd></div></dl>
+<form method="post" action="{{ nav.path_of('INV-030') }}" id="adjustment-create-{{ selected.id }}" data-unsaved-guard data-adjustment-form data-book-qty="{{ selected.qty }}" data-confirm="입력한 실사 수량으로 현재고가 변경됩니다. 조정 이력은 고치거나 지울 수 없습니다. 등록할까요?">
+<input type="hidden" name="lot_kind" value="{{ selected.lot_kind }}"><input type="hidden" name="lot_no" value="{{ selected.lot_no }}"><input type="hidden" name="location_id" value="{{ selected.location_id }}">
+<div class="adj-comparison"><div><span>장부 수량</span><strong>{{ u.q(selected.qty) }}</strong></div><label class="field"><span>실사 수량 (필수)</span><input type="number" name="actual_qty" min="{{ selected.allocated_qty }}" max="{{ qty_max }}" step="0.001" inputmode="decimal" required aria-describedby="adj-quantity-note" placeholder="실제 확인한 수량"></label><div><span>예상 차이 · 실사 − 장부</span><output data-adjustment-diff aria-live="polite">수량을 입력하세요</output></div></div>
+<p class="muted" id="adj-quantity-note">미리보기는 조회 시점의 장부 기준입니다. 저장 시 최신 장부 수량과 할당량으로 다시 확인합니다.</p>
+<label class="field"><span>차이 사유 (필수)</span><textarea name="reason" rows="3" maxlength="500" required placeholder="실사 결과와 차이가 발생한 사유를 입력하세요"></textarea></label>
+<p class="adj-notice">등록하면 현재고가 실사 수량으로 변경됩니다. 조정 이력은 수정·삭제할 수 없습니다.</p><div class="incoming-save"><button class="btn btn-primary">실사 결과 등록</button></div>
+</form></section>{% endif %}
+{% endif %}
+{% if detail %}<section class="panel incoming-editor" id="adjustment-detail" tabindex="-1" aria-labelledby="adj-detail-title"><div class="incoming-heading"><h2 id="adj-detail-title">조정 이력 상세</h2><a class="btn btn-ghost" href="{{ list_url }}">닫기</a></div><div class="incoming-lot"><code>{{ detail.lot_no | txt }}</code><span>{{ detail.lot_kind }}</span>{{ difference(detail.diff_qty) }}</div>
+<dl class="incoming-facts"><div><dt>품목</dt><dd>{{ detail.item_name | txt }}<small>{{ detail.item_code | txt }}</small></dd></div><div><dt>위치</dt><dd>{{ detail.location_code }}</dd></div><div><dt>장부 → 실사</dt><dd>{{ u.q(detail.book_qty) }} → {{ u.q(detail.actual_qty) }}</dd></div><div><dt>조정 일시</dt><dd>{{ detail.adjusted_at | dt }}</dd></div><div><dt>등록자</dt><dd>{{ detail.created_by | txt }}</dd></div></dl><h3>차이 사유</h3><p class="adj-reason">{{ detail.reason }}</p></section>{% endif %}
+<form class="filters" method="get" role="search" aria-label="조정 이력 조회 조건">{% if source_q %}<input type="hidden" name="source_q" value="{{ source_q }}">{% endif %}<label class="field field--grow"><span>이력 LOT 검색</span><input type="search" name="lot" value="{{ f.lot }}" placeholder="LOT 번호 전체 또는 일부"></label><div class="filters__go"><button class="btn btn-primary">이력 조회</button><a class="btn btn-ghost" href="{{ nav.path_of('INV-030') }}">조회 조건 풀기</a></div></form>
+<section class="panel panel--grid"><h2>조정 이력 <small class="muted">{{ rows | length }}건 · 최신 500건 이내</small></h2>
+{% if not rows %}{{ ui.empty('조회 조건에 맞는 조정 이력이 없습니다.') }}{% else %}<div class="grid-wrap grid-wrap--tall"><table class="grid"><thead><tr><th>조정 일시 / 등록자</th><th>LOT / 품목</th><th>위치</th><th class="num">장부 → 실사</th><th>증감 차이</th><th>차이 사유</th><th>상세</th></tr></thead><tbody>
+{% for r in rows %}<tr{% if detail and detail.id == r.id %} class="is-selected"{% endif %}><td>{{ r.adjusted_at | dt }}<div class="muted">{{ r.created_by | txt }}</div></td><td><a href="{{ r.detail_url }}"><code>{{ r.lot_no | txt }}</code></a><div>{{ r.item_name | txt }}</div><small class="muted">{{ r.lot_kind }} · {{ r.item_code | txt }}</small></td><td>{{ r.location_code }}</td><td class="num">{{ u.q(r.book_qty) }} → <strong>{{ u.q(r.actual_qty) }}</strong></td><td>{{ difference(r.diff_qty) }}</td><td><div class="adj-reason-preview">{{ r.reason }}</div></td><td><a class="btn btn-sm" href="{{ r.detail_url }}" aria-label="{{ r.lot_no }} {{ r.adjusted_at | dt }} 조정 이력 상세">상세 보기</a></td></tr>{% endfor %}
+</tbody></table></div>{% endif %}</section>
+</div>
 {% endblock %}

@@ -1,0 +1,15 @@
+.system-screen .filters .field { min-width:0; }
+.system-screen .form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.system-wide { grid-column:1/-1; }
+.system-note { padding:16px; border-left:3px solid var(--brand); background:var(--surface-subtle); }
+.system-table-note { margin:16px 20px; }
+.system-screen h2 { overflow-wrap:anywhere; }
+.system-screen #user-form,.system-screen #code-form,.system-screen #system-list { scroll-margin-top:110px; }
+.system-roles .grid--matrix select { min-width:135px; }
+.system-roles .grid--matrix tbody th { position:sticky; left:0; z-index:1; background:var(--surface); min-width:190px; white-space:normal; }
+.system-roles .system-changed { outline:2px solid var(--brand); background:var(--brand-soft); }
+.system-roles [data-permission-row][hidden] { display:none; }
+.system-log-results td { max-width:320px; white-space:normal; overflow-wrap:anywhere; min-width:90px; }
+.system-log-results td:first-child { min-width:140px; }
+.system-screen select { max-width:100%; }
+@media(max-width:700px) { .system-screen .form-grid { grid-template-columns:minmax(0,1fr); } .system-screen .actions { flex-wrap:wrap; } .system-roles .grid--matrix tbody th { min-width:140px; } }

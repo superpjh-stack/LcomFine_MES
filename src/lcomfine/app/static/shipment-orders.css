@@ -1,0 +1,13 @@
+.ship-allocation { display:grid; gap:12px; margin-top:20px; }
+.ship-allocation-row { display:grid; grid-template-columns:minmax(0,3fr) minmax(100px,1fr) minmax(100px,1fr) auto; align-items:end; gap:12px; padding:16px; border:1px solid var(--line); border-radius:8px; }
+.ship-allocation-row .field { min-width:0; margin:0; }
+.ship-allocation-row select,.ship-allocation-row input { width:100%; max-width:100%; }
+.ship-availability output { display:block; margin:8px 0; overflow-wrap:anywhere; }
+.ship-availability span { font-size:12px; }
+.ship-line-error { grid-column:1/-1; color:var(--bad); margin:0; }
+.ship-line-error:empty { display:none; }
+.ship-total { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:18px; margin:16px 0; border-radius:8px; background:var(--surface-subtle); }
+.ship-total strong { font-size:22px; }
+.ship-cancel-note { padding:12px 16px; background:var(--warn-soft); color:var(--warn); border-left:3px solid var(--warn); }
+.ship-workspace .status-pills { padding:12px 16px; flex-wrap:wrap; }
+@media(max-width:800px) { .ship-allocation-row { grid-template-columns:minmax(0,1fr) auto; } .ship-allocation-row > .field:first-child { grid-column:1/-1; } .ship-availability { grid-column:1/-1; } }

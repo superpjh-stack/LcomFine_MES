@@ -1,0 +1,7 @@
+.backward-or { align-self:center; color:var(--muted); }
+.backward-lot-groups { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.backward-lot-group { min-width:0; padding:18px; border:1px solid var(--line); border-radius:10px; }
+.backward-lot-group h3 { margin:0; font-size:15px; overflow-wrap:anywhere; }
+.backward-lot-group li { margin:8px 0; overflow-wrap:anywhere; }
+.backward-lot-group ul { padding-left:20px; }
+@media(max-width:700px) { .backward-lot-groups { grid-template-columns:minmax(0,1fr); } .backward-trace .filters { display:grid; grid-template-columns:minmax(0,1fr); } .backward-or { text-align:center; } }

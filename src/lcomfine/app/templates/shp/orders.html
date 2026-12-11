@@ -4,10 +4,29 @@
 {% macro stock_options(selected="") -%}
 <option value="">LOT 선택</option>
 {% for s in stock %}
-<option value="{{ s.id }}"{% if (s.id | string) == (selected | string) %} selected{% endif %}>{{ s.lot_no }} · {{ s.item_name }} · {{ s.location_code }} · 가용 {{ s.available | num(3) }}</option>
+<option value="{{ s.id }}" data-available="{{ s.assignable | default(s.available) }}" data-location="{{ s.location_code }}" data-status="{{ s.status }}"{% if (s.id | string) == (selected | string) %} selected{% endif %}>{{ s.lot_no }} · {{ s.item_name }} · {{ s.location_code }} · 가용 {{ (s.assignable | default(s.available)) | num(3) }}</option>
 {% endfor %}
 {%- endmacro %}
+{% macro allocation_rows(editing=false) %}
+<div class="ship-allocation" aria-label="제품 LOT 할당">
+{% for i in range(slots) %}
+{% set ln = edit.lines[i] if editing and i < (edit.lines | length) else none %}
+<div class="ship-allocation-row" data-allocation-row>
+<label class="field"><span>{{ i + 1 }}번 제품 LOT</span><select name="stock_id">{{ stock_options(ln.stock_id if ln else (preselect if i == 0 and not editing else '')) }}</select></label>
+<div class="ship-availability"><span class="muted">위치 · 할당 가능</span><output data-line-available>LOT를 선택하세요</output></div>
+<label class="field"><span>{{ i + 1 }}번 할당 수량</span><input name="qty" type="number" min="0.001" step="0.001" max="99999999999.999" inputmode="decimal" value="{{ ln.qty if ln else '' }}"></label>
+<button class="btn btn-ghost" type="button" data-clear-line aria-label="{{ i + 1 }}번 할당 비우기">비우기</button>
+<p class="ship-line-error" data-line-error aria-live="polite"></p>
+</div>
+{% endfor %}
+</div>
+<div class="ship-total" aria-live="polite"><span>선택 <strong data-line-count>0</strong>개 LOT·위치</span><span>할당 수량 합계 <strong data-allocation-total>0</strong></span></div>
+<p class="muted">할당 가능 수량은 조회 시점 기준{% if editing %}이며, 이 지시의 기존 할당을 포함합니다{% endif %}. 저장 시 최신 재고로 다시 확인합니다.</p>
+{% if editing %}<p class="ship-cancel-note" data-cancel-note>모든 LOT와 수량을 비우고 저장하면 출하 지시가 취소되고 기존 할당이 해제됩니다.</p>{% endif %}
+{% endmacro %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/shipment-orders.css?v={{ asset_v }}"><script src="/static/shipment-orders.js?v={{ asset_v }}" defer></script>{% endblock %}
 {% block body %}
+<div class="incoming ship-workspace">
 {% set err_back = flash and flash.kind == "warn" %}
 {% set cust_opts = [] %}{% for cu in customers %}{% set _ = cust_opts.append((cu.id, cu.customer_code ~ " · " ~ cu.customer_name)) %}{% endfor %}
 {% call ui.screen_head(screen.name) %}
@@ -15,13 +34,13 @@
 {% endcall %}
 
 {{ f.notice(notice) }}
+<div class="incoming-summary" aria-label="조회된 출하 현황">{% for status in ('지시', '확정', '취소') %}<div class="incoming-stat"><span>{{ status }}</span><strong>{{ rows | selectattr('status', 'equalto', status) | list | length }}<small>건</small></strong></div>{% endfor %}</div>
+<p class="muted incoming-scope">현재 조회 조건 기준 · 최신 500건 이내</p>
 <form class="filters" method="get" role="search" aria-label="조회 조건">
   {{ f.select("customer", "거래처", cust_opts, form.customer) }}
   {{ f.select("status", "상태", [("지시", "지시"), ("확정", "확정"), ("취소", "취소")], form.status) }}
-  {% call ui.filters_more(open=(form.due_from or form.due_to)) %}
     {{ f.input("due_from", "납기 시작", form.due_from, type="date") }}
     {{ f.input("due_to", "납기 끝", form.due_to, type="date") }}
-  {% endcall %}
   <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.customer or form.status or form.due_from or form.due_to %}<a class="btn btn-ghost" href="{{ nav.path_of('SHP-010') }}">초기화</a>{% endif %}</div>
 </form>
 
@@ -33,19 +52,13 @@
 </section>
 {% elif fn_allowed.get("F-SHP-012") %}
 {% call ui.form_details("출하 지시 수정 — " ~ edit.shipment_no, open=true, icon="✎") %}
-<form method="post" action="{{ nav.path_of('SHP-010') }}/{{ edit.id }}" id="ship-form">
+<form method="post" action="{{ nav.path_of('SHP-010') }}/{{ edit.id }}" id="ship-form" data-unsaved-guard data-shipment-allocation data-editing="{{ 'true' if edit else 'false' }}">
   <p class="muted form-note">거래처 {{ edit.customer_name }} · 의뢰 {{ edit.request_no | txt }} — 저장하면 LOT 할당 줄을 통째로 바꿉니다(이전 할당은 풀림).</p>
   <div class="form-grid">
   {{ f.input("due_date", "납기", edit.due_date, type="date") }}
   {{ f.input("note", "비고", edit.note) }}
   </div>
-  <div class="form-grid">
-  {% for i in range(slots) %}
-  {% set ln = edit.lines[i] if i < (edit.lines | length) else none %}
-  <label class="field"><span>{{ i + 1 }}번 LOT</span><select name="stock_id">{{ stock_options(ln.stock_id if ln else "") }}</select></label>
-  {{ f.input("qty", (i + 1) ~ "번 수량", ln.qty if ln else "", type="number", step="0.001") }}
-  {% endfor %}
-  </div>
+  {{ allocation_rows(true) }}
   <div class="actions"><a class="btn" href="{{ nav.path_of('SHP-010') }}">취소</a><button type="submit" class="btn btn-primary">저장</button></div>
 </form>
 {% endcall %}
@@ -56,7 +69,7 @@
 {% if fn_allowed.get("F-SHP-011") %}
 {% call ui.form_details("출하 지시 등록", open=(prefill or preselect or err_back)) %}
 <div class="form-step">
-  <p class="form-step__head"><span class="form-step__badge">STEP 1</span> 생산의뢰 불러오기 <small class="muted">(선택 — 불러오면 거래처 · 납기 · 잔량이 자동으로 채워집니다)</small></p>
+  <p class="form-step__head"><span class="form-step__badge">STEP 1</span> 생산의뢰 불러오기 <small class="muted">(선택 — 불러오면 거래처 · 납기가 채워지고 남은 수량을 확인할 수 있습니다)</small></p>
   <form class="search" method="get" role="search" aria-label="생산의뢰 불러오기">
     <label class="field field--grow"><span>생산의뢰 번호 (공정 이관 시)</span>
       <select name="request_no"><option value="">없음</option>
@@ -75,8 +88,8 @@
   {% endif %}
 </div>
 <div class="form-step">
-  <p class="form-step__head"><span class="form-step__badge">STEP 2</span> 출하 거래처 · 납기 및 제품 LOT 할당 <small class="muted">(LOT 를 고르면 가용 수량이 자동 채워집니다)</small></p>
-  <form method="post" action="{{ nav.path_of('SHP-010') }}" id="ship-form">
+  <p class="form-step__head"><span class="form-step__badge">STEP 2</span> 출하 거래처 · 납기 및 제품 LOT 할당 <small class="muted">(LOT별 할당 가능 수량을 확인하고 출하할 수량을 입력하세요)</small></p>
+  <form method="post" action="{{ nav.path_of('SHP-010') }}" id="ship-form" data-unsaved-guard data-shipment-allocation data-editing="{{ 'true' if edit else 'false' }}">
     <input type="hidden" name="request_no" value="{{ prefill.request_no if prefill else '' }}">
     <div class="form-grid">
     <label class="field"><span>거래처 <b aria-hidden="true">*</b></span>
@@ -86,13 +99,8 @@
     {{ f.input("due_date", "납기", prefill.due_date if prefill else "", type="date", required=true) }}
     {{ f.input("note", "비고") }}
     </div>
-    <div class="form-grid">
-    {% for i in range(slots) %}
-    <label class="field"><span>{{ i + 1 }}번 LOT{% if i == 0 %} <b aria-hidden="true">*</b>{% endif %}</span><select name="stock_id">{{ stock_options(preselect if i == 0 else "") }}</select></label>
-    {{ f.input("qty", (i + 1) ~ "번 수량", (prefill.remaining_qty if (prefill and i == 0 and prefill.remaining_qty > 0) else ""), type="number", step="0.001") }}
-    {% endfor %}
-    </div>
-    {% if not stock %}{{ ui.empty("할당할 수 있는 가용 제품 LOT 가 없습니다 — 미수집") }}{% endif %}
+    {{ allocation_rows() }}
+    {% if not stock %}{{ ui.empty("할당할 수 있는 가용 제품 LOT 가 없습니다 — 검사 상태와 현재 재고를 확인해 주세요") }}{% endif %}
     <div class="actions"><button type="submit" class="btn btn-primary">출하 지시 등록</button></div>
   </form>
 </div>
@@ -106,9 +114,9 @@
   <h2>출하 지시 목록 <small class="muted">{{ rows | length }}건</small></h2>
   <div class="status-pills" role="navigation" aria-label="상태별 빠른 필터">
     <span class="status-pills__label">상태 필터</span>
-    <a class="status-pill{% if not form.status %} is-active{% endif %}" href="{{ nav.path_of('SHP-010') }}">전체</a>
+    <a class="status-pill{% if not form.status %} is-active{% endif %}" href="{{ status_links[''] }}">전체</a>
     {% for s in ("지시", "확정", "취소") %}
-    <a class="status-pill{% if form.status == s %} is-active{% endif %}" href="{{ nav.path_of('SHP-010') }}?status={{ s | urlencode }}">{{ s }}</a>
+    <a class="status-pill{% if form.status == s %} is-active{% endif %}" href="{{ status_links[s] }}">{{ s }}</a>
     {% endfor %}
   </div>
   {% if rows %}
@@ -119,7 +127,7 @@
     <tr>
       <td><code>{{ r.shipment_no }}</code></td><td>{{ ui.chip(r.status) }}</td>
       <td>{{ r.customer_name }}</td><td>{{ r.request_no | txt }}</td><td>{{ r.due_date | dt }}</td>
-      <td>{% for ln in lines.get(r.id, []) %}{{ ln.lot_no }} ({{ ln.location_code }}) {{ ln.qty | num(3) }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+      <td>{% for ln in lines.get(r.id, []) %}<strong>{{ ln.lot_no }}</strong> · {{ ln.location_code }}<br><small class="muted">{{ ln.item_name }} · {{ ln.qty | num(3) }}</small>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
       <td class="num">{{ r.total_qty | num(3) }}</td><td>{{ r.confirmed_at | dt }}</td>
       <td>
         {% if r.status == "지시" and screen_visible("SHP-020") %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of('SHP-020') }}?no={{ r.shipment_no }}">출하 확정 →</a>{% endif %}
@@ -131,4 +139,5 @@
   </table></div>
   {% else %}{{ ui.empty() }}{% endif %}
 </section>
+</div>
 {% endblock %}

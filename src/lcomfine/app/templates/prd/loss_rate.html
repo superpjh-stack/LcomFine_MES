@@ -1,44 +1,60 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
-{% import "_charts.html" as ch %}
 {% import "inv/_ui.html" as u %}
+{% set path = nav.path_of('PRD-040') %}
+{% set base = {} %}{% for k in ("period", "from", "to", "wo", "q", "state", "sort") if f[k] %}{% set _ = base.update({k: f[k]}) %}{% endfor %}
+{% macro href(extra={}, drop=()) %}{% set qd = {} %}{% for k, v in base.items() if k not in drop %}{% set _ = qd.update({k: v}) %}{% endfor %}{% for k, v in extra.items() if v %}{% set _ = qd.update({k: v}) %}{% endfor %}{{ path }}{% if qd %}?{{ qd | urlencode }}{% endif %}{% endmacro %}
 {% block body %}
-{% set top = rows[:12] %}
-{% set s_prod = [] %}{% set s_loss = [] %}
-{% for r in top %}{% set _ = s_prod.append({"label": r.work_order_no, "value": r.produced_qty}) %}{% set _ = s_loss.append({"label": r.work_order_no, "value": r.loss_qty}) %}{% endfor %}
 {% call ui.screen_head(screen.name) %}{{ ui.undecided_text("로스율 산식 미확정 (D-519)", "생산 로스율 산식이 정해지지 않았습니다") }}{% endcall %}
 
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field"><span>시작일</span><input type="date" name="from" value="{{ f.from }}"></label>
-  <label class="field"><span>종료일</span><input type="date" name="to" value="{{ f.to }}"></label>
-  <label class="field field--grow"><span>지시번호</span><input type="search" name="wo" value="{{ f.wo }}"></label>
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if f.from or f.to or f.wo %}<a class="btn btn-ghost" href="{{ nav.path_of('PRD-040') }}">초기화</a>{% endif %}</div>
+<nav class="status-pills" aria-label="기간">
+  {% for k, label in periods %}<a class="status-pill{{ ' is-active' if f.period == k }}" href="{{ href({'period': k}, drop=('period', 'from', 'to')) }}">{{ label }}</a>{% endfor %}
+  <span class="muted hist-range">일보 일자 {% if d_from or d_to %}{{ d_from | dt if d_from else "처음" }} ~ {{ d_to | dt if d_to else "오늘" }}{% else %}전체 기간{% endif %}</span>
+</nav>
+
+<form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  <label class="field field--grow"><span>찾기</span><input type="search" name="q" value="{{ f.q }}" placeholder="지시번호 · 제품 · 거래처 일부"></label>
+  {% for k in ("wo", "state", "sort") if f[k] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
+  {% call ui.filters_more(open=(f.from or f.to), label="날짜 지정") %}
+    <label class="field"><span>시작일</span><input type="date" name="from" value="{{ f.from }}"></label>
+    <label class="field"><span>종료일</span><input type="date" name="to" value="{{ f.to }}"></label>
+  {% endcall %}
+  {% if f.period and not (f.from or f.to) %}<input type="hidden" name="period" value="{{ f.period }}">{% endif %}
+  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if f.q or f.wo or f.from or f.to or f.period != "90d" or f.state != "all" or f.sort != "loss" %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
 </form>
 
-{% if rows %}
-{% set sub = "최근 지시 " ~ (top | length) ~ "건" ~ (" · 전체 " ~ (rows | length) ~ "건은 아래 표" if rows | length > top | length else "") %}
-{% call ch.grid() %}
-{{ ch.chart_panel("produced_qty", "지시별 생산 수량", s_prod, "지시번호", "생산 수량", kind="hbar", sub=sub) }}
-{{ ch.chart_panel("loss_qty", "지시별 로스 수량", s_loss, "지시번호", "로스 수량", kind="hbar", sub=sub) }}
-{% endcall %}
-{% endif %}
+<section class="kpis">
+  {{ ui.kpi("지시", rows | length | num) }}{{ ui.kpi("지시 수량 합", u.q(totals.order_qty) if rows else none) }}{{ ui.kpi("생산 합", u.q(totals.produced_qty) if rows else none) }}{{ ui.kpi("양품 합", u.q(totals.good_qty) if rows else none) }}{{ ui.kpi("로스 합", u.q(totals.loss_qty) if rows else none) }}
+</section>
 
 <section class="panel panel--grid">
-  <h2>지시별 로스율 <small class="muted">{{ rows | length }}건</small></h2>
-  {% if not rows %}{{ ui.empty() }}{% else %}
-  <div class="grid-wrap grid-wrap--tall">
-  <table class="grid">
-    <thead><tr><th>작업지시</th><th>품목</th><th>상태</th><th class="num">일보 일수</th><th class="num">지시 수량</th><th class="num">생산</th><th class="num">양품</th><th class="num">로스</th><th>로스율</th></tr></thead>
+  <h2>지시별 생산 · 로스 <small class="muted">{{ rows | length | num }}건{% if rows | length == 1000 %}(1,000건까지 — 기간을 좁혀 주세요){% endif %}</small></h2>
+  <div class="lr-tools">
+    <nav class="status-pills" aria-label="지시 상태">{% for k, label in states %}<a class="status-pill{{ ' is-active' if f.state == k }}" href="{{ href({'state': k}, drop=('state',)) }}">{{ label }} <b class="num">{{ counts[k] }}</b></a>{% endfor %}</nav>
+    <nav class="status-pills" aria-label="정렬">{% for k, label in sorts %}<a class="status-pill{{ ' is-active' if f.sort == k }}" href="{{ href({'sort': k}, drop=('sort',)) }}">{{ label }}</a>{% endfor %}</nav>
+  </div>
+  {% if rows %}
+  <p class="lr-legend muted"><span class="lr-key lr-key--order"></span>지시 수량 <span class="lr-key lr-key--good"></span>양품 <span class="lr-key lr-key--loss"></span>로스</p>
+  <div class="grid-wrap"><table class="grid item-grid lr-grid">
+    <thead><tr><th>제품 · 지시</th><th class="num">지시</th><th class="num">생산</th><th class="num">양품</th><th class="num">로스</th><th>지시 · 생산 막대</th><th>로스율</th></tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr><td>{{ r.work_order_no }}</td><td>{{ r.item_code }} {{ r.item_name }}</td><td>{{ r.status }}</td><td class="num">{{ r.days }}</td>
-        <td class="num">{{ u.q(r.order_qty) }}</td><td class="num">{{ u.q(r.produced_qty) }}</td><td class="num">{{ u.q(r.good_qty) }}</td>
-        <td class="num">{{ u.q(r.loss_qty) }}</td><td>{{ ui.undecided(decision, "생산 로스율 산식") }}</td></tr>
+      <tr>
+        <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}{% if r.equipment_code %} · {{ r.equipment_code }}{% endif %}</small><small class="muted">지시 {{ r.work_order_no }} · {{ r.status }} · 일보 {{ r.days }}일</small></td>
+        <td class="num">{{ u.q(r.order_qty) }}</td>
+        <td class="num">{{ u.q(r.produced_qty) }}<br><small class="{{ 'lr-short' if r.diff < 0 else 'muted' }}">{{ "+" if r.diff > 0 }}{{ u.q(r.diff) }}</small></td>
+        <td class="num">{{ u.q(r.good_qty) }}</td>
+        <td class="num"><strong class="{{ 'prd-loss' if r.loss_qty and r.loss_qty > 0 }}">{{ u.q(r.loss_qty) }}</strong></td>
+        <td class="lr-bars" aria-hidden="true">
+          <span class="lr-bar"><i class="lr-bar--order" style="flex-grow:{{ r.order_qty or 0 }}"></i><i style="flex-grow:{{ r.scale - (r.order_qty or 0) }}"></i></span>
+          <span class="lr-bar"><i class="lr-bar--good" style="flex-grow:{{ r.good_qty or 0 }}"></i><i class="lr-bar--loss" style="flex-grow:{{ r.loss_qty or 0 }}"></i><i style="flex-grow:{{ [r.scale - (r.good_qty or 0) - (r.loss_qty or 0), 0] | max }}"></i></span>
+        </td>
+        <td>{{ ui.undecided(decision, "생산 로스율 산식") }}</td>
+      </tr>
     {% endfor %}
     </tbody>
-  </table>
-  </div>
-  {% endif %}
+  </table></div>
+  {% else %}{{ ui.empty("미수집 — 이 조건에 생산일보가 있는 지시가 없습니다.") }}{% endif %}
 </section>
-{% call ui.basis() %}생산 로스율 {{ ui.undecided("D-519") }} — 산식이 정해지지 않아 생산 · 로스 원 수량을 보입니다{% endcall %}
+{% call ui.basis() %}일보 일자가 기간 안인 일보만 합산 · 생산 아래 숫자 = 생산 − 지시 수량 · 로스 = 일보의 로스 합 · 생산 로스율 {{ ui.undecided("D-519") }} — 산식(로스 ÷ 생산인지 ÷ 지시인지)이 정해지지 않아 원 수량만 보입니다{% endcall %}
 {% endblock %}

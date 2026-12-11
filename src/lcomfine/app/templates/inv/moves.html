@@ -2,60 +2,56 @@
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
 {% macro loc_options(sel=none) -%}
+<option value="">도착 위치를 선택하세요</option>
 {% for l in locations %}<option value="{{ l.id }}"{% if sel == l.id %} selected{% endif %}>{{ l.warehouse_code }} / {{ l.location_code }} {{ l.location_name }}</option>{% endfor %}
 {%- endmacro %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/moves.css?v={{ asset_v }}"><script src="/static/moves.js?v={{ asset_v }}" defer></script>{% endblock %}
 {% block body %}
-{% call ui.screen_head(screen.name) %}
-  {% if can_w and locations %}<a class="btn btn-primary" href="#move-form">＋ 재고 이동</a>{% endif %}
-{% endcall %}
-
-{% call ui.form_details("재고 이동 등록", open=(flash and flash.kind == "warn"), allowed=can_w) %}
-  {% if not locations %}{{ ui.empty("등록된 위치가 없습니다 — 기준정보 창고·위치 관리에서 먼저 등록합니다") }}{% else %}
-  <form method="post" action="{{ nav.path_of('INV-020') }}" id="move-form">
-    <div class="form-grid">
-      <label class="field"><span>구분 <b aria-hidden="true">*</b></span><select name="lot_kind" required>{% for k in kinds %}<option>{{ k }}</option>{% endfor %}</select></label>
-      <label class="field"><span>LOT 번호 <b aria-hidden="true">*</b></span><input name="lot_no" required></label>
-      <label class="field"><span>출발 위치 <b aria-hidden="true">*</b></span><select name="from_location_id" required>{{ loc_options() }}</select></label>
-      <label class="field"><span>도착 위치 <b aria-hidden="true">*</b></span><select name="to_location_id" required>{{ loc_options() }}</select></label>
-      <label class="field"><span>수량 <b aria-hidden="true">*</b></span><input name="qty" inputmode="decimal" required></label>
-      <label class="field"><span>분할 (새 LOT 으로 나눔)</span><input type="checkbox" name="split" value="1"></label>
-      <label class="field"><span>비고</span><input name="note"></label>
-    </div>
-    <div class="actions"><button class="btn btn-primary">등록</button></div>
-  </form>
-  {% endif %}
-{% endcall %}
-
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field field--grow"><span>LOT</span><input type="search" name="lot" value="{{ f.lot }}"></label>
-  <label class="field field--grow"><span>위치</span><input type="search" name="location" value="{{ f.location }}"></label>
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if f.lot or f.location %}<a class="btn btn-ghost" href="{{ nav.path_of('INV-020') }}">초기화</a>{% endif %}</div>
-</form>
-
+<div class="incoming moves-workspace">
+{{ ui.screen_head(screen.name) }}
+{% if selection_missing %}<p role="status">선택한 재고 또는 이동 내역이 조회 결과에 없습니다. 검색 조건을 확인해 주세요.</p>{% endif %}
+{% if can_w %}
 <section class="panel panel--grid">
-  <h2>이동 내역 <small class="muted">{{ rows | length }}건</small></h2>
-  {% if not rows %}{{ ui.empty() }}{% else %}
-  <div class="grid-wrap grid-wrap--tall">
-  <table class="grid">
-    <thead><tr><th>일시</th><th>구분</th><th>LOT 구분</th><th>LOT</th><th>원 LOT</th><th>출발</th><th>도착</th>
-      <th class="num">수량</th><th>비고</th><th>등록자</th>{% if can_w %}<th>수정</th>{% endif %}</tr></thead>
-    <tbody>
-    {% for r in rows %}
-      <tr>
-        <td>{{ r.moved_at | dt }}</td><td>{{ r.move_kind }}</td><td>{{ r.lot_kind }}</td><td><code>{{ r.lot_no }}</code></td>
-        <td>{{ r.source_lot_no | txt }}</td><td>{{ r.from_code | txt }}</td><td>{{ r.to_code | txt }}</td>
-        <td class="num">{{ u.q(r.qty) }}</td><td>{{ r.note | txt }}</td><td>{{ r.created_by | txt }}</td>
-        {% if can_w %}<td>{% if r.move_kind == "이동" %}
-          <form method="post" action="{{ nav.path_of('INV-020') }}/{{ r.id }}" class="inline-fields">
-            <label class="inline-field"><span>도착</span><select name="to_location_id" aria-label="도착 위치">{{ loc_options(r.to_location_id) }}</select></label>
-            <label class="inline-field"><span>수량</span><input name="qty" value="{{ u.q(r.qty) }}" size="6" aria-label="수량"></label>
-            <button class="btn btn-sm">수정</button>
-          </form>{% else %}<span class="muted">-</span>{% endif %}</td>{% endif %}
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
+<h2>출발 재고 선택 <small class="muted">최대 100행 · 이동 가능한 수량이 있는 재고</small></h2>
+<form class="filters" method="get" role="search" aria-label="출발 재고 검색">
+  {% for k, v in f.items() %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+  <label class="field field--grow"><span>LOT·품목 검색</span><input type="search" name="source_q" value="{{ source_q }}" placeholder="LOT 번호, 품목 코드 또는 품목명"></label><button class="btn btn-primary">재고 찾기</button>
+</form>
+{% if not sources %}{{ ui.empty('이동 가능한 재고가 없습니다. LOT·품목 검색 조건과 출하 할당 수량을 확인해 주세요.') }}{% else %}
+<div class="grid-wrap moves-source"><table class="grid"><thead><tr><th>LOT / 품목</th><th>출발 창고 / 위치</th><th class="num">현재고</th><th class="num">할당</th><th class="num">이동 가능</th><th>상태</th><th>선택</th></tr></thead><tbody>
+{% for r in sources %}<tr{% if selected and selected.id == r.id %} class="is-selected"{% endif %}>
+<td><code>{{ r.lot_no }}</code><div>{{ r.item_name }}</div><small class="muted">{{ r.lot_kind }} · {{ r.item_code }}</small></td>
+<td>{{ r.warehouse_name }}<div>{{ r.warehouse_code }} / {{ r.location_code }}</div></td><td class="num">{{ u.q(r.qty) }}</td><td class="num">{{ u.q(r.allocated_qty) }}</td><td class="num"><strong>{{ u.q(r.available_qty) }}</strong></td><td>{{ u.stock_chips(r.status, r.allocated_qty) }}</td>
+<td><a class="btn btn-sm" href="{{ r.select_url }}" aria-label="{{ r.lot_no }} {{ r.location_code }} 출발 재고 선택">선택</a></td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
 </section>
+{% if selected %}
+<section class="panel incoming-editor" id="move-form" tabindex="-1" aria-labelledby="move-title">
+<div class="incoming-heading"><h2 id="move-title">재고 이동 등록</h2><a class="btn btn-ghost" href="{{ list_url }}">닫기</a></div>
+<div class="incoming-lot"><code>{{ selected.lot_no }}</code>{{ u.stock_chips(selected.status, selected.allocated_qty) }}</div>
+<dl class="incoming-facts"><div><dt>품목 / 구분</dt><dd>{{ selected.item_name }}<small>{{ selected.item_code }} · {{ selected.lot_kind }}</small></dd></div><div><dt>출발 창고 / 위치</dt><dd>{{ selected.warehouse_name }}<small>{{ selected.warehouse_code }} / {{ selected.location_code }}</small></dd></div><div><dt>이동 가능한 수량</dt><dd><strong>{{ u.q(selected.available_qty) }}</strong><small>현재고 {{ u.q(selected.qty) }} − 할당 {{ u.q(selected.allocated_qty) }}</small></dd></div></dl>
+<form method="post" action="{{ nav.path_of('INV-020') }}" id="move-create-{{ selected.id }}" data-unsaved-guard data-move-create data-source-location="{{ selected.location_id }}">
+<input type="hidden" name="lot_kind" value="{{ selected.lot_kind }}"><input type="hidden" name="lot_no" value="{{ selected.lot_no }}"><input type="hidden" name="from_location_id" value="{{ selected.location_id }}">
+<fieldset class="incoming-result"><legend>이동 방식 (필수)</legend><label><input type="radio" name="split" value="0" required><span><strong>일반 이동</strong><small>LOT 번호를 유지하며 다른 위치로 이동</small></span></label><label><input type="radio" name="split" value="1" required><span><strong>분할 이동</strong><small>새 LOT 생성 · 같은 위치에서도 분할 가능</small></span></label></fieldset>
+<div class="incoming-inputs"><label class="field"><span>도착 위치 (필수)</span><select name="to_location_id" required>{{ loc_options() }}</select></label><label class="field"><span>이동 수량 (필수)</span><input type="number" name="qty" min="0.001" max="{{ selected.available_qty }}" step="0.001" inputmode="decimal" required aria-describedby="move-quantity-note"><small id="move-quantity-note" class="muted">최대 {{ u.q(selected.available_qty) }} · 저장 시 최신 재고로 다시 확인합니다.</small></label><label class="field incoming-note"><span>비고</span><textarea name="note" rows="2" maxlength="500" placeholder="이동 사유나 특이사항"></textarea></label></div>
+<p class="muted">이동·분할 후에도 현재 검사 상태가 유지됩니다.</p>
+<div class="incoming-save"><button class="btn btn-primary">이동 등록</button></div>
+</form></section>{% endif %}
+{% if edit %}
+<section class="panel incoming-editor" id="move-edit" tabindex="-1" aria-labelledby="move-edit-title"><div class="incoming-heading"><h2 id="move-edit-title">이동 내역 수정</h2><a class="btn btn-ghost" href="{{ list_url }}">닫기</a></div>
+<div class="incoming-lot"><code>{{ edit.lot_no }}</code><span>{{ edit.lot_kind }} · {{ edit.from_code }} → {{ edit.to_code }} · {{ u.q(edit.qty) }}</span></div>
+<form method="post" action="{{ nav.path_of('INV-020') }}/{{ edit.id }}" id="move-update-{{ edit.id }}" data-unsaved-guard>
+<div class="incoming-inputs"><label class="field"><span>도착 위치 (필수)</span><select name="to_location_id" required>{{ loc_options(edit.to_location_id) }}</select></label><label class="field"><span>수량 (필수)</span><input type="number" name="qty" min="0.001" step="0.001" value="{{ edit.qty }}" required></label></div>
+<p class="muted">기존 이동을 되돌린 후 새 수량·위치를 적용합니다. 이미 불출·할당·이동된 재고는 수정이 제한될 수 있습니다.</p><div class="incoming-save"><button class="btn btn-primary">수정 저장</button></div></form></section>
+{% endif %}
+{% endif %}
+<form class="filters" method="get" role="search" aria-label="이동 내역 조회 조건">
+{% if source_q %}<input type="hidden" name="source_q" value="{{ source_q }}">{% endif %}
+<label class="field field--grow"><span>내역 LOT 검색</span><input type="search" name="lot" value="{{ f.lot }}" placeholder="LOT 또는 분할 전 원 LOT"></label><label class="field field--grow"><span>출발·도착 위치 검색</span><input type="search" name="location" value="{{ f.location }}" placeholder="위치 코드 전체 또는 일부"></label><div class="filters__go"><button class="btn btn-primary">내역 조회</button><a class="btn btn-ghost" href="{{ nav.path_of('INV-020') }}">조회 조건 풀기</a></div></form>
+<section class="panel panel--grid"><h2>이동 내역 <small class="muted">{{ rows | length }}건 · 최신 500건 이내</small></h2>
+{% if not rows %}{{ ui.empty('조회 조건에 맞는 이동 내역이 없습니다.') }}{% else %}
+<div class="grid-wrap grid-wrap--tall"><table class="grid"><thead><tr><th>일시 / 등록자</th><th>이력 구분</th><th>LOT / 원 LOT</th><th>출발 → 도착</th><th class="num">수량</th><th>비고</th>{% if can_w %}<th>작업</th>{% endif %}</tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.moved_at | dt }}<div class="muted">{{ r.created_by | txt }}</div></td><td>{{ ui.chip(r.move_kind) }}<div class="muted">{{ r.lot_kind }}</div></td><td><code>{{ r.lot_no }}</code>{% if r.source_lot_no %}<div class="muted">원 LOT {{ r.source_lot_no }}</div>{% endif %}</td><td>{{ r.from_code | txt }} <span aria-label="에서">→</span> {{ r.to_code | txt }}</td><td class="num"><strong>{{ u.q(r.qty) }}</strong></td><td class="moves-note">{{ r.note | txt }}</td>{% if can_w %}<td>{% if r.move_kind == '이동' %}<a class="btn btn-sm" href="{{ r.edit_url }}" aria-label="{{ r.lot_no }} {{ r.moved_at | dt }} 이동 수정">수정</a>{% else %}<span class="muted">수정 대상 아님</span>{% endif %}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>{% endif %}</section>
+</div>
 {% endblock %}

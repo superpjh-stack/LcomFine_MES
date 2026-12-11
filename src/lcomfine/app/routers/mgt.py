@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+from datetime import date
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse
@@ -85,7 +86,19 @@ def target_list(request: Request, user: rbac.User = rbac.require_screen("MGT-010
                      from management_target t join management_metric m using(metric_key)
                      join lateral (select * from management_target_version where target_id=t.id order by version_no desc limit 1) v on true
                      order by t.period_from desc,t.id desc""")
-    return templating.render(request, "mgt/targets.html", {"rows": rows, "metrics": conn.q("select * from management_metric where use_yn='Y' order by metric_name")}, screen_id="MGT-010")
+    q = (request.query_params.get("q") or "").strip()[:200]
+    status = choice(request.query_params.get("status"), "상태", ("사용", "중지"), required=False)
+    edit_id = request.query_params.get("edit")
+    edit = next((r for r in rows if r["id"] == pk(edit_id)), None) if edit_id else None
+    if edit_id and edit is None:
+        raise http.not_found()
+    scopes = {"company": "전사", "department": "부서", "customer": "거래처", "item": "품목", "equipment": "설비", "warehouse": "창고"}
+    rows = [r for r in rows if (not status or r["status"] == status) and
+            (not q or q.casefold() in " ".join(str(r[k] or "") for k in ("metric_name", "metric_key", "scope_key")).casefold()
+             or q in scopes.get(r["scope_kind"], r["scope_kind"]))]
+    return templating.render(request, "mgt/targets.html", {"rows": rows, "edit": edit, "scopes": scopes,
+                             "form": {"q": q, "status": status or ""},
+                             "metrics": conn.q("select * from management_metric where use_yn='Y' order by metric_name")}, screen_id="MGT-010")
 
 
 @router.post("/mgt/targets")
@@ -235,7 +248,8 @@ def issue_list(request: Request, user: rbac.User=rbac.require_screen("MGT-030"))
     for a in actions:
         a["history"] = [h for h in history if h["target"] == f"management_action:{a['id']}"][:5]
     return templating.render(request,"mgt/issues.html",{"rows":rows,"actions":by_issue,"roles":assign_roles,
-                             "assignees":users,"scope":scope,"states":ACTION_STATES},screen_id="MGT-030")
+                             "assignees":users,"scope":scope,"states":ACTION_STATES,"today":date.today(),
+                             "role_names":{r.code:r.name for r in rbac.roles()}},screen_id="MGT-030")
 
 
 def _can_assign(user, owner_role):
@@ -346,6 +360,12 @@ async def financial_upload(request:Request,period_from:str|None=Form(None),perio
         raise bad(exc.field,exc.reason,exc.message) from None
     resp=http.saved(request,"재무자료를 검증했습니다",back="/mgt/financial-imports",data={"id":batch_id,"rows":len(parsed["rows"]),"errors":sum(1 for r in parsed["rows"] if r["error"])})
     audit.log_change(request,user,"F-MGT-041",f"financial_import_batch:{batch_id}","재무자료 검증 업로드")
+    if http.wants_html(request):
+        return templating.render(request,"mgt/financial_imports.html",{
+            "rows":conn.q("select * from financial_import_batch order by created_at desc,id desc limit 100"),
+            "validation":{"id":batch_id,"errors":[r for r in parsed["rows"] if r["error"]][:100],
+                          "total":len(parsed["rows"]),"error_count":sum(bool(r["error"]) for r in parsed["rows"])},
+            "period_from":start,"period_to":end},screen_id="MGT-040")
     return resp
 
 

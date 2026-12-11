@@ -47,7 +47,7 @@ def test_order_progress_one_request(p):
     before = _counts()
     r = client("sh").get("/trk/orders", params={"request": rq["request_no"]})
     assert r.status_code == 200 and f'data-request="{rq["request_no"]}"' in r.text
-    assert "지금 단계 <strong>생산</strong>" in r.text and "50.000" in r.text and wo["work_order_no"] in r.text
+    assert "마지막 수량 기록 단계 <strong>생산</strong>" in r.text and "50.000" in r.text and wo["work_order_no"] in r.text
     assert _counts() == before                                  # 읽기만 — 업무 테이블 행 수 그대로
     assert client("sh").get("/trk/orders", params={"request": "없는번호"}).status_code == 422
     r = client("ds").get("/trk/orders", params={"q": p})
@@ -107,7 +107,7 @@ def test_customer_receivable_from_erp_upload(p, monkeypatch):
         assert r.status_code == 200 and 'data-receivable="ok"' in r.text
         assert f'data-asof="{cr["asof"].isoformat()}"' in r.text and "ERP 업로드 기준일" in r.text
         seg = r.text.split('data-receivable="ok"')[1]
-        assert "1,500" in seg and "1,200" in seg and "1985-01-20" in seg and erp.code in seg and "D-803" in seg
+        assert "1,500" in seg and "1,200" in seg and "1985-01-20" in seg and erp.code in seg and "ERP 매출 합계 − 수금 합계" in seg
         assert "수금 칸은 W2 에 개발3 의" not in r.text                        # W1 자리표시 문장은 없다(계약 문장은 /ia 기능 계약 표에 남는다)
         assert _counts() == before                                            # 읽기만
         # 매출액 열이 매핑되지 않은 모양(status 미확정) — 전역 열 매핑을 건드리지 않고 공표 반환 모양으로 화면만 검사한다
@@ -115,7 +115,7 @@ def test_customer_receivable_from_erp_upload(p, monkeypatch):
         monkeypatch.setattr(trk.stats, "customer_receivable", lambda cid: und)
         r = c.get("/trk/customers", params={"customer": str(cu["id"])})
         assert r.status_code == 200 and 'data-receivable="미확정 (D-516)"' in r.text
-        assert r.text.count("미확정 (D-516)") >= 3 and "300" in r.text.split("<h2>수금·미수")[1]   # 매출 · 미수는 미확정 · 수금 합은 그대로
+        assert r.text.count("미확정") >= 3 and "300" in r.text.split("<h2>수금·미수")[1]   # 매출 · 미수는 미확정 · 수금 합은 그대로
         monkeypatch.undo()
     finally:
         erp.close()

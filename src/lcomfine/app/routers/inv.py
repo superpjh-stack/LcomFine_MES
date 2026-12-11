@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
@@ -90,7 +91,21 @@ def stock(request: Request, user: rbac.User = rbac.require_screen("INV-010")):
     rows = conn.q(sql + " order by s.lot_kind, lot_no, l.location_code", params)
     totals = {"qty": sum((r["qty"] for r in rows), Decimal(0)), "allocated": sum((r["allocated_qty"] for r in rows), Decimal(0)),
               "available": sum((r["available_qty"] for r in rows), Decimal(0))}
+    base = nav.path_of("INV-010")
+    filters = {k: v for k, v in f.items() if v}
+    list_url = base + ("?" + urlencode(filters) if filters else "")
+    detail = qs(request, "detail")
+    selected = None
+    for row in rows:
+        row["detail_url"] = base + "?" + urlencode({**filters, "detail": row["id"]}) + "#stock-detail"
+        if str(row["id"]) == detail:
+            selected = row
+    status_links = {s: base + "?" + urlencode({**filters, "status": s}) for s in ("", *STATUSES, "할당")}
+    summary = {"LOT": len({(r["lot_kind"], r["lot_id"]) for r in rows}), "위치별 재고": len(rows),
+               "검사대기": sum(r["status"] == "검사대기" for r in rows), "보류": sum(r["status"] == "보류" for r in rows)}
     return templating.render(request, "inv/stock.html", {"rows": rows, "f": f, "statuses": STATUSES, "kinds": LOT_KINDS,
+                                                         "summary": summary, "status_links": status_links, "selected": selected,
+                                                         "selection_missing": bool(detail and not selected), "list_url": list_url,
                                                          "totals": totals}, screen_id="INV-010")
 
 
@@ -117,6 +132,8 @@ def _split_no(cur, table: str, parent: dict) -> str:
 @router.get(nav.path_of("INV-020"), response_class=HTMLResponse)
 def moves(request: Request, user: rbac.User = rbac.require_screen("INV-020")):
     f = {k: qs(request, k) for k in ("lot", "location")}
+    source_q = qs(request, "source_q")
+    can_w = rbac.can(user, "INV-020", "W")
     sql = """select mv.id, mv.move_kind, mv.lot_kind, coalesce(m.lot_no, p.lot_no) as lot_no,
                     coalesce(sm.lot_no, sp.lot_no) as source_lot_no,
                     fl.location_code as from_code, tl.location_code as to_code, mv.from_location_id, mv.to_location_id,
@@ -137,9 +154,31 @@ def moves(request: Request, user: rbac.User = rbac.require_screen("INV-020")):
         sql += " and (fl.location_code ilike %s or tl.location_code ilike %s)"
         params += [f"%{f['location']}%"] * 2
     rows = conn.q(sql + " order by mv.moved_at desc, mv.id desc limit 500", params)
+    filters = {k: v for k, v in {**f, "source_q": source_q}.items() if v}
+    base = nav.path_of("INV-020")
+    def link(**extra):
+        return base + "?" + urlencode({**filters, **extra})
+    sources = []
+    if can_w:
+        source_sql = STOCK_SELECT + " and s.qty - s.allocated_qty > 0"
+        source_params = []
+        if source_q:
+            source_sql += " and (coalesce(m.lot_no,p.lot_no) ilike %s or i.item_code ilike %s or i.item_name ilike %s)"
+            source_params = [f"%{source_q}%"] * 3
+        sources = conn.q(source_sql + " order by lot_no, s.id limit 100", source_params)
+    selected = next((r for r in sources if str(r["id"]) == qs(request, "source")), None)
+    edit = next((r for r in rows if str(r["id"]) == qs(request, "edit") and r["move_kind"] == "이동"), None) if can_w else None
+    if edit:
+        selected = None
+    for row in sources:
+        row["select_url"] = link(source=row["id"]) + "#move-form"
+    for row in rows:
+        row["edit_url"] = link(edit=row["id"]) + "#move-edit"
     return templating.render(request, "inv/moves.html", {
         "rows": rows, "f": f, "locations": locations(), "kinds": LOT_KINDS,
-        "can_w": rbac.can(user, "INV-020", "W")}, screen_id="INV-020")
+        "can_w": can_w, "sources": sources, "source_q": source_q, "selected": selected, "edit": edit,
+        "list_url": link(), "selection_missing": can_w and bool((qs(request, "source") and not selected and not edit) or (qs(request, "edit") and not edit)),
+    }, screen_id="INV-020")
 
 
 @router.post("/inv/moves")
@@ -255,7 +294,7 @@ def update_move(request: Request, id: str, from_location_id: str = Form(""), to_
         cur.execute("""update stock_move set from_location_id = %s, to_location_id = %s, qty = %s,
                               note = coalesce(%s, note), updated_at = now(), updated_by = %s where id = %s""",
                     (src["id"], dst["id"], q, memo, user.login_id, mid))
-    resp = http.saved(request, "재고 이동을 고쳤습니다", data={"move_id": mid})
+    resp = http.saved(request, "재고 이동을 고쳤습니다", back=nav.path_of("INV-020"), data={"move_id": mid})
     audit.log_change(request, user, "F-INV-022", f"stock_move:{mid}", f"이동 수정 수량 {mv['qty']}→{q}")
     return resp
 
@@ -264,6 +303,8 @@ def update_move(request: Request, id: str, from_location_id: str = Form(""), to_
 @router.get(nav.path_of("INV-030"), response_class=HTMLResponse)
 def adjustments(request: Request, user: rbac.User = rbac.require_screen("INV-030")):
     f = {k: qs(request, k) for k in ("lot",)}
+    source_q = qs(request, "source_q")
+    can_w = rbac.can(user, "INV-030", "W")
     sql = """select a.id, a.lot_kind, coalesce(m.lot_no, p.lot_no) as lot_no, i.item_code, i.item_name,
                     l.location_code, a.book_qty, a.actual_qty, a.diff_qty, a.reason, a.adjusted_at, a.created_by
                from stock_adjust a
@@ -277,9 +318,29 @@ def adjustments(request: Request, user: rbac.User = rbac.require_screen("INV-030
         sql += " and coalesce(m.lot_no, p.lot_no) ilike %s"
         params.append(f"%{f['lot']}%")
     rows = conn.q(sql + " order by a.adjusted_at desc, a.id desc limit 500", params)
+    filters = {k: v for k, v in {**f, "source_q": source_q}.items() if v}
+    base = nav.path_of("INV-030")
+    def link(**extra):
+        return base + "?" + urlencode({**filters, **extra})
+    sources = []
+    if can_w:
+        source_sql, source_params = STOCK_SELECT, []
+        if source_q:
+            source_sql += " and (coalesce(m.lot_no,p.lot_no) ilike %s or i.item_code ilike %s or i.item_name ilike %s)"
+            source_params = [f"%{source_q}%"] * 3
+        sources = conn.q(source_sql + " order by lot_no, s.id limit 100", source_params)
+    selected = next((r for r in sources if str(r["id"]) == qs(request, "source")), None)
+    detail = next((r for r in rows if str(r["id"]) == qs(request, "detail")), None)
+    for row in sources:
+        row["select_url"] = link(source=row["id"]) + "#adj-form"
+    for row in rows:
+        row["detail_url"] = link(detail=row["id"]) + "#adjustment-detail"
     return templating.render(request, "inv/adjustments.html", {
         "rows": rows, "f": f, "locations": locations(), "kinds": LOT_KINDS,
-        "can_w": rbac.can(user, "INV-030", "W")}, screen_id="INV-030")
+        "can_w": can_w, "sources": sources, "source_q": source_q, "selected": selected, "detail": detail,
+        "list_url": link(), "qty_max": QTY_MAX,
+        "selection_missing": bool((qs(request, "source") and not selected) or (qs(request, "detail") and not detail)),
+    }, screen_id="INV-030")
 
 
 @router.post("/inv/adjustments")

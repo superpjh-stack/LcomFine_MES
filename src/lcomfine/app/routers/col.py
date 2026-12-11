@@ -125,7 +125,12 @@ def _render(request: Request, tpl: str, ctx: dict, screen_id: str, error: HTTPEx
 
 
 def _saved(request, user, fn_id: str, screen_id: str, msg: str, target: str, detail: str = "", data=None):
-    resp = http.saved(request, msg, back=nav.path_of(screen_id), data=data)
+    back = nav.path_of(screen_id)
+    if screen_id == "COL-030" and any(k in request.query_params for k in ("q", "use")):
+        from urllib.parse import urlencode
+        back += "?" + urlencode({"q": request.query_params.get("q", "")[:100],
+                                 "use": request.query_params.get("use", "") if request.query_params.get("use", "") in ("Y", "N") else ""}) + "#map-list"
+    resp = http.saved(request, msg, back=back, data=data)
     audit.log_change(request, user, fn_id, target, detail or msg)
     return resp
 
@@ -207,7 +212,8 @@ def _uploads_ctx(batch_id: int | None = None) -> dict:
             "amount_fields": erp_upload.AMOUNT_FIELDS, "live": live, "shown": shown,
             "error_rows": _error_rows(shown["id"]) if shown else [], "unmapped": erp_upload.unmapped_codes(),
             "preview": None, "headers": [], "form": {"period_from": "", "period_to": ""}, "notice": None,
-            "decision": erp_upload.DECISION, "asof": stats.erp_asof(), "limit": PREVIEW_LIMIT}
+            "decision": erp_upload.DECISION, "asof": stats.erp_asof(), "limit": PREVIEW_LIMIT,
+            "max_bytes": erp_upload.MAX_BYTES}
 
 
 @router.get(P_UPLOADS, response_class=HTMLResponse)
@@ -360,6 +366,8 @@ def customer_map(request: Request, q: str | None = None, use: str | None = None,
         if row is None:
             raise http.not_found()
         ctx["edit"] = row
+    elif ctx["prefill_code"]:
+        ctx["edit"] = conn.q1(f"{_MAP_SQL} where m.erp_code = %s", (ctx["prefill_code"],))
     return templating.render(request, "col/customer_map.html", ctx, screen_id="COL-030")
 
 
@@ -522,7 +530,8 @@ def collections(request: Request, date_from: str | None = None, date_to: str | N
                  r["balance_amount"], r["method"], r["bill_due_date"], r["bill_due"], r["batch_no"]] for r in data["rows"]]
         return _xlsx(heads, body, f"collections-{f.isoformat()}-{t.isoformat()}.xlsx")
     ctx["data"] = data
-    ctx["series"] = [{"label": r["method"] or "(수단 없음)", "value": r["collected_amount"]} for r in data["by_method"]]
+    method_names = {m["method"]: m["method"] + (" · " + m["code_name"] if m["code_name"] else "") for m in ctx["methods"]}
+    ctx["series"] = [{"label": method_names.get(r["method"], r["method"]) or "수단 미입력", "value": r["collected_amount"]} for r in data["by_method"]]
     return templating.render(request, "col/collections.html", ctx, screen_id="COL-040")
 
 

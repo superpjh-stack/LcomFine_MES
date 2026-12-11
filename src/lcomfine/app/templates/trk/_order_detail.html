@@ -1,6 +1,7 @@
 {% import "_macros.html" as ui %}
-<aside class="panel order-detail" id="order-detail" aria-label="선택한 주문 상세" data-request="{{ detail.request_no }}">
-  <div class="task-inbox__head"><span class="eyebrow">선택한 주문</span><a class="btn btn-sm" href="{{ request.url.remove_query_params(['detail', 'request']).replace(fragment='') }}">상세 닫기</a></div>
+<aside class="panel order-detail" id="order-detail" tabindex="-1" aria-label="선택한 주문 상세" data-request="{{ detail.request_no }}">
+  <div class="task-inbox__head"><span class="eyebrow">선택한 주문</span><a class="btn btn-sm" href="{{ request.url.include_query_params(detail='').replace(fragment='order-list') }}">상세 닫기</a></div>
+  {% if detail_outside %}<p class="order-progress-notice">선택한 주문은 현재 목록의 조회 조건에 포함되지 않습니다. 아래 상세 정보는 선택한 주문 기준입니다.</p>{% endif %}
   <h2>{{ detail.customer_name }}</h2>
   <p class="order-detail__product">{{ detail.item_name }} <code>{{ detail.item_code }}</code></p>
   <p><code>{{ detail.request_no }}</code> {{ ui.chip(detail.status) }}</p>
@@ -10,11 +11,11 @@
     {{ ui.kpi("확정 출하", (detail.shipment_qty or 0) | num(3)) }}
     {{ ui.kpi("미출하 잔량", ([detail.remaining, 0] | max) | num(3)) }}
   </div>
-  <p>지금 단계 <strong>{{ detail.current or "-" }}</strong></p>
+  <p>마지막 수량 기록 단계 <strong>{{ detail.current or "수량 기록 없음" }}</strong></p>
   <p class="muted">수량이 기록된 마지막 단계입니다. 일부 물량만 진행됐을 수 있으며, 작업 중단 사유나 완료 예정일을 뜻하지 않습니다.</p>
   <ol class="order-timeline">
     {% for stage in detail.stages %}
-    <li class="{{ 'is-recorded' if stage.reached else '' }}"><span class="order-timeline__dot" aria-hidden="true"></span><div><strong>{{ stage.label }}</strong> <span class="chip chip--{{ 'ok' if stage.reached else 'muted' }}">{{ '기록 있음' if stage.reached else '수량 기록 없음' }}</span><p>{{ stage.dept }} · {{ stage.on | dt }} · 수량 {{ stage.qty | num(3) if stage.qty is not none else '-' }}</p></div></li>
+    <li class="{{ 'is-recorded' if stage.reached else '' }}"><span class="order-timeline__dot" aria-hidden="true"></span><div><strong>{{ stage.label }}</strong> <span class="chip chip--{{ 'ok' if stage.reached else 'muted' }}">{{ ('일부 수량 기록' if stage.qty < detail.qty else '기록 있음') if stage.reached else '수량 기록 없음' }}</span><dl class="order-stage-facts"><div><dt>담당 부서</dt><dd>{{ stage.dept }}</dd></div><div><dt>기록 일자</dt><dd>{{ stage.on | dt }}</dd></div><div><dt>기록 수량</dt><dd>{{ stage.qty | num(3) if stage.qty is not none else '—' }}</dd></div></dl></div></li>
     {% endfor %}
   </ol>
   <div class="order-next">

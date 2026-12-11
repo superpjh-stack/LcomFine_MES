@@ -1,0 +1,15 @@
+.order-progress .filters .field { min-width:0; }
+.order-progress .filters select { max-width:100%; }
+.order-progress-scope { margin:0; }
+.order-list-help { padding:0 20px; }
+.order-progress .order-list .is-selected { background:var(--brand-soft); box-shadow:inset 3px 0 var(--brand); }
+.order-progress .order-workspace.has-detail { grid-template-columns:minmax(0,1fr); }
+.order-progress .order-workspace.has-detail .order-detail { grid-row:auto; }
+.order-progress .order-detail h2,.order-progress .order-detail__product { overflow-wrap:anywhere; }
+.order-progress #order-list { scroll-margin-top:110px; }
+.order-stage-facts { display:flex; gap:24px; flex-wrap:wrap; margin:10px 0 0; }
+.order-stage-facts dt { color:var(--muted); font-size:12px; }
+.order-stage-facts dd { margin:4px 0 0; font-variant-numeric:tabular-nums; }
+.order-progress-notice { padding:14px; border-left:3px solid var(--brand); background:var(--surface-subtle); }
+@media(min-width:1600px) { .order-progress .order-workspace.has-detail { grid-template-columns:minmax(0,1.2fr) minmax(420px,1fr); } }
+@media(max-width:700px) { .order-progress .order-quantities { grid-template-columns:1fr; } .order-stage-facts { gap:12px; } }

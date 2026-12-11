@@ -1,22 +1,70 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/management-targets.css?v={{ asset_v }}"><script src="/static/management-targets.js?v={{ asset_v }}" defer></script>{% endblock %}
+{% macro values(value='', low='', high='') %}
+<div class="target-fields">
+{{ f.input('target_value','목표값',value,type='number',step='0.0001',required=true) }}
+{{ f.input('range_min','정상 하한 (선택)',low,type='number',step='0.0001') }}
+{{ f.input('range_max','정상 상한 (선택)',high,type='number',step='0.0001') }}
+</div>
+<p class="muted">정상 범위는 하한·상한을 함께 입력하거나 모두 비워 주세요. 하한은 상한 이하여야 합니다. 숫자는 소수 4자리까지 입력할 수 있습니다.</p>
+{{ f.input('change_reason','등록·변경 사유',required=true,placeholder='목표를 정하거나 변경한 이유') }}
+{% endmacro %}
 {% block body %}
-{% call ui.screen_head(screen.name) %}<span class="tag">버전 보존</span>{% endcall %}
-{% call f.form_box("경영목표 등록", "/mgt/targets", "F-MGT-011", id="target-form") %}
-  {% set metric_opts = [] %}{% for m in metrics %}{% set _ = metric_opts.append((m.metric_key, m.metric_name ~ " · " ~ m.direction)) %}{% endfor %}
-  {{ f.select("metric_key","지표",metric_opts,required=true) }}
-  {{ f.select("period_kind","기간 구분",[("연간","연간"),("월간","월간"),("주간","주간")],"월간",required=true,blank=none) }}
-  {{ f.input("period_from","시작일",type="date",required=true) }}{{ f.input("period_to","종료일",type="date",required=true) }}
-  {{ f.select("scope_kind","적용 범위",[("company","전사"),("department","부서"),("customer","거래처"),("item","품목"),("equipment","설비"),("warehouse","창고")],"company",required=true,blank=none) }}
-  {{ f.input("scope_key","범위 값",placeholder="전사는 비워 둠") }}{{ f.input("target_value","목표값",type="number",step="0.0001",required=true) }}
-  {{ f.input("range_min","정상 하한",type="number",step="0.0001") }}{{ f.input("range_max","정상 상한",type="number",step="0.0001") }}
-  {{ f.input("change_reason","변경 사유",required=true) }}
+<div class="incoming management-targets">
+{% call ui.screen_head(screen.name) %}{% if fn_allowed.get('F-MGT-011') %}<a class="btn btn-primary" href="#target-form">새 목표 등록</a>{% endif %}{% endcall %}
+<section class="panel">
+<h2>목표 찾기</h2>
+<form class="filters" method="get" action="/mgt/targets" role="search" aria-label="목표 조회 조건">
+<label class="field field--grow"><span>지표·적용 범위 검색</span><input type="search" name="q" value="{{ form.q }}" placeholder="지표 이름·코드·범위 값"></label>
+{{ f.select('status','사용 상태',[('사용','사용'),('중지','중지')],form.status,blank='전체') }}
+<div class="filters__go"><button class="btn btn-primary" type="submit">조회</button><a class="btn btn-ghost" href="/mgt/targets">초기화</a></div>
+</form>
+<div class="kpis">{{ ui.kpi('조회된 목표',rows|length) }}{{ ui.kpi('사용',rows|selectattr('status','equalto','사용')|list|length) }}{{ ui.kpi('중지',rows|selectattr('status','equalto','중지')|list|length) }}</div>
+<p class="muted">현재 조회 조건 기준입니다. ‘사용’은 설정 상태이며 오늘 날짜에 적용되는지는 목표 기간을 함께 확인하세요.</p>
+</section>
+{% if edit %}
+<section class="panel incoming-editor" id="target-editor">
+<h2>목표 새 버전 — {{ edit.metric_name }}</h2>
+<p>{{ edit.period_from }} ~ {{ edit.period_to }} · {{ scopes[edit.scope_kind] }} {{ edit.scope_key|txt('') }} · 현재 v{{ edit.version_no }}</p>
+{% if edit.status == '사용' and fn_allowed.get('F-MGT-012') %}
+<p class="target-note">단위: {{ edit.unit or '미등록' }} · {{ edit.direction }}. 저장하면 새 버전이 추가되고 기존 값과 사유는 보존됩니다. 지표·기간·적용 범위는 그대로 유지됩니다.</p>
+<form method="post" action="/mgt/targets/{{ edit.id }}" data-target-form>
+{{ values(edit.target_value,edit.range_min,edit.range_max) }}
+<div class="actions"><a class="btn" href="{{ request.url.remove_query_params('edit').replace(fragment='target-list') }}">취소</a><button class="btn btn-primary" type="submit">새 버전 저장</button></div>
+</form>
+{% else %}<p class="muted">중지된 목표이거나 변경 권한이 없어 새 버전을 등록할 수 없습니다.</p>{% endif %}
+</section>
+{% endif %}
+{% if fn_allowed.get('F-MGT-011') %}
+{% call ui.form_details('새 경영목표 등록',open=false) %}
+<form method="post" action="/mgt/targets" id="target-form" data-target-form>
+<h3>지표와 적용 기간</h3>
+<div class="target-fields">
+<label class="field"><span>지표 *</span><select name="metric_key" required><option value="">지표 선택</option>{% for m in metrics %}<option value="{{ m.metric_key }}" data-unit="{{ m.unit }}" data-direction="{{ m.direction }}">{{ m.metric_name }} · {{ m.unit or '단위 미등록' }}</option>{% endfor %}</select></label>
+{{ f.select('period_kind','기간 구분',[('연간','연간'),('월간','월간'),('주간','주간')],'월간',required=true,blank=none) }}
+{{ f.input('period_from','시작일',type='date',required=true) }}{{ f.input('period_to','종료일',type='date',required=true) }}
+</div>
+<p class="target-note" data-metric-help role="status">지표를 선택하면 단위와 목표 방향을 확인할 수 있습니다.</p>
+<h3>적용 범위</h3>
+<div class="target-fields">{{ f.select('scope_kind','적용 범위',scopes.items(),'company',required=true,blank=none) }}{{ f.input('scope_key','범위 값',placeholder='전사는 비워 둠') }}</div>
+<p class="muted" data-scope-help>전사는 범위 값을 비워 두고, 전사 외에는 해당 범위 값을 입력하세요.</p>
+<h3>목표값과 정상 범위</h3>
+{{ values() }}
+<p class="muted">같은 지표·적용 범위에는 사용 기간이 겹치는 목표를 등록할 수 없습니다. 기존 목표값만 바꾸려면 목록에서 ‘새 버전’을 선택하세요.</p>
+<div class="actions"><button class="btn btn-primary" type="submit">목표 등록</button></div>
+</form>
 {% endcall %}
-<section class="panel panel--grid"><h2>목표 목록 <small class="muted">{{ rows|length }}건</small></h2>
-{% if rows %}<div class="grid-wrap"><table class="grid"><thead><tr><th>지표</th><th>기간</th><th>범위</th><th>목표</th><th>방향</th><th>버전</th><th>상태</th><th>관리</th></tr></thead><tbody>
-{% for r in rows %}<tr><td>{{ r.metric_name }}</td><td>{{ r.period_kind }} · {{ r.period_from }}~{{ r.period_to }}</td><td>{{ r.scope_kind }} {{ r.scope_key|txt }}</td><td>{{ r.target_value }} {{ r.unit }}</td><td>{{ r.direction }}</td><td>v{{ r.version_no }}</td><td><span class="chip chip--{{ 'ok' if r.status == '사용' else 'muted' }}">{{ r.status }}</span></td><td>
-{% if r.status == '사용' and fn_allowed.get('F-MGT-012') %}<details><summary class="btn btn-sm">새 버전</summary><form method="post" action="/mgt/targets/{{ r.id }}"><div class="form-grid">{{ f.input("target_value","목표값",r.target_value,type="number",step="0.0001",required=true) }}{{ f.input("range_min","정상 하한",r.range_min,type="number",step="0.0001") }}{{ f.input("range_max","정상 상한",r.range_max,type="number",step="0.0001") }}{{ f.input("change_reason","변경 사유",required=true) }}</div><button class="btn btn-primary" type="submit">버전 저장</button></form></details>{% endif %}
-{% if r.status == '사용' %}{{ f.del_btn('/mgt/targets/' ~ r.id ~ '/delete','F-MGT-013',label='중지',confirm='이 목표를 중지할까요? 기존 버전은 보존됩니다.') }}{% endif %}</td></tr>{% endfor %}
-</tbody></table></div>{% else %}{{ ui.empty("등록된 경영목표가 없습니다") }}{% endif %}</section>
+{% endif %}
+<section class="panel" id="target-list">
+<h2>목표 목록 <small class="muted">{{ rows|length }}건 · 최신 버전 기준</small></h2>
+<p class="muted">새 버전은 목표값·정상 범위·변경 사유를 추가로 기록합니다. 중지는 목표 사용을 종료하며 기존 버전은 삭제하지 않습니다.</p>
+{% if rows %}<div class="grid-wrap"><table class="grid"><thead><tr><th>지표 / 방향</th><th>적용 기간</th><th>적용 범위</th><th class="num">목표 / 정상 범위</th><th>버전 / 상태</th><th>최근 사유</th><th>관리</th></tr></thead><tbody>
+{% for r in rows %}<tr data-target="{{ r.id }}"><td>{{ r.metric_name }}<div class="muted">{{ r.direction }}</div></td><td>{{ r.period_kind }}<div>{{ r.period_from }} ~ {{ r.period_to }}</div></td><td>{{ scopes[r.scope_kind] }}<div>{{ r.scope_key|txt('전체') }}</div></td><td class="num">{{ r.target_value|num(4) }} {{ r.unit }}<div class="muted">{% if r.range_min is not none %}{{ r.range_min|num(4) }} ~ {{ r.range_max|num(4) }}{% else %}정상 범위 미설정{% endif %}</div></td><td>v{{ r.version_no }} {{ ui.chip(r.status) }}</td><td class="target-reason">{{ r.change_reason }}</td><td>
+{% if r.status == '사용' and fn_allowed.get('F-MGT-012') %}<a class="btn btn-sm" href="{{ request.url.include_query_params(edit=r.id).replace(fragment='target-editor') }}">새 버전</a>{% endif %}
+{% if r.status == '사용' %}{{ f.del_btn('/mgt/targets/' ~ r.id ~ '/delete','F-MGT-013',label='중지',confirm='이 목표의 사용을 중지할까요? 기존 값과 버전은 보존됩니다.') }}{% endif %}
+</td></tr>{% endfor %}</tbody></table></div>{% else %}{{ ui.empty('조회 조건에 맞는 목표가 없습니다. 검색 조건을 초기화하거나 새 목표를 등록하세요.') }}{% endif %}
+</section>
+</div>
 {% endblock %}

@@ -2,24 +2,30 @@
 {% import "_macros.html" as ui %}
 {% import "_charts.html" as ch %}
 {% import "shp/_f.html" as f %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/production-reports.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
-{% call ui.screen_head(screen.name) %}{% if data %}<span class="chip chip--muted" data-period>{{ data.period[0] | dt }} ~ {{ data.period[1] | dt }} 전</span>{% endif %}{% endcall %}
+<div class="incoming production-report">
+{% call ui.screen_head(screen.name) %}{% if data %}<span class="chip chip--muted" data-period>{{ form.year }}년 {{ form.month }}월</span>{% endif %}{% endcall %}
 {{ f.notice(notice) }}
 
+<section class="panel"><h2>조회 조건</h2><p class="muted">생산일보에 기록된 가동·정지 시간을 월별로 조회합니다. 시간 미입력과 실제 0분을 구분해 확인하세요.</p>
 <form class="filters" method="get" role="search" aria-label="조회 조건 — 연·월 선택">
-  {{ f.input("year", "연도", form.year, type="number") }}
+  <label class="field"><span>연도</span><input name="year" value="{{ form.year }}" type="number" min="2000" max="2100" required></label>
   <label class="field"><span>월</span>
     <select name="month">{% for m in range(1, 13) %}<option value="{{ m }}"{% if (m | string) == form.month %} selected{% endif %}>{{ m }}월</option>{% endfor %}</select></label>
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button></div>
+  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button><a class="btn btn-ghost" href="{{ nav.path_of('PRP-010') }}">초기화</a></div>
 </form>
+</section>
 
 {% if data %}
 <div class="kpis">
   {{ ch.kpi_tile("", "전체 가동률", data.total.rate, unit="%", digits=1, meter_max=100, note="가동 ÷ (가동 + 정지) · 임시 산식") }}
   {{ ch.kpi_tile("", "가동 시간", data.total.run_minutes, unit="분") }}
   {{ ch.kpi_tile("", "정지 시간", data.total.stop_minutes, unit="분") }}
-  {{ ch.kpi_tile("", "일보가 있는 설비", (data.rows | selectattr("entries") | list | length) or none, unit="대") }}
+  {{ ch.kpi_tile("", "일보가 있는 설비", data.rows | selectattr("entries") | list | length, unit="대") }}
 </div>
+<p class="report-note">가동률 = 가동 ÷ (가동 + 정지) × 100 · 임시 산식. 전체 가동률은 시간 합계로 계산합니다. 시간이 없거나 합계가 0이면 가동률을 계산하지 않습니다.</p>
+{% if not (data.rows | selectattr('entries') | list) %}<section class="panel">{{ ui.empty('선택한 월에 등록된 생산일보가 없습니다. 다른 월을 선택하거나 일보 등록 여부를 확인하세요.') }}</section>{% endif %}
 {% set rt_rows = [] %}{% for r in data.rows %}{% set _ = rt_rows.append({"label": r.equipment_name or r.equipment_code, "parts": [{"label": "가동", "value": r.run_minutes}, {"label": "정지", "value": r.stop_minutes}]}) %}{% endfor %}
 {% call ch.grid() %}
 <section class="panel viz-panel">
@@ -28,11 +34,12 @@
 </section>
 <section class="panel viz-panel">
   <header class="viz-panel__head"><h2>설비별 가동 · 정지 시간</h2><span class="viz-panel__sub">분</span></header>
-  {% if data.rows | selectattr("run_minutes") | list %}{{ ch.stacked(rt_rows, ["가동", "정지"], "설비", "run_stop") }}{% else %}{{ ui.empty() }}{% endif %}
+  {% if (data.rows | selectattr("run_minutes") | list) or (data.rows | selectattr("stop_minutes") | list) %}{{ ch.stacked(rt_rows, ["가동", "정지"], "설비", "run_stop") }}{% else %}{{ ui.empty("표시할 가동·정지 시간이 없습니다. 0분 또는 미입력 여부는 아래 표에서 확인하세요.") }}{% endif %}
 </section>
 {% endcall %}
 <section class="panel panel--grid">
-  <h2>설비별 가동률 <small class="muted">{{ data.rows | length }}대</small></h2>
+  <h2>설비별 시간·가동률 상세 <small class="muted">{{ data.rows | length }}대</small></h2>
+  <p class="report-table-note muted">0은 기록된 값, 미수집은 기록이 없는 값입니다. 가동률의 미수집에는 가동·정지 합계가 0인 경우도 포함됩니다.</p>
   {% if data.rows %}
   <div class="grid-wrap"><table class="grid">
     <thead><tr><th>설비 코드</th><th>설비</th><th class="num">일보 일수</th><th class="num">일보 행</th><th class="num">가동(분)</th><th class="num">정지(분)</th><th class="num">가동률(%)</th></tr></thead>
@@ -50,5 +57,6 @@
   {% else %}{{ ui.empty() }}{% endif %}
 </section>
 {% endif %}
-{% call ui.basis() %}가동률 = 가동 시간 ÷ (가동 시간 + 정지 시간) × 100 (임시 산식){% endcall %}
+
+</div>
 {% endblock %}

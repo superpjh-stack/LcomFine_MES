@@ -126,7 +126,7 @@ def orders(request: Request, q: str | None = None, customer: str | None = None, 
     selected = progress("r.request_no = %(rn)s", {"rn": selected_no}) if selected_no else []
     if selected_no and not selected:
         raise bad("의뢰번호", selected_no, "없는 의뢰번호입니다")
-    detail = selected[0] if selected else (rows[0] if s(request_no, "의뢰번호") and rows else None)
+    detail = selected[0] if selected else (rows[0] if s(request_no, "의뢰번호") and rows and "detail" not in request.query_params else None)
     orders_of = []
     if detail:
         orders_of = conn.q("""select v.work_order_no, v.order_qty, v.daily_good_qty, v.receipt_qty, v.shipped_qty, v.status
@@ -134,6 +134,10 @@ def orders(request: Request, q: str | None = None, customer: str | None = None, 
                            (detail["id"],))
     return templating.render(request, "trk/orders.html",
                              {"rows": rows, "detail": detail, "orders_of": orders_of, "customers": _customers(),
+                              "summary": {"open": sum(r["status"] != "취소" and not r["done"] for r in rows),
+                                          "late": sum(r["status"] != "취소" and not r["done"] and r["d_day"] < 0 for r in rows),
+                                          "done": sum(r["status"] != "취소" and r["done"] for r in rows)},
+                              "detail_outside": bool(detail and not any(r["id"] == detail["id"] for r in rows)),
                               "items": _items(), "stages": STAGES,
                               "can_edit_request": rbac.can_do(user, "F-WO-012"),
                               "can_create_shipment": rbac.can_do(user, "F-SHP-011"),

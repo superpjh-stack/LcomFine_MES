@@ -2,35 +2,64 @@
 {% import "_macros.html" as ui %}
 {% import "shp/_f.html" as f %}
 {% import "col/_c.html" as c %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/upload-history.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
-{% call ui.screen_head(screen.name) %}<a class="btn" href="{{ nav.path_of('COL-010') }}">업로드</a>{% endcall %}
+<div class="incoming upload-history">
+{% set history_path = nav.path_of('COL-020') %}
+{% set list_url = history_path ~ ('?status=' ~ (form.status | urlencode) if form.status else '') %}
+{% call ui.screen_head(screen.name) %}{% if screen_visible('COL-010') %}<a class="btn btn-primary" href="{{ nav.path_of('COL-010') }}">ERP 파일 업로드</a>{% endif %}{% endcall %}
 {{ f.notice(notice) }}
-
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  {{ f.select("status", "상태", [("반영", "반영"), ("교체", "교체됨")], form.status) }}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button></div>
-</form>
-<div class="kpis">
-  {{ ui.kpi("회차 전체", rows | length if rows else none) }}
-  {{ ui.kpi("반영", (rows | selectattr("status", "equalto", "반영") | list | length) if rows else none) }}
-  {{ ui.kpi("교체됨", (rows | selectattr("status", "equalto", "교체") | list | length) if rows else none) }}
-</div>
 <section class="panel">
-  <h2>회차 목록 <small class="muted">기간 · 건수 · 오류 건 · 올린 사람</small></h2>
-  <div class="status-pills" role="navigation" aria-label="상태별 빠른 필터">
-    <span class="status-pills__label">상태 필터</span>
-    <a class="status-pill{% if not form.status %} is-active{% endif %}" href="{{ nav.path_of('COL-020') }}">전체</a>
-    <a class="status-pill{% if form.status == '반영' %} is-active{% endif %}" href="{{ nav.path_of('COL-020') }}?status={{ '반영' | urlencode }}">반영</a>
-    <a class="status-pill{% if form.status == '교체' %} is-active{% endif %}" href="{{ nav.path_of('COL-020') }}?status={{ '교체' | urlencode }}">교체됨</a>
+  <h2>업로드 이력 조회</h2>
+  <p class="muted">현재 수금현황에 반영 중인 회차와 새 업로드로 교체된 기록을 확인하세요.</p>
+  <form class="filters" method="get" action="{{ history_path }}" role="search" aria-label="조회 조건">
+    {{ f.select("status", "반영 상태", [("반영", "현재 반영 중"), ("교체", "교체됨 · 이전 이력")], form.status) }}
+    <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button><a class="btn btn-ghost" href="{{ history_path }}">초기화</a></div>
+  </form>
+  <div class="kpis">
+    {{ ui.kpi("조회된 회차", rows | length) }}
+    {{ ui.kpi("현재 반영 중", rows | selectattr("status", "equalto", "반영") | list | length) }}
+    {{ ui.kpi("교체된 이력", rows | selectattr("status", "equalto", "교체") | list | length) }}
   </div>
-  {{ c.batch_table(rows, nav.path_of("COL-020")) }}
+  <p class="muted form-note">위 건수는 현재 조회 조건에 해당하는 회차 기준입니다. 교체된 이력은 현재 수금현황 계산에 포함되지 않습니다.</p>
+</section>
+<section class="panel" id="upload-history-list">
+  <h2>회차 목록 <small class="muted">{{ rows | length }}건</small></h2>
+  {% if rows %}
+  <div class="grid-wrap"><table class="grid"><thead><tr><th>상태</th><th>회차 / 파일</th><th>기준 기간</th><th class="num">정상 / 전체 행</th><th class="num">오류·미매핑</th><th>업로드 일시 / 담당자</th><th>상세</th></tr></thead><tbody>
+  {% for b in rows %}
+  <tr data-batch="{{ b.id }}" data-status="{{ b.status }}"><td>{% if b.status == '반영' %}<span class="chip chip--ok">현재 반영 중</span>{% else %}<span class="chip chip--muted">교체됨</span>{% endif %}</td>
+    <td><code>{{ b.batch_no }}</code><div class="upload-history-filename">{{ b.source_file }}</div><small class="muted">{{ b.round_no }}회차{% if shown and shown.id == b.id %} · 선택한 회차{% endif %}</small></td>
+    <td>{{ b.period_from | dt }}<br>~ {{ b.period_to | dt }}</td>
+    <td class="num">{{ b.applied_count | num }} / {{ b.row_count | num }}</td>
+    <td class="num">{{ b.error_count | num }}<div class="muted">거래처 미연결 {{ b.unmapped_count | num }}</div></td>
+    <td>{{ b.uploaded_at | dt }}<div class="muted">{{ b.created_by | txt }}</div></td>
+    <td><a class="btn btn-sm" href="{{ history_path }}?{% if form.status %}status={{ form.status | urlencode }}&amp;{% endif %}batch={{ b.id }}#upload-history-detail" aria-label="{{ b.batch_no }} 상세 보기">상세 보기</a></td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}{{ ui.empty('조회 조건에 맞는 업로드 이력이 없습니다. 상태를 전체로 바꾸거나 ERP 파일을 업로드하세요.') }}{% endif %}
 </section>
 {% if shown %}
-<section class="panel">
-  <h2>회차별 오류 행 — <code>{{ shown.batch_no }}</code> {{ shown.period_from | dt }} ~ {{ shown.period_to | dt }} · {{ shown.round_no }}회차 {% if shown.status == "반영" %}<span class="chip chip--ok">반영</span>{% else %}<span class="chip chip--muted">교체됨</span>{% if shown.replaced_by_no %} → <code>{{ shown.replaced_by_no }}</code>{% endif %}{% endif %}</h2>
-  <p class="muted form-note">오류·미매핑 {{ shown.error_count }}행 / 읽은 {{ shown.row_count }}행 · {{ shown.source_file }} · {{ shown.created_by | txt }} · {{ shown.uploaded_at | dt }}
-    {% if shown.unmapped_count %}· 미매핑 거래처 코드 {{ shown.unmapped_count }}행 — <a href="{{ nav.path_of('COL-030') }}">거래처 코드 매핑</a>에서 매핑하면 {% if shown.status == "반영" %}이 회차의 행이 다시 반영됩니다{% else %}교체된 회차는 이력이라 그대로 둡니다{% endif %}.{% endif %}</p>
-  {{ c.row_table(error_rows, fields, cmap, limit) }}
+<section class="panel incoming-editor" id="upload-history-detail" tabindex="-1">
+  <div class="upload-history-detail-head"><h2>업로드 회차 상세 — <code>{{ shown.batch_no }}</code></h2><a class="btn btn-ghost" href="{{ list_url }}#upload-history-list">상세 닫기</a></div>
+  {% if shown.status == '반영' %}<p class="upload-history-state"><span class="chip chip--ok">현재 반영 중</span> 이 회차의 정상 행이 수금현황에 반영되어 있습니다.</p>
+  {% else %}<p class="upload-history-state"><span class="chip chip--muted">교체됨</span> 이전 업로드 기록입니다. 현재 수금현황에는 포함되지 않습니다.{% if shown.replaced_by_no %}<br>이 회차를 교체한 업로드: <strong>{{ shown.replaced_by_no }}</strong>{% endif %}</p>{% endif %}
+  {% if form.status and shown.status != form.status %}<p class="muted">선택한 회차는 현재 목록의 상태 조건과 다릅니다. 상세 정보는 선택한 회차 기준으로 표시합니다.</p>{% endif %}
+  <dl class="upload-history-facts">
+    <div><dt>기준 기간</dt><dd>{{ shown.period_from | dt }} ~ {{ shown.period_to | dt }} · {{ shown.round_no }}회차</dd></div>
+    <div><dt>업로드 파일</dt><dd>{{ shown.source_file }}</dd></div>
+    <div><dt>업로드 일시 / 담당자</dt><dd>{{ shown.uploaded_at | dt }} · {{ shown.created_by | txt }}</dd></div>
+    <div><dt>처리 결과</dt><dd>전체 {{ shown.row_count | num }}행 · 정상 {{ shown.applied_count | num }}행 · 오류·미매핑 {{ shown.error_count | num }}행</dd></div>
+  </dl>
+  <h3>오류 행 확인</h3>
+  {% if shown.error_count %}
+    <p>엑셀 원본 행 번호와 오류 사유를 확인하세요. 숫자·날짜·필수값 오류는 원본 파일을 수정한 뒤 다시 업로드합니다.</p>
+    {% if shown.unmapped_count %}<p>거래처 미연결 {{ shown.unmapped_count | num }}행: {% if shown.status == '반영' %}거래처 코드를 연결하면 다시 검증하여 정상 행을 반영합니다.{% else %}교체된 회차는 코드를 연결해도 다시 반영되지 않습니다. 현재 반영 중인 회차를 확인하세요.{% endif %}</p>
+    {% if screen_visible('COL-030') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-030') }}">거래처 코드 연결</a>{% endif %}{% endif %}
+    <p class="muted">최대 {{ limit }}행 표시 · 아래 필터는 표시된 오류 행에 적용됩니다.</p>
+    {{ c.row_table(error_rows, fields, cmap, limit) }}
+  {% else %}<p class="empty" role="status">오류 행이 없습니다. 이 회차의 모든 데이터 행이 정상으로 검증되었습니다.</p>{% endif %}
 </section>
 {% endif %}
+</div>
 {% endblock %}

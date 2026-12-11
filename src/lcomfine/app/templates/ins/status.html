@@ -1,42 +1,89 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
+{% set path = nav.path_of('INS-030') %}
+{% set base = {} %}{% for k in ("period", "from", "to", "item", "defect") if f[k] %}{% set _ = base.update({k: f[k]}) %}{% endfor %}
+{% macro href(extra={}, drop=()) %}{% set qd = {} %}{% for k, v in base.items() if k not in drop %}{% set _ = qd.update({k: v}) %}{% endfor %}{% for k, v in extra.items() if v %}{% set _ = qd.update({k: v}) %}{% endfor %}{{ path }}{% if qd %}?{{ qd | urlencode }}{% endif %}{% endmacro %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
 
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field"><span>시작일</span><input type="date" name="from" value="{{ f.from }}"></label>
-  <label class="field"><span>종료일</span><input type="date" name="to" value="{{ f.to }}"></label>
-  <label class="field field--grow"><span>제품</span><input type="search" name="item" value="{{ f.item }}" placeholder="코드 · 이름"></label>
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if f.from or f.to or f.item %}<a class="btn btn-ghost" href="{{ nav.path_of('INS-030') }}">초기화</a>{% endif %}</div>
+<nav class="status-pills" aria-label="기간">
+  {% for k, label in periods %}<a class="status-pill{{ ' is-active' if f.period == k }}" href="{{ href({'period': k}, drop=('period', 'from', 'to')) }}">{{ label }}</a>{% endfor %}
+  <span class="muted hist-range">{% if d_from or d_to %}{{ d_from | dt if d_from else "처음" }} ~ {{ d_to | dt if d_to else "오늘" }}{% else %}전체 기간{% endif %}</span>
+</nav>
+
+<form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  <label class="field field--grow"><span>찾기</span><input type="search" name="item" value="{{ f.item }}" placeholder="제품 코드 · 제품명 · 지시번호 일부"></label>
+  {% if f.defect %}<input type="hidden" name="defect" value="{{ f.defect }}">{% endif %}
+  {% call ui.filters_more(open=(f.from or f.to), label="날짜 지정") %}
+    <label class="field"><span>시작일</span><input type="date" name="from" value="{{ f.from }}"></label>
+    <label class="field"><span>종료일</span><input type="date" name="to" value="{{ f.to }}"></label>
+  {% endcall %}
+  {% if f.period and not (f.from or f.to) %}<input type="hidden" name="period" value="{{ f.period }}">{% endif %}
+  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if f.item or f.defect or f.from or f.to or f.period != "90d" %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
 </form>
 
-{% if rows %}
-<section class="kpis">{{ ui.kpi("검사일보 행", rows | length) }}{{ ui.kpi("검사 합", u.q(totals.inspected_qty)) }}{{ ui.kpi("불량 합", u.q(totals.defect_qty)) }}</section>
+<section class="kpis">
+  {{ ui.kpi("검사일보", rows | length | num) }}{{ ui.kpi("지시", orders | num) }}{{ ui.kpi("검사 합", u.q(totals.inspected_qty) if rows else none) }}{{ ui.kpi("불량 합", u.q(totals.defect_qty) if rows else none) }}
+</section>
+
+{% if types or days %}
+<div class="ps-grid">
+<section class="panel">
+  <h2>불량유형별 <small class="muted">누르면 그 불량이 있는 일보만</small></h2>
+  {% if types %}
+  <ul class="ps-bars">
+    {% if f.defect %}<li><a href="{{ href(drop=('defect',)) }}" class="ps-bars__all">← 전체 일보 보기</a></li>{% endif %}
+    {% for g in types %}
+    <li{% if f.defect == g.code %} class="is-active"{% endif %}><a href="{{ href({'defect': g.code}, drop=('defect',)) }}">
+      <span class="ps-bars__name">{{ g.name }}</span>
+      <span class="ps-bars__bar"><i class="ins-bar--defect" style="width:{{ ((g.qty / type_max * 100) if type_max else 0) | round(1) }}%"></i></span>
+      <span class="ps-bars__val num">{{ u.q(g.qty) }}</span>
+      <small class="muted">일보 {{ g.n }}건</small></a></li>
+    {% endfor %}
+  </ul>
+  {% else %}{{ ui.empty("이 기간 검사일보에 불량유형이 적힌 것이 없습니다.") }}{% endif %}
+</section>
+<section class="panel">
+  <h2>일자별 검사 · 불량{% if f.defect %} <small class="muted">{{ defect_names.get(f.defect, f.defect) }} 있는 일보</small>{% endif %}</h2>
+  {% if days %}
+  <div class="ps-cols" role="img" aria-label="일자별 검사 수량 막대(불량은 진한 부분) — 아래 표와 같은 값">
+    {% for d, v in days %}<span class="ps-cols__col ins-col" title="{{ d | dt }} 검사 {{ u.q(v[0]) }} · 불량 {{ u.q(v[1]) }}"><i style="height:{{ ((v[0] / day_max * 100) if day_max else 0) | round(1) }}%"><b style="height:{{ ((v[1] / v[0] * 100) if v[0] else 0) | round(1) }}%"></b></i></span>{% endfor %}
+  </div>
+  <p class="ps-cols__axis muted"><span>{{ days[0][0] | dt }}</span><span>{{ days[-1][0] | dt }}</span></p>
+  <p class="lr-legend muted"><span class="lr-key ins-key--insp"></span>검사 <span class="lr-key ins-key--defect"></span>불량 · 일보가 있는 날 {{ days | selectattr("1.0") | list | length }}일</p>
+  {% else %}{{ ui.empty() }}{% endif %}
+</section>
+</div>
 {% endif %}
+
 <section class="panel panel--grid">
-  <h2>검사일보 현황 <small class="muted">{{ rows | length }}건</small></h2>
-  {% if not rows %}{{ ui.empty("미수집 — 새 MES 에 등록한 일보가 아직 없습니다. 기존 실적은 아래에 있습니다." if legacy else "미수집") }}{% else %}
-  <div class="grid-wrap grid-wrap--tall">
-  <table class="grid">
-    <thead><tr><th>일자</th><th>작업지시</th><th>품목</th><th class="num">검사</th><th class="num">불량</th>{% for d in defect_types %}<th class="num">{{ d.code_name }}</th>{% endfor %}</tr></thead>
+  <h2>검사일보 현황 <small class="muted">{{ rows | length | num }}건{% if f.defect %} · {{ defect_names.get(f.defect, f.defect) }} 있는 일보{% endif %}{% if rows | length == 2000 %}(최근 2,000건까지 — 기간을 좁혀 주세요){% endif %}</small></h2>
+  {% if rows %}
+  <div class="grid-wrap"><table class="grid item-grid">
+    <thead><tr><th>제품 · 지시</th><th class="num">검사</th><th class="num">불량</th><th>불량유형</th></tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr><td>{{ r.work_date | dt }}</td><td>{{ r.work_order_no }}</td><td>{{ r.item_code }} {{ r.item_name }}</td>
-        <td class="num">{{ u.q(r.inspected_qty) }}</td><td class="num">{{ u.q(r.defect_qty) }}</td>
-        {% for d in defect_types %}<td class="num">{{ r.defects.get(d.code, '-') }}</td>{% endfor %}</tr>
+      {% if loop.first or r.work_date != loop.previtem.work_date %}
+      <tr class="hist-day"><th colspan="4">{% if screen_visible("INS-010") %}<a href="{{ nav.path_of('INS-010') }}?date={{ r.work_date }}">{{ r.work_date | dt }}</a>{% else %}{{ r.work_date | dt }}{% endif %} <small class="muted">{{ weekdays[r.work_date.weekday()] }}요일</small></th></tr>
+      {% endif %}
+      <tr>
+        <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small class="muted">지시 {{ r.work_order_no }} · {{ r.item_code }}{% if r.note %} · {{ r.note }}{% endif %}</small></td>
+        <td class="num">{{ u.q(r.inspected_qty) }}</td>
+        <td class="num"><strong class="{{ 'prd-loss' if r.defect_qty and r.defect_qty > 0 }}">{{ u.q(r.defect_qty) }}</strong></td>
+        <td class="changed-cell">{% for k, v in r.defects.items() %}<span class="chip {{ 'chip--warn' if k == f.defect else 'chip--muted' }}" title="{{ defect_names.get(k, k) }}">{{ k }} {{ v }}</span> {% else %}<span class="muted">-</span>{% endfor %}</td>
+      </tr>
     {% endfor %}
     </tbody>
-  </table>
-  </div>
-  {% endif %}
+  </table></div>
+  {% else %}{{ ui.empty("미수집 — 이 조건의 새 MES 검사일보가 없습니다." ~ (" 기존 FINE MES 실적은 아래에 있습니다." if legacy and legacy.total.n else "")) }}{% endif %}
 </section>
 
 {% if legacy %}
-<section class="panel panel--grid" data-legacy>
-  <h2>기존 MES 실적 <small class="muted">{{ legacy.total.n | num }}건{% if legacy.total.first %} · {{ legacy.total.first | dt }} ~ {{ legacy.total.last | dt }}{% endif %}{% if legacy.total.n > legacy.limit %} · 최근 {{ legacy.limit | num }}건만 표시{% endif %} · 조회 전용</small></h2>
+<details class="panel panel--grid ps-legacy" data-legacy{% if not rows and legacy.total.n %} open{% endif %}>
+  <summary><h2>기존 FINE MES 실적 <small class="muted">{{ legacy.total.n | num }}건{% if legacy.total.first %} · {{ legacy.total.first | dt }} ~ {{ legacy.total.last | dt }}{% endif %}{% if legacy.total.n > legacy.limit %} · 최근 {{ legacy.limit | num }}건만 표시{% endif %} · 조회 전용</small></h2></summary>
   {% if not legacy.rows %}{{ ui.empty("조건에 맞는 기존 실적이 없습니다.") }}{% else %}
-  <div class="kpis fold-body">{{ ui.kpi("입고 수량 합", u.q(legacy.total.qty)) }}{{ ui.kpi("불량 합", u.q(legacy.total.defects)) }}</div>
+  <div class="kpis">{{ ui.kpi("입고 수량 합", u.q(legacy.total.qty)) }}{{ ui.kpi("불량 합", u.q(legacy.total.defects)) }}</div>
   <div class="grid-wrap grid-wrap--tall"><table class="grid">
     <thead><tr><th>일자</th><th>검사</th><th>근무</th><th>작지번호</th><th>제품</th><th class="num">입고 수량</th>{% for d in legacy.defects %}<th class="num">{{ d | replace("불량", "") }}</th>{% endfor %}<th>처리</th><th>상태</th></tr></thead>
     <tbody>
@@ -47,6 +94,7 @@
     </tbody>
   </table></div>
   {% endif %}
-</section>
+</details>
 {% endif %}
+{% call ui.basis() %}기간 = 검사일보 일자 · 불량 = 불량유형별 합 · 검사 로스율 · 불량률은 {{ ui.undecided("D-519") }} 이라 원 수량만 보입니다 · 기존 FINE MES 실적은 원본 열 그대로(작지번호 000000-… 청소 · 되감기 작업은 뺌){% endcall %}
 {% endblock %}

@@ -2,55 +2,63 @@
 {% import "_macros.html" as ui %}
 {% import "shp/_f.html" as f %}
 {% import "col/_c.html" as c %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/erp-uploads.css?v={{ asset_v }}"><script src="/static/erp-uploads.js?v={{ asset_v }}" defer></script>{% endblock %}
 {% block body %}
+<div class="incoming erp-uploads">
 {% set can_up = fn_allowed.get("F-COL-011") %}
-{% call ui.screen_head(screen.name) %}{{ c.asof_chip(asof) }} {{ ui.undecided(decision, "ERP 엑셀 열 구성 미정 — 열 매핑으로 맞춤") }}{% endcall %}
+{% call ui.screen_head(screen.name) %}{{ c.asof_chip(asof) }}{% endcall %}
 {{ f.notice(notice) }}
 
-<section class="panel">
-  <h2>ERP 엑셀 파일 올리기</h2>
+<section class="panel erp-file-panel" id="erp-file-panel">
+  <h2>ERP 엑셀 검증 및 반영</h2>
   {% if can_up %}
-  <p class="muted form-note">기준 기간 선택 → 엑셀 파일 → 검증 결과 미리보기 → 반영</p>
-  <form class="search" method="post" action="{{ nav.path_of('COL-010') }}" enctype="multipart/form-data">
+  <form method="post" action="{{ nav.path_of('COL-010') }}" enctype="multipart/form-data" id="erp-upload-form" data-erp-upload data-max-bytes="{{ max_bytes }}">
+    <div class="erp-period">
     {{ f.input("period_from", "기준 기간 시작", form.period_from, type="date", required=true) }}
     {{ f.input("period_to", "기준 기간 끝", form.period_to, type="date", required=true) }}
-    <label class="field"><span>ERP 엑셀 파일 (.xlsx) <b aria-hidden="true">*</b></span><input type="file" name="file" accept=".xlsx" required></label>
-    <div class="actions">
-      <button type="submit" class="btn" name="action" value="preview">검증 결과 미리보기 (반영 안 함)</button>
-      <button type="submit" class="btn btn-primary" name="action" value="apply" data-confirm="이 기준 기간의 이전 회차는 교체됩니다. 반영할까요?">반영</button>
     </div>
+    <div class="erp-file-choice">
+      <label class="field"><span>ERP 엑셀 파일 (필수)</span><input type="file" name="file" accept=".xlsx" required aria-describedby="erp-file-help erp-file-status"></label>
+      <p class="muted" id="erp-file-help">.xlsx 파일 · 최대 {{ max_bytes // (1024 * 1024) }}MB · 처음 사용하거나 열 이름이 바뀌었다면 아래 열 매핑을 확인하세요.</p>
+      <p id="erp-file-status" role="status">선택한 파일이 없습니다.</p>
+    </div>
+    <div class="erp-preview-action"><div><strong>검증 결과부터 확인하세요</strong><p class="muted">파일의 정상 행과 오류를 확인합니다. 미리보기는 수금현황에 반영되지 않습니다.</p></div><button type="submit" class="btn btn-primary" name="action" value="preview">검증 미리보기</button></div>
+    <details class="erp-apply"{% if preview %} open{% endif %}><summary>실제 반영 · 검증 결과를 확인한 뒤 진행</summary>
+      <p>같은 기준 기간의 이전 회차는 교체되고 이전 기록은 보존됩니다. 오류·미매핑 행은 제외하고 정상 행만 반영합니다.</p>
+      {% if preview %}<p class="muted">검증한 파일: <strong>{{ preview.file }}</strong> · 정상 {{ preview.rows - preview.errors }}행 / 오류·미매핑 {{ preview.errors }}행. 반영하려면 위에서 같은 파일을 다시 선택하세요.</p>{% endif %}
+      <button type="submit" class="btn" name="action" value="apply" data-confirm="선택한 파일의 정상 행을 반영합니다. 같은 기준 기간의 이전 회차는 교체되고 오류·미매핑 행은 제외됩니다. 반영할까요?">선택한 파일 실제 반영</button>
+    </details>
   </form>
   {% else %}{{ f.denied() }}{% endif %}
 </section>
 
 {% if preview %}
-<section class="panel">
-  <h2>검증 결과 미리보기 — {{ preview.file }} <span class="chip chip--warn">반영하지 않았다</span></h2>
+<section class="panel" id="erp-preview">
+  <h2>검증 결과 미리보기 — {{ preview.file }} <span class="chip chip--warn">아직 반영 안 됨</span></h2>
   <div class="kpis">
     {{ ui.kpi("읽은 행", preview.rows | num) }}
     {{ ui.kpi("반영될 행", (preview.rows - preview.errors) | num) }}
     {{ ui.kpi("오류·미매핑 행", preview.errors | num) }}
   </div>
-  <p class="muted form-note">반영하려면 같은 파일을 다시 골라 「반영」을 누릅니다. 거래처 코드 미매핑은 <a href="{{ nav.path_of('COL-030') }}">거래처 코드 매핑</a>에서 매핑하면 반영 뒤에도 다시 해석됩니다.</p>
+  <p class="muted form-note">반영하려면 <a href="#erp-file-panel">파일 선택 영역</a>에서 같은 파일을 다시 고른 뒤 「실제 반영」을 누르세요. 거래처 미연결은 코드 매핑을 저장하면 반영된 회차에서도 다시 해석됩니다.</p>
   <div class="exception-summary">
     <article><strong>거래처 미연결 {{ preview.summary.unmapped }}행</strong><p>거래처 코드를 MES 거래처에 연결한 뒤 다시 검증하세요. 한 행에 다른 입력 오류도 함께 있을 수 있습니다.</p>{% if screen_visible('COL-030') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-030') }}">거래처 코드 연결</a>{% endif %}</article>
     <article><strong>입력 오류 {{ preview.summary.invalid }}행</strong><p>아래 행 번호와 오류 사유를 보고 ERP 원본의 숫자·날짜·필수값을 수정한 뒤 다시 올리세요.</p></article>
     <article><strong>정상 {{ preview.summary.normal }}행</strong><p>현재 검증에서 오류가 없는 행입니다. 미리보기만으로 반영되지는 않습니다.</p></article>
   </div>
-  {{ c.row_table(preview["items"], fields, cmap, limit) }}
+  <p class="muted">엑셀 원본 행 번호 기준 · 오류 행 우선 · 최대 {{ limit }}행 표시</p>
+  {% if preview.rows %}{{ c.row_table(preview["items"], fields, cmap, limit) }}{% else %}{{ ui.empty("읽은 데이터 행이 없습니다. 열 이름 아래에 데이터가 있는 파일을 선택하세요.") }}{% endif %}
 </section>
 {% endif %}
 
 {% if can_up %}
-{% call ui.form_details("열 매핑 — ERP 엑셀 열 이름 → MES 항목", open=(not cmap or headers), icon="⇄") %}
+{% call ui.form_details("열 매핑 — ERP 엑셀 열 이름 → MES 항목", open=(not cmap or (headers and not preview)), icon="⇄") %}
 <form method="post" action="{{ nav.path_of('COL-010') }}">
   <input type="hidden" name="action" value="map">
   <p class="muted form-note">필수: {% for r in required %}{{ fields[r] }}{% if not loop.last %} · {% endif %}{% endfor %} · 매출액 또는 수금액 중 하나 이상. 매출액 · 잔액이 비어 있으면 거래처별 미수 · 미수 연령은 계산하지 않습니다.
     {% if headers %}<br>올린 파일의 열 이름: {% for h in headers %}<code>{{ h }}</code>{% if not loop.last %} {% endif %}{% endfor %}{% endif %}</p>
-  <div class="form-grid">
-  {% for fld, label in fields.items() %}
-  {{ f.input("map_" ~ fld, label ~ (" *" if fld in required else ""), cmap.get(fld, ""), list="erp-headers") }}
-  {% endfor %}
+  <div class="erp-mapping">
+  {% for fld, label in fields.items() %}<label class="erp-mapping-row"><span><strong>{{ label }}</strong><small class="muted">{{ '필수 항목' if fld in required else ('금액 항목 중 하나 이상 필수' if fld in amount_fields else '선택 항목') }}</small></span><span aria-hidden="true">←</span><input name="map_{{ fld }}" value="{{ cmap.get(fld, '') }}" list="erp-headers" maxlength="200" placeholder="엑셀의 열 이름 입력"{% if fld in required %} required{% endif %}></label>{% endfor %}
   </div>
   <datalist id="erp-headers">{% for h in headers %}<option value="{{ h }}"></option>{% endfor %}</datalist>
   <div class="actions"><button type="submit" class="btn btn-primary">열 매핑 저장</button></div>
@@ -66,17 +74,19 @@
 <section class="panel">
   <h2>현재 반영 회차 <small class="muted">기간마다 하나</small></h2>
   <div class="kpis">
-    {{ ui.kpi("반영 회차", live | length if live else none) }}
-    {{ ui.kpi("반영 행 합", live | sum(attribute="applied_count") if live else none) }}
-    {{ ui.kpi("오류·미매핑 행 합", live | sum(attribute="error_count") if live else none) }}
-    {{ ui.kpi("미매핑 거래처 코드", unmapped | length if live else none, "거래처 코드 매핑에서 처리") }}
+    {{ ui.kpi("반영 회차", live | length) }}
+    {{ ui.kpi("반영 행 합", live | sum(attribute="applied_count")) }}
+    {{ ui.kpi("오류·미매핑 행 합", live | sum(attribute="error_count")) }}
+    {{ ui.kpi("미매핑 거래처 코드", unmapped | length, "거래처 코드 매핑에서 처리") }}
   </div>
-  {{ c.batch_table(live, nav.path_of("COL-010")) }}
+  {% if live %}<div class="grid-wrap"><table class="grid"><thead><tr><th>회차 / 파일</th><th>기준 기간</th><th class="num">반영 / 전체 행</th><th class="num">오류·미매핑</th><th>업로드 일시 / 담당자</th><th>확인</th></tr></thead><tbody>
+  {% for b in live %}<tr data-batch="{{ b.id }}" data-status="{{ b.status }}"{% if shown and shown.id == b.id %} class="is-selected"{% endif %}><td><code>{{ b.batch_no }}</code><div class="erp-filename">{{ b.source_file }}</div><small class="muted">{{ b.round_no }}회차 · {{ b.status }}</small></td><td>{{ b.period_from | dt }} ~ {{ b.period_to | dt }}</td><td class="num">{{ b.applied_count | num }} / {{ b.row_count | num }}</td><td class="num">{{ b.error_count | num }}<div class="muted">미연결 {{ b.unmapped_count | num }}</div></td><td>{{ b.uploaded_at | dt }}<div class="muted">{{ b.created_by | txt }}</div></td><td><a class="btn btn-sm" href="{{ nav.path_of('COL-010') }}?batch={{ b.id }}#erp-batch-errors">오류 행 확인</a></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}{{ ui.empty('아직 반영된 회차가 없습니다. 엑셀 파일을 선택해 검증해 주세요.') }}{% endif %}
 </section>
 
-<section class="panel">
+<section class="panel" id="erp-batch-errors" tabindex="-1">
   <h2>오류 행{% if shown %} — <code>{{ shown.batch_no }}</code> {{ shown.period_from | dt }} ~ {{ shown.period_to | dt }} <small class="muted">{{ shown.error_count }}행 / {{ shown.row_count }}행</small>{% endif %}</h2>
-  {% if shown %}<p class="muted">거래처 미연결 {{ shown.unmapped_count }}행 · 그 외 입력 오류 {{ shown.error_count - shown.unmapped_count }}행. 미연결은 거래처 코드 매핑에서, 입력 오류는 ERP 원본에서 수정합니다.</p>{% if screen_visible('COL-030') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-030') }}">거래처 코드 연결</a>{% endif %}{{ c.row_table(error_rows, fields, cmap, limit) }}{% else %}{{ ui.empty("미수집 — 올라온 회차가 없습니다") }}{% endif %}
+  {% if shown %}<p class="erp-selected-batch">선택한 회차: <strong>{{ shown.batch_no }}</strong> · {{ shown.status }} · {{ shown.source_file }}</p><p class="muted">거래처 미연결 {{ shown.unmapped_count }}행 · 그 외 입력 오류 {{ shown.error_count - shown.unmapped_count }}행. 미연결은 거래처 코드 매핑에서, 입력 오류는 ERP 원본에서 수정합니다.</p>{% if screen_visible('COL-030') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-030') }}">거래처 코드 연결</a>{% endif %}{{ c.row_table(error_rows, fields, cmap, limit) }}{% else %}{{ ui.empty("미수집 — 올라온 회차가 없습니다") }}{% endif %}
 </section>
-{% call ui.basis() %}{{ ui.undecided(decision) }} ERP 엑셀 열 구성 — 열 매핑이 흡수{% endcall %}
+</div>
 {% endblock %}

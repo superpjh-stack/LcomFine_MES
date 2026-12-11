@@ -1,53 +1,71 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
-{% import "qc/_judge.html" as j %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
+<div class="incoming">
 {{ ui.screen_head(screen.name) }}
-
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field field--grow"><span>제품 LOT</span><input type="search" name="lot" value="{{ f.lot }}"></label>
-  <label class="field field--grow"><span>지시번호</span><input type="search" name="wo" value="{{ f.wo }}"></label>
-  {% if f.status %}<input type="hidden" name="status" value="{{ f.status }}">{% endif %}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>
-    {% if f.status %}<a class="btn btn-ghost" href="{{ nav.path_of('QC-020') }}">재고 상태 {{ f.status }} 조건 풀기</a>{% endif %}</div>
+<div class="incoming-summary" aria-label="조회된 LOT 검사 현황">
+  {% for label, count in counts.items() %}<div class="incoming-stat"><span>{{ '검사 대기' if label == '대기' else label }}</span><strong>{{ count }}<small>건</small></strong></div>{% endfor %}
+</div>
+<p class="muted incoming-scope">현재 조회 조건 기준 · 최대 500개 LOT · 직접 판정한 최신 차수 기준 · 원 LOT 판정을 따르는 분할 LOT는 별도 표시</p>
+<form class="filters" method="get" role="search" aria-label="제품검사 조회 조건">
+  <label class="field field--grow"><span>LOT 검색</span><input type="search" name="lot" value="{{ f.lot }}" placeholder="LOT 번호 전체 또는 일부 입력"></label>
+  <label class="field"><span>재고 상태</span><select name="status"><option value="">전체 상태</option>{% for s in ('검사대기', '가용', '보류') %}<option value="{{ s }}"{% if f.status == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+  <label class="field field--grow"><span>작업지시</span><input type="search" name="wo" value="{{ f.wo }}" placeholder="작업지시 번호 전체 또는 일부 입력"></label>
+  <div class="filters__go"><button class="btn btn-primary">조회</button><a class="btn btn-ghost" href="{{ nav.path_of('QC-020') }}">조회 조건 풀기</a></div>
 </form>
-
-<section class="panel panel--grid">
-  <h2>판정 대기 제품 LOT <small class="muted">{{ pending | length }}건</small></h2>
-  {% if not pending %}{{ ui.empty("판정 대기 제품 LOT 이 없습니다") }}{% else %}
-  <div class="grid-wrap">
-  <table class="grid">
-    <thead><tr><th>제품 LOT</th><th>작업지시</th><th>품목</th><th class="num">수량</th><th>재고 상태</th>{% if can_w %}<th>판정 (검사 결과)</th>{% endif %}</tr></thead>
-    <tbody>
-    {% for r in pending %}
-      <tr><td><code>{{ r.lot_no }}</code>{% if r.parent_lot_id %} <small class="muted">분할</small>{% endif %}</td><td>{{ r.work_order_no }}</td>
-        <td>{{ r.item_code }} {{ r.item_name }}</td><td class="num">{{ u.q(r.qty) }}</td><td>{{ u.stock_chips(r.status, r.allocated_qty) }}</td>
-        {% if can_w %}<td>{% if r.parent_lot_id %}<span class="muted">원 LOT 판정을 따른다</span>{% else %}{{ j.form(nav.path_of('QC-020'), "product_lot_id", r.id) }}{% endif %}</td>{% endif %}</tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
+{% if selection_missing %}<p role="status">선택한 LOT가 현재 조회 결과에 없습니다. 조회 조건을 확인해 주세요.</p>{% endif %}
+{% if selected %}
+<section class="panel incoming-editor" id="inspection-editor" aria-labelledby="inspection-title" tabindex="-1">
+  <div class="incoming-heading"><h2 id="inspection-title">{{ ('재판정' if selected.seq else '검사 결과 입력') if can_w and (selected.seq or not selected.parent_lot_id) else '제품 LOT 상세' }}</h2><a class="btn btn-ghost" href="{{ list_url }}">닫기</a></div>
+  <div class="incoming-lot"><code>{{ selected.lot_no }}</code>{{ u.stock_chips(selected.status, selected.allocated_qty) }}</div>
+  <dl class="incoming-facts">
+    <div><dt>품목</dt><dd>{{ selected.item_name }} <small>{{ selected.item_code }}</small></dd></div>
+    <div><dt>제품 수량</dt><dd>{{ u.q(selected.qty) }}</dd></div>
+    <div><dt>작업지시</dt><dd>{{ selected.work_order_no }}</dd></div>
+    <div><dt>출하 할당 수량</dt><dd>{{ u.q(selected.allocated_qty) }}</dd></div>
+    <div><dt>확정 출하</dt><dd>{{ selected.shipped_n }}건{% if selected.shipped_n and selected.result == '불합격' %} <span class="chip chip--bad">출하 후 불합격</span>{% endif %}</dd></div>
+    {% if selected.seq %}<div><dt>최근 판정 · {{ selected.seq }}차</dt><dd>{{ selected.result }} · {{ selected.inspected_at | dt }}</dd></div>{% endif %}
+  </dl>
+  {% if selected.shipped_n %}<p class="alert alert--warn">이미 확정된 출하가 {{ selected.shipped_n }}건 있습니다. 재판정은 남은 재고 상태에 적용되며, 확정된 출하는 변경되지 않습니다.</p>{% endif %}
+  {% if selected.parent_lot_id and not selected.seq %}<p class="muted">분할 LOT입니다. 원 LOT 판정을 따르며, 현재 적용된 상태는 재고 상태에서 확인할 수 있습니다.</p>
+  {% elif can_w %}
+  <form method="post" action="{{ nav.path_of('QC-020') }}{% if selected.seq %}/{{ selected.id }}{% endif %}" id="product-judge-{{ selected.id }}" data-unsaved-guard>
+    {% if not selected.seq %}<input type="hidden" name="product_lot_id" value="{{ selected.id }}">{% endif %}
+    <fieldset class="incoming-result"><legend>검사 판정 <span class="muted">(필수)</span></legend>
+      <label><input type="radio" name="result" value="합격" required><span><strong>합격</strong><small>재고를 가용 상태로 변경</small></span></label>
+      <label><input type="radio" name="result" value="불합격" required><span><strong>불합격</strong><small>재고를 보류 상태로 변경</small></span></label>
+    </fieldset>
+    <div class="incoming-inputs">
+      <label class="field"><span>검사 항목 <small class="muted">선택</small></span><input name="item_name" maxlength="100" placeholder="예: 외관, 두께"></label>
+      <label class="field"><span>검사 값 <small class="muted">선택</small></span><input name="item_value" maxlength="200" placeholder="예: 이상 없음, 0.25 mm"></label>
+      <label class="field incoming-note"><span>비고 <small class="muted">선택</small></span><textarea name="note" rows="3" maxlength="500" placeholder="특이사항이나 판정 사유를 입력하세요"></textarea></label>
+    </div>
+    <div class="incoming-save">{% if selected.seq %}<span class="muted">기존 판정은 보존하고 {{ selected.seq + 1 }}차 판정으로 저장합니다.</span>{% endif %}<button class="btn btn-primary">{{ '재판정 저장' if selected.seq else '검사 결과 저장' }}</button></div>
+  </form>
+  {% else %}<p class="muted">조회 전용 계정입니다.</p>{% endif %}
 </section>
-
+{% endif %}
+{% for title, rows in [('판정 대기 제품 LOT', pending), ('판정 완료 제품 LOT', judged), ('원 LOT 판정 적용 · 분할 LOT', inherited)] %}
+{% if loop.index != 3 or rows %}
 <section class="panel panel--grid">
-  <h2>판정한 제품 LOT <small class="muted">{{ judged | length }}건</small></h2>
-  {% if not judged %}{{ ui.empty() }}{% else %}
-  <div class="grid-wrap">
-  <table class="grid">
-    <thead><tr><th>제품 LOT</th><th>작업지시</th><th>품목</th><th class="num">수량</th><th>차수</th><th>판정</th><th>판정 일시</th><th>재고 상태</th><th>출하</th>{% if can_w %}<th>재판정</th>{% endif %}</tr></thead>
-    <tbody>
-    {% for r in judged %}
-      <tr><td><code>{{ r.lot_no }}</code></td><td>{{ r.work_order_no }}</td><td>{{ r.item_code }} {{ r.item_name }}</td>
-        <td class="num">{{ u.q(r.qty) }}</td><td class="num">{{ r.seq }}</td><td>{{ ui.chip(r.result) }}</td><td>{{ r.inspected_at | dt }}</td>
-        <td>{{ u.stock_chips(r.status, r.allocated_qty) }}</td>
-        <td>{% if r.shipped_n %}확정 {{ r.shipped_n }}건{% if r.result == "불합격" %} <span class="chip chip--bad">출하 후 불합격</span>{% endif %}{% else %}-{% endif %}</td>
-        {% if can_w %}<td>{{ j.form(nav.path_of('QC-020') ~ '/' ~ r.id, label="재판정") }}</td>{% endif %}</tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
+  <h2>{{ title }} <small class="muted">{{ rows | length }}건</small></h2>
+  {% if not rows %}{{ ui.empty('조회 조건에 맞는 ' ~ title ~ '가 없습니다') }}{% else %}
+  <div class="grid-wrap"><table class="grid">
+    <thead><tr><th>제품 LOT / 품목</th><th>작업지시</th><th class="num">제품 수량</th>{% if loop.index == 2 %}<th>최근 판정</th><th>판정 일시 / 판정자</th>{% endif %}<th>재고 상태</th><th>출하</th><th>작업</th></tr></thead>
+    <tbody>{% for r in rows %}<tr{% if selected and selected.id == r.id %} class="is-selected"{% endif %}>
+      <td><a href="{{ r.select_url }}"><code>{{ r.lot_no }}</code></a>{% if r.parent_lot_id %} <small class="muted">분할</small>{% endif %}<div class="incoming-item">{{ r.item_name }}</div><small class="muted">{{ r.item_code }}</small></td>
+      <td>{{ r.work_order_no }}</td><td class="num">{{ u.q(r.qty) }}</td>
+      {% if r.seq %}<td>{{ ui.chip(r.result) }} <small class="muted">{{ r.seq }}차</small></td><td>{{ r.inspected_at | dt }}<div class="muted">{{ r.inspector | txt }}</div></td>{% endif %}
+      <td>{{ u.stock_chips(r.status, r.allocated_qty) }}{% if r.parent_lot_id and not r.seq %}<div class="muted">원 LOT 판정 적용</div>{% endif %}</td>
+      <td>{% if r.shipped_n %}확정 {{ r.shipped_n }}건{% if r.result == '불합격' %}<div><span class="chip chip--bad">출하 후 불합격</span></div>{% endif %}{% else %}-{% endif %}</td>
+      {% set action_label = ('재판정' if r.seq else '검사 입력') if can_w and (r.seq or not r.parent_lot_id) else '상세 보기' %}
+      <td><a class="btn btn-sm{% if action_label == '검사 입력' %} btn-primary{% endif %}" href="{{ r.select_url }}" aria-label="{{ r.lot_no }} {{ action_label }}">{{ action_label }}</a></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>{% endif %}
 </section>
+{% endif %}
+{% endfor %}
+</div>
 {% endblock %}

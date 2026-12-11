@@ -1,90 +1,107 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "shp/_f.html" as f %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/customer-map.css?v={{ asset_v }}"><script src="/static/customer-map.js?v={{ asset_v }}" defer></script>{% endblock %}
 {% block body %}
+<div class="incoming customer-map">
+{% set query = 'q=' ~ (form.q | urlencode) ~ '&use=' ~ (form.use | urlencode) %}
+{% set list_url = nav.path_of('COL-030') ~ '?' ~ query %}
 {% call ui.screen_head(screen.name) %}
   {% if fn_allowed.get("F-COL-031") and not edit %}<a class="btn btn-primary" href="#map-form">＋ 매핑 등록</a>{% endif %}
 {% endcall %}
 {{ f.notice(notice) }}
 
+<section class="panel"><h2>등록된 연결 검색</h2><p class="muted">ERP 거래처코드를 MES 거래처에 연결하면 현재 반영 회차의 해당 행을 다시 검증합니다. 다른 오류가 없는 정상 행만 수금현황에 반영됩니다.</p>
 <form class="filters" method="get" role="search" aria-label="조회 조건">
   <label class="field field--grow"><span>검색</span><input type="search" name="q" value="{{ form.q }}" placeholder="ERP 코드 · 이름 · MES 거래처"></label>
   {{ f.select("use", "사용 여부", [("Y", "사용"), ("N", "사용 중지")], form.use) }}
   <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.q or form.use %}<a class="btn btn-ghost" href="{{ nav.path_of('COL-030') }}">초기화</a>{% endif %}</div>
 </form>
+<div class="kpis">{{ ui.kpi('연결이 필요한 코드', unmapped | length, '검색 조건과 관계없는 전체 미연결 코드') }}{{ ui.kpi('조회된 연결', rows | length, '검색·사용 여부 조건 기준 · 최대 1,000건') }}{{ ui.kpi('조회된 사용 중지', rows | selectattr('use_yn', 'equalto', 'N') | list | length) }}</div>
+</section>
 
 <section class="panel panel--grid">
-  <h2>미매핑 코드 목록 <small class="muted">반영 회차에 올라왔지만 사용 중 매핑이 없는 ERP 거래처코드 · {{ unmapped | length }}개</small></h2>
+  <h2>연결이 필요한 ERP 코드 <small class="muted">{{ unmapped | length }}개</small></h2>
+  <p class="muted">현재 반영 회차에서 사용 중인 연결을 찾지 못한 코드입니다. 등록된 연결의 검색 조건과 관계없이 표시됩니다. 이미 등록된 코드는 수정에서 사용 여부를 확인하세요.</p>
   {% if unmapped %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>ERP 거래처코드</th><th class="num">행</th><th class="num">회차</th><th>처음 기간</th><th>마지막 기간</th><th></th></tr></thead>
+    <thead><tr><th>ERP 거래처코드</th><th class="num">관련 행</th><th class="num">관련 회차</th><th>처음 기간</th><th>마지막 기간</th><th></th></tr></thead>
     <tbody>
     {% for u in unmapped %}
     <tr data-unmapped="{{ u.erp_code }}">
       <td><code>{{ u.erp_code }}</code></td><td class="num">{{ u.rows | num }}</td><td class="num">{{ u.batches | num }}</td>
       <td>{{ u.first_seen | dt }}</td><td>{{ u.last_seen | dt }}</td>
-      <td>{% if fn_allowed.get("F-COL-031") %}<a class="btn btn-sm btn-primary" href="?code={{ u.erp_code | urlencode }}#map-form">매핑하기</a>{% endif %}</td>
+      <td>{% if fn_allowed.get("F-COL-031") %}<a class="btn btn-sm btn-primary" href="?{{ query }}&amp;code={{ u.erp_code | urlencode }}#map-form">거래처 연결</a>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty("미매핑 코드 없음") }}{% endif %}
+  {% else %}{{ ui.empty("연결이 필요한 코드가 없습니다.") }}{% endif %}
 </section>
 
 {% if edit %}
 {% if fn_allowed.get("F-COL-032") %}
 {% call ui.form_details("매핑 수정 — " ~ edit.erp_code ~ (" (사용 중지)" if edit.use_yn != "Y" else ""), open=true, icon="✎") %}
-<form method="post" action="{{ nav.path_of('COL-030') }}/{{ edit.id }}" id="map-form">
-  <p class="muted form-note">참조 업로드 행 {{ edit.row_refs | num }} · 사용을 다시 켜면 그 코드의 반영 회차 행이 다시 해석됩니다.</p>
+<form method="post" action="{{ nav.path_of('COL-030') }}/{{ edit.id }}?{{ query }}" id="map-form">
+  <p class="map-context">ERP 코드 <strong>{{ edit.erp_code }}</strong> → <span data-map-target>{{ edit.customer_code }} · {{ edit.customer_name }}</span></p>
+  <p class="muted form-note">참조 업로드 행 {{ edit.row_refs | num }}행 · 사용 상태로 저장하면 현재 반영 회차의 해당 코드를 다시 검증합니다. 사용 중지는 연결 설정만 바꾸며, 이미 반영된 업로드 행은 변경하지 않습니다.</p>
   <div class="form-grid">
   {{ f.input("erp_name", "ERP 거래처명", edit.erp_name) }}
+  <div class="map-customer-choice">
+  <label class="field" data-customer-search hidden><span>MES 거래처 찾기</span><input type="search" data-customer-query placeholder="거래처 코드 또는 이름 검색" aria-controls="map-customer-select" autocomplete="off"></label>
   <label class="field"><span>MES 거래처 <b aria-hidden="true">*</b></span>
-    <select name="customer_id" required>
+    <select name="customer_id" id="map-customer-select" required>
       {% for cu in customers %}<option value="{{ cu.id }}"{% if cu.id == edit.customer_id %} selected{% endif %}>{{ cu.customer_code }} · {{ cu.customer_name }}{% if cu.use_yn != "Y" %} (사용 중지){% endif %}</option>{% endfor %}
-    </select></label>
+    </select></label><p class="muted" data-customer-count role="status"></p></div>
   {{ f.select("use_yn", "사용 여부", [("Y", "사용"), ("N", "사용 중지")], edit.use_yn, blank=none) }}
   </div>
-  <div class="actions"><a class="btn" href="{{ nav.path_of('COL-030') }}">취소</a><button type="submit" class="btn btn-primary">저장</button></div>
+  <div class="actions"><a class="btn" href="{{ list_url }}#map-list">수정 취소</a><button type="submit" class="btn btn-primary">연결 변경 저장</button></div>
 </form>
 {% endcall %}
 {% else %}
 <section class="panel"><h2>매핑 수정 — <code>{{ edit.erp_code }}</code></h2>{{ f.denied() }}</section>
 {% endif %}
 {% else %}
-{% call ui.form_details("매핑 등록", open=(prefill_code or (flash and flash.kind == "warn")), allowed=fn_allowed.get("F-COL-031")) %}
-<form method="post" action="{{ nav.path_of('COL-030') }}" id="map-form">
+{% call ui.form_details("새 거래처 코드 연결", open=true, allowed=fn_allowed.get("F-COL-031")) %}
+<form method="post" action="{{ list_url }}" id="map-form">
+  <p class="map-context">ERP 코드 <strong data-map-code>{{ prefill_code or '입력 필요' }}</strong> → <span data-map-target>MES 거래처를 선택하세요</span></p>
+  <p class="muted">필수 항목은 ERP 거래처코드와 MES 거래처입니다. ERP 거래처명은 확인용으로 입력할 수 있습니다.</p>
   <div class="form-grid">
   {{ f.input("erp_code", "ERP 거래처코드", prefill_code, required=true) }}
   {{ f.input("erp_name", "ERP 거래처명 (참고)") }}
+  <div class="map-customer-choice">
+  <label class="field" data-customer-search hidden><span>MES 거래처 찾기</span><input type="search" data-customer-query placeholder="거래처 코드 또는 이름 검색" aria-controls="map-customer-select" autocomplete="off"></label>
   <label class="field"><span>MES 거래처 <b aria-hidden="true">*</b></span>
-    <select name="customer_id" required><option value="">선택</option>
+    <select name="customer_id" id="map-customer-select" required><option value="">선택</option>
       {% for cu in customers if cu.use_yn == "Y" %}<option value="{{ cu.id }}">{{ cu.customer_code }} · {{ cu.customer_name }}</option>{% endfor %}
-    </select></label>
+    </select></label><p class="muted" data-customer-count role="status"></p></div>
   </div>
-  <div class="actions"><button type="submit" class="btn btn-primary">매핑 등록</button></div>
+  <div class="actions"><button type="submit" class="btn btn-primary">거래처 연결 저장</button></div>
 </form>
 {% endcall %}
 {% endif %}
 
-<section class="panel panel--grid">
+<section class="panel panel--grid" id="map-list">
   <h2>ERP 거래처코드 ↔ MES 거래처 <small class="muted">{{ rows | length }}건</small></h2>
+  <p class="muted">참조 행이 있는 연결은 삭제 대신 사용 중지됩니다. 참조 행이 없으면 연결 정보가 삭제됩니다.</p>
   {% if rows %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>ERP 거래처코드</th><th>ERP 거래처명</th><th>MES 거래처</th><th>사용</th><th class="num">참조 행</th><th>등록</th><th>수정</th><th></th></tr></thead>
+    <thead><tr><th>ERP 코드 / 이름</th><th>MES 거래처</th><th>사용</th><th class="num">참조 행</th><th>등록</th><th>수정</th><th></th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr data-map="{{ r.id }}">
-      <td><code>{{ r.erp_code }}</code></td><td>{{ r.erp_name | txt }}</td><td>{{ r.customer_code }} · {{ r.customer_name }}</td>
+      <td class="map-name"><code>{{ r.erp_code }}</code><div>{{ r.erp_name | txt }}</div></td><td>{{ r.customer_code }} · {{ r.customer_name }}</td>
       <td>{% if r.use_yn == "Y" %}<span class="chip chip--ok">사용</span>{% else %}<span class="chip chip--muted">사용 중지</span>{% endif %}</td>
       <td class="num">{{ r.row_refs | num }}</td><td>{{ r.created_at | dt }} {{ r.created_by | txt("") }}</td><td>{{ r.updated_at | dt }} {{ r.updated_by | txt("") }}</td>
       <td class="actions">
-        {% if fn_allowed.get("F-COL-032") %}<a class="btn btn-sm" href="?edit={{ r.id }}">수정</a>{% endif %}
-        {% if fn_allowed.get("F-COL-033") %}<form class="inline" method="post" action="{{ nav.path_of('COL-030') }}/{{ r.id }}/delete"><button type="submit" class="btn btn-sm" data-confirm="매핑 {{ r.erp_code }} 를 지울까요? 업로드 행이 참조하면 사용 중지로 바뀝니다.">삭제</button></form>{% endif %}
+        {% if fn_allowed.get("F-COL-032") %}<a class="btn btn-sm" href="?{{ query }}&amp;edit={{ r.id }}#map-form">수정</a>{% endif %}
+        {% if fn_allowed.get("F-COL-033") %}<form class="inline" method="post" action="{{ nav.path_of('COL-030') }}/{{ r.id }}/delete?{{ query }}"><button type="submit" class="btn btn-sm" data-confirm="{{ r.erp_code }} 연결을 {{ '사용 중지할까요? 이미 반영된 업로드 행은 변경하지 않습니다.' if r.row_refs else '삭제할까요?' }}">{{ '사용 중지' if r.row_refs else '삭제' }}</button></form>{% endif %}
       </td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty("매핑 없음") }}{% endif %}
+  {% else %}{{ ui.empty("조회 조건에 맞는 연결이 없습니다. 검색 조건을 초기화하거나 새 연결을 등록하세요.") }}{% endif %}
 </section>
+</div>
 {% endblock %}

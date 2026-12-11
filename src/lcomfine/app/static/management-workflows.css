@@ -1,0 +1,15 @@
+.management-workflow .filters .field { min-width:0; }
+.management-workflow .form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.workflow-wide { grid-column:1/-1; }
+.workflow-note { padding:16px; border-left:3px solid var(--brand); background:var(--surface-subtle); }
+.workflow-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.workflow-file { margin-top:20px; }
+.workflow-help { margin-top:20px; }
+.workflow-help summary { cursor:pointer; font-weight:600; }
+.workflow-wrap { max-width:360px; white-space:normal; overflow-wrap:anywhere; }
+.management-workflow [data-filter-row][hidden] { display:none; }
+.management-workflow h2,.management-workflow .handover-action__head { overflow-wrap:anywhere; }
+.management-workflow .handover-action__head { flex-wrap:wrap; gap:12px; }
+.management-workflow select { max-width:100%; }
+.management-workflow section[id] { scroll-margin-top:110px; }
+@media(max-width:700px) { .workflow-fields,.management-workflow .form-grid { grid-template-columns:minmax(0,1fr); } .management-workflow .actions { flex-wrap:wrap; } }

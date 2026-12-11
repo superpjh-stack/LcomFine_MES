@@ -1,45 +1,66 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
-{% import "inv/_ui.html" as u %}
+{% block head %}
+<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}">
+<link rel="stylesheet" href="/static/inspection-history.css?v={{ asset_v }}">
+{% endblock %}
+{% macro judgement(r) %}
+<div class="history-change">{% if r.prev_result %}<span class="muted">{{ r.prev_result }}</span><span aria-label="에서">→</span>{% endif %}{{ ui.chip(r.result) }}</div>
+<small class="muted">{% if not r.prev_result %}최초 판정{% elif r.prev_result == r.result %}재판정 · 결과 유지{% else %}재판정 · 결과 변경{% endif %}</small>
+{% endmacro %}
 {% block body %}
+<div class="incoming history-workspace">
 {{ ui.screen_head(screen.name) }}
-
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field"><span>시작일</span><input type="date" name="from" value="{{ f.from }}"></label>
-  <label class="field"><span>종료일</span><input type="date" name="to" value="{{ f.to }}"></label>
-  <label class="field field--grow"><span>품목</span><input type="search" name="item" value="{{ f.item }}"></label>
-  <label class="field"><span>판정</span><select name="result"><option value="">전체</option>{% for r in results %}<option{% if f.result == r %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
-  {% call ui.filters_more(open=(f.lot or f.kind)) %}
-    <label class="field"><span>LOT</span><input name="lot" value="{{ f.lot }}"></label>
-    <label class="field"><span>구분</span><select name="kind"><option value="">전체</option>{% for k in ("입고검사", "제품검사") %}<option{% if f.kind == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select></label>
-  {% endcall %}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if f.from or f.to or f.item or f.lot or f.kind or f.result %}<a class="btn btn-ghost" href="{{ nav.path_of('QC-030') }}">초기화</a>{% endif %}</div>
+<div class="incoming-summary" aria-label="조회된 검사 이력 현황">
+  {% for label, count in counts.items() %}<div class="incoming-stat"><span>{{ label }}</span><strong>{{ count }}<small>건</small></strong></div>{% endfor %}
+</div>
+<p class="muted incoming-scope">현재 조회 조건 기준 · 최대 1,000건 · 재판정을 포함한 이력 건수입니다. 현재 판정은 LOT별 최신 차수를 뜻합니다.</p>
+<form class="filters" method="get" role="search" aria-label="검사 이력 조회 조건">
+  <label class="field"><span>판정 시작일</span><input type="date" name="from" value="{{ f.from }}"></label>
+  <label class="field"><span>판정 종료일</span><input type="date" name="to" value="{{ f.to }}"></label>
+  <label class="field field--grow"><span>LOT 검색</span><input type="search" name="lot" value="{{ f.lot }}" placeholder="LOT 번호 전체 또는 일부"></label>
+  <label class="field field--grow"><span>품목 검색</span><input type="search" name="item" value="{{ f.item }}" placeholder="품목 코드 또는 품목명"></label>
+  <label class="field"><span>검사 구분</span><select name="kind"><option value="">전체 검사</option>{% for k in ('입고검사', '제품검사') %}<option{% if f.kind == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select></label>
+  <label class="field"><span>판정</span><select name="result"><option value="">전체 판정</option>{% for r in results %}<option{% if f.result == r %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
+  <div class="filters__go"><button class="btn btn-primary">조회</button><a class="btn btn-ghost" href="{{ nav.path_of('QC-030') }}">조회 조건 풀기</a></div>
 </form>
-
-<section class="panel panel--grid">
-  <h2>검사 이력 <small class="muted">{{ rows | length }}건</small></h2>
-  <div class="status-pills" role="navigation" aria-label="판정별 빠른 필터">
-    <span class="status-pills__label">판정 필터</span>
-    <a class="status-pill{% if not f.result %} is-active{% endif %}" href="{{ nav.path_of('QC-030') }}">전체</a>
-    {% for r in results %}
-    <a class="status-pill{% if f.result == r %} is-active{% endif %}" href="{{ nav.path_of('QC-030') }}?result={{ r | urlencode }}">{{ r }}</a>
-    {% endfor %}
-  </div>
-  {% if not rows %}{{ ui.empty() }}{% else %}
-  <div class="grid-wrap grid-wrap--tall">
-  <table class="grid">
-    <thead><tr><th>구분</th><th>LOT</th><th>품목</th><th class="num">차수</th><th>판정</th><th>이전 판정</th><th>판정 일시</th><th>판정자</th><th>현재</th><th>비고</th></tr></thead>
-    <tbody>
-    {% for r in rows %}
-      <tr><td>{{ r.kind }}</td><td><code>{{ r.lot_no }}</code></td><td>{{ r.item_code }} {{ r.item_name }}</td><td class="num">{{ r.seq }}</td>
-        <td>{{ ui.chip(r.result) }}</td>
-        <td>{% if r.prev_result %}{{ ui.chip(r.prev_result) }} <small class="muted">{{ r.prev_at | dt }}</small>{% else %}-{% endif %}</td>
-        <td>{{ r.inspected_at | dt }}</td><td>{{ r.inspector | txt }}</td><td>{% if r.is_latest %}현재 판정{% else %}<span class="muted">이전</span>{% endif %}</td>
-        <td>{{ r.note | txt }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
+{% if selection_missing %}<p role="status">선택한 이력이 현재 조회 결과에 없습니다. 조회 조건을 확인해 주세요.</p>{% endif %}
+{% if selected %}
+<section class="panel incoming-editor" id="history-detail" aria-labelledby="history-detail-title" tabindex="-1">
+  <div class="incoming-heading"><h2 id="history-detail-title">검사 이력 상세 · {{ selected.seq }}차</h2><a class="btn btn-ghost" href="{{ list_url }}">닫기</a></div>
+  <div class="incoming-lot"><code>{{ selected.lot_no }}</code><span>{{ selected.kind }}</span>{% if selected.is_latest %}<span class="chip">현재 판정</span>{% else %}<span class="muted">이전 이력</span>{% endif %}</div>
+  <dl class="incoming-facts">
+    <div><dt>품목</dt><dd>{{ selected.item_name }}<small>{{ selected.item_code }}</small></dd></div>
+    <div><dt>판정 변화</dt><dd>{{ judgement(selected) }}</dd></div>
+    <div><dt>판정 일시</dt><dd>{{ selected.inspected_at | dt }}</dd></div>
+    <div><dt>판정자</dt><dd>{{ selected.inspector | txt }}</dd></div>
+    <div><dt>이전 판정 일시</dt><dd>{{ selected.prev_at | dt if selected.prev_at else '최초 판정입니다' }}</dd></div>
+  </dl>
+  <h3>검사 항목과 값</h3>
+  {% if selected['items'] %}<dl class="history-measurements">{% for name, value in selected['items'].items() %}<div><dt>{{ name }}</dt><dd>{{ value | txt }}</dd></div>{% endfor %}</dl>
+  {% else %}<p class="muted">기록된 검사 항목이 없습니다.</p>{% endif %}
+  <h3>비고</h3><p class="history-note">{{ selected.note or '기록된 비고가 없습니다.' }}</p>
 </section>
+{% endif %}
+<section class="panel panel--grid">
+  <h2>검사 이력 <small class="muted">{{ rows | length }}건 · 최신 판정 일시 순</small></h2>
+  <nav class="status-pills" aria-label="판정별 빠른 필터">
+    <span class="status-pills__label">판정 필터</span>
+    {% for value, label in [('', '전체'), ('합격', '합격'), ('불합격', '불합격')] %}<a class="status-pill{% if f.result == value %} is-active{% endif %}"{% if f.result == value %} aria-current="true"{% endif %} href="{{ result_links[value] }}">{{ label }}</a>{% endfor %}
+  </nav>
+  {% if not rows %}{{ ui.empty('조회 조건에 맞는 검사 이력이 없습니다. 기간이나 LOT 검색 조건을 변경해 주세요.') }}{% else %}
+  <div class="grid-wrap grid-wrap--tall"><table class="grid">
+    <thead><tr><th>검사 구분</th><th>LOT / 품목</th><th>차수 / 현재 여부</th><th>이전 → 이번 판정</th><th>판정 일시 / 판정자</th><th>비고</th><th>상세</th></tr></thead>
+    <tbody>{% for r in rows %}<tr{% if selected and selected.detail_key == r.detail_key %} class="is-selected"{% endif %}>
+      <td>{{ r.kind }}</td>
+      <td><a href="{{ r.detail_url }}"><code>{{ r.lot_no }}</code></a><div class="incoming-item">{{ r.item_name }}</div><small class="muted">{{ r.item_code }}</small></td>
+      <td><strong>{{ r.seq }}차</strong><div>{% if r.is_latest %}<span class="chip">현재 판정</span>{% else %}<span class="muted">이전 이력</span>{% endif %}</div></td>
+      <td>{{ judgement(r) }}</td>
+      <td>{{ r.inspected_at | dt }}<div class="muted">{{ r.inspector | txt }}</div></td>
+      <td><div class="history-note-preview">{{ r.note | txt }}</div></td>
+      <td><a class="btn btn-sm" href="{{ r.detail_url }}" aria-label="{{ r.kind }} {{ r.lot_no }} {{ r.seq }}차 상세 보기">상세 보기</a></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>{% endif %}
+</section>
+</div>
 {% endblock %}

@@ -1,0 +1,12 @@
+.forward-trace .filters .field { min-width:0; }
+.trace-context h2,.forward-trace .alert li { overflow-wrap:anywhere; }
+.trace-context h2 code { font-size:inherit; }
+.trace-step-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+.trace-step-head h2 { margin:0; }
+.forward-trace section[id] { scroll-margin-top:110px; }
+.forward-trace .chain { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; }
+.forward-trace .chain > .chain__arrow { display:none; }
+.forward-trace .chain .truncate { white-space:normal; overflow-wrap:anywhere; }
+.forward-trace .chain .kpi { padding:16px; }
+@media(max-width:1100px) { .forward-trace .chain { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:700px) { .forward-trace .chain { grid-template-columns:minmax(0,1fr); } .forward-trace .filters__go { flex-wrap:wrap; } }

@@ -1,6 +1,6 @@
 {% set review_lines = lines.get(review.id, []) %}
-<section class="panel shipment-review" id="shipment-review" data-shipment-review="{{ review.id }}">
-  <div class="task-inbox__head"><h2>출하 전 최종 확인</h2><a class="btn btn-sm" href="{{ request.url.remove_query_params(['review', 'no']).replace(fragment='') }}">목록으로</a></div>
+<section class="panel shipment-review" tabindex="-1" id="shipment-review" data-shipment-review="{{ review.id }}">
+  <div class="task-inbox__head"><h2>출하 전 최종 확인</h2><a class="btn btn-sm" href="{{ list_url }}">목록으로</a></div>
   <div class="shipment-review__identity"><div><span class="eyebrow">받는 거래처</span><h3>{{ review.customer_name }}</h3><p><code>{{ review.shipment_no }}</code> · 의뢰 {{ review.request_no | txt }}</p></div><div>출하 수량 합<strong class="num">{{ review_lines | sum(attribute='qty') | num(3) }}</strong><span>납기 {{ review.due_date | dt }}</span></div></div>
   <p>{{ ui.chip('확정 가능' if review.ready else '확인 필요') }} <span class="muted">{{ now }} 조회 기준 · 확정할 때 검사·재고를 다시 확인합니다.</span></p>
   <div class="grid-wrap"><table class="grid plain"><thead><tr><th>제품 / LOT</th><th>위치</th><th class="num">출하 수량</th><th>검사 / 재고</th><th>확인할 사항</th></tr></thead><tbody>

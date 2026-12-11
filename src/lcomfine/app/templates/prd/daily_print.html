@@ -1,29 +1,65 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
+{% set path = nav.path_of('PRD-020') %}
+{% set keep = {"equipment": f.equipment, "split": "1" if f.split else ""} %}
+{% macro href(day=f.date, equipment=f.equipment, split=f.split) %}{% set q = {"date": day} %}{% if equipment %}{% set _ = q.update({"equipment": equipment}) %}{% endif %}{% if split %}{% set _ = q.update({"split": "1"}) %}{% endif %}{{ path }}?{{ q | urlencode }}{% endmacro %}
+{% macro mins(v) %}{{ v if v is not none else "" }}{% endmacro %}
 {% block body %}
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field"><span>일자</span><input type="date" name="date" value="{{ f.date }}"></label>
-  <label class="field"><span>설비</span><select name="equipment"><option value="">전체</option>{% for e in equipments %}<option value="{{ e.code }}"{% if f.equipment == e.code %} selected{% endif %}>{{ e.code_name }}</option>{% endfor %}</select></label>
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button></div>
-</form>
-<section class="panel print-sheet">
-  <h1>생산일보 <small>{{ f.date }}{% if f.equipment %} · {{ f.equipment }}{% endif %}</small></h1>
-  {% if not rows %}{{ ui.empty() }}{% else %}
-  <div class="grid-wrap">
-  <table class="grid plain">
-    <thead><tr><th>설비</th><th>작업지시</th><th>품목</th><th class="num">지시 수량</th><th class="num">생산</th><th class="num">양품</th><th class="num">로스</th><th class="num">가동(분)</th><th class="num">정지(분)</th><th>비고</th></tr></thead>
-    <tbody>
-    {% for r in rows %}
-      <tr><td>{{ r.equipment_name or r.equipment_code }}</td><td>{{ r.work_order_no }}</td><td>{{ r.item_code }} {{ r.item_name }}</td>
-        <td class="num">{{ u.q(r.order_qty) }}</td><td class="num">{{ u.q(r.produced_qty) }}</td><td class="num">{{ u.q(r.good_qty) }}</td>
-        <td class="num">{{ u.q(r.loss_qty) }}</td><td class="num">{{ r.run_minutes | txt }}</td><td class="num">{{ r.stop_minutes | txt }}</td><td>{{ r.note | txt }}</td></tr>
-    {% endfor %}
-    </tbody>
-    <tfoot><tr><th colspan="4">합계</th><td class="num">{{ u.q(totals.produced_qty) }}</td><td class="num">{{ u.q(totals.good_qty) }}</td>
-      <td class="num">{{ u.q(totals.loss_qty) }}</td><td colspan="3"></td></tr></tfoot>
-  </table>
-  </div>
+<div class="prd-print-bar">
+  {% call ui.screen_head(screen.name) %}
+    <button type="button" class="btn btn-primary" data-print{% if not rows %} disabled{% endif %}>인쇄하기</button>
+    {% if screen_visible("PRD-010") %}<a class="btn" href="{{ nav.path_of('PRD-010') }}?date={{ f.date }}">일보 입력으로</a>{% endif %}
+  {% endcall %}
+  <nav class="prd-day" aria-label="일자">
+    <a class="btn btn-sm" href="{{ href(prev_day) }}" aria-label="전날">◀</a>
+    <form method="get" action="{{ path }}" class="prd-day__pick"><input type="date" name="date" value="{{ f.date }}" aria-label="일자" data-autosubmit>{% for k, v in keep.items() if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<noscript><button class="btn btn-sm">보기</button></noscript></form>
+    <strong>{{ weekdays[day.weekday()] }}요일</strong>{% if f.date == today %} <span class="chip chip--ok">오늘</span>{% endif %}
+    <a class="btn btn-sm" href="{{ href(next_day) }}" aria-label="다음 날">▶</a>
+    {% if f.date != today %}<a class="btn btn-sm btn-ghost" href="{{ href(today) }}">오늘로</a>{% endif %}
+  </nav>
+  {% if counts %}
+  <nav class="status-pills" aria-label="설비">
+    <a class="status-pill{{ ' is-active' if not f.equipment }}" href="{{ href(equipment='') }}">전체 설비 <b class="num">{{ counts.values() | sum }}</b></a>
+    {% for code, n in counts.items() %}<a class="status-pill{{ ' is-active' if f.equipment == code }}" href="{{ href(equipment=code) }}">{{ eq_names.get(code, code) }} <b class="num">{{ n }}</b></a>{% endfor %}
+    {% if not f.equipment and counts | length > 1 %}<a class="status-pill{{ ' is-active' if f.split }}" href="{{ href(split=not f.split) }}" aria-pressed="{{ 'true' if f.split else 'false' }}">설비마다 한 장</a>{% endif %}
+  </nav>
   {% endif %}
+</div>
+
+{% if not rows %}
+<section class="panel">{{ ui.empty("미수집 — " ~ f.date ~ " 에 입력한 생산일보가 없습니다.") }}
+  {% if near and (near.before or near.after) %}<p class="prd-near">일보가 있는 가까운 날:
+    {% if near.before %}<a class="btn btn-sm" href="{{ href(near.before.isoformat(), '') }}">◀ {{ near.before | dt }}</a>{% endif %}
+    {% if near.after %}<a class="btn btn-sm" href="{{ href(near.after.isoformat(), '') }}">{{ near.after | dt }} ▶</a>{% endif %}</p>{% endif %}
 </section>
+{% else %}
+<div class="prd-sheets">
+{% for page_groups in pages %}
+<article class="sheet print-sheet prd-sheet">
+  <header class="prd-sheet__head">
+    <h1>생산일보</h1>
+    <p><strong>{{ f.date }} ({{ weekdays[day.weekday()] }})</strong>{% if f.equipment or f.split %} · {{ page_groups[0].name }}{% endif %}</p>
+  </header>
+  <table class="sheet__table prd-sheet__table">
+    <thead><tr><th>지시번호</th><th>제품</th><th class="num">지시 수량</th><th class="num">생산</th><th class="num">양품</th><th class="num">로스</th><th class="num">가동(분)</th><th class="num">정지(분)</th><th>비고</th></tr></thead>
+    {% for g in page_groups %}
+    <tbody>
+      <tr class="prd-sheet__eq"><th colspan="9">{{ g.name }} <small>{{ g.rows | length }}건</small></th></tr>
+      {% for r in g.rows %}
+      <tr><td>{{ r.work_order_no }}</td><td><strong>{{ r.item_name }}</strong><br><small>{{ r.item_code }}</small></td>
+        <td class="num">{{ u.q(r.order_qty) }}</td><td class="num">{{ u.q(r.produced_qty) }}</td><td class="num"><strong>{{ u.q(r.good_qty) }}</strong></td>
+        <td class="num">{{ u.q(r.loss_qty) }}</td><td class="num">{{ mins(r.run_minutes) }}</td><td class="num">{{ mins(r.stop_minutes) }}</td><td>{{ r.note or "" }}</td></tr>
+      {% endfor %}
+      {% if page_groups | length > 1 %}<tr class="prd-sheet__sub"><th colspan="3">{{ g.name }} 소계</th><td class="num">{{ u.q(g.sum.produced_qty) }}</td><td class="num">{{ u.q(g.sum.good_qty) }}</td><td class="num">{{ u.q(g.sum.loss_qty) }}</td><td class="num">{{ u.q(g.sum.run_minutes) }}</td><td class="num">{{ u.q(g.sum.stop_minutes) }}</td><td></td></tr>{% endif %}
+    </tbody>
+    {% endfor %}
+    {% set tot = page_groups[0].sum if f.split else totals %}
+    <tfoot><tr><th colspan="3">합계</th><td class="num">{{ u.q(tot.produced_qty) }}</td><td class="num">{{ u.q(tot.good_qty) }}</td><td class="num">{{ u.q(tot.loss_qty) }}</td><td class="num">{{ u.q(tot.run_minutes) }}</td><td class="num">{{ u.q(tot.stop_minutes) }}</td><td></td></tr></tfoot>
+  </table>
+  <p class="sheet__foot">출력 {{ printed_at.strftime("%Y-%m-%d %H:%M") }} · {{ user.name }}{% if f.split %} · {{ loop.index }} / {{ loop.length }}쪽{% endif %} · 로스 = 생산 − 양품</p>
+</article>
+{% endfor %}
+</div>
+{% endif %}
 {% endblock %}

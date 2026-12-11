@@ -31,7 +31,7 @@
 </nav>
 {%- endmacro %}
 
-{% macro step_table(key, rows) -%}
+{% macro step_table(key, rows, friendly=false) -%}
 {% if not rows %}{{ ui.empty() }}{% else %}
 <div class="grid-wrap">
 <table class="grid" data-step="{{ key }}">
@@ -40,13 +40,13 @@
   <tbody>{% for r in rows %}<tr><td><code>{{ r.shipment_no }}</code></td><td>{{ ui.chip(r.status) }}</td><td>{{ r.confirmed_at | dt }}</td>
     <td>{{ r.due_date | dt }}</td><td>{{ r.customer_code }} {{ r.customer_name }}</td><td>{{ r.request_no | txt }}</td></tr>{% endfor %}</tbody>
 {% elif key == "product_lots" %}
-  <thead><tr><th>제품 LOT</th><th>원 LOT</th><th>품목</th><th>작업지시</th><th class="num">출하 수량</th><th>현재 판정</th></tr></thead>
+  <thead><tr><th>제품 LOT</th><th>원 LOT</th><th>품목</th><th>작업지시</th><th class="num">{{ "출하 연결 수량" if friendly else "출하 수량" }}</th><th>현재 판정</th></tr></thead>
   <tbody>{% for r in rows %}<tr><td><code>{{ r.lot_no }}</code></td><td>{% if r.root_lot_no != r.lot_no %}<code>{{ r.root_lot_no }}</code>{% else %}-{% endif %}</td>
     <td>{{ r.item_code }} {{ r.item_name }}</td><td>{{ r.work_order_no }}</td><td class="num">{{ u.q(r.shipped_qty) }}</td>
     <td>{% if r.judgement %}{{ ui.chip(r.judgement) }} <small class="muted">{{ r.judgement_seq }}차</small>{% else %}{{ ui.chip("미판정") }}{% endif %}</td></tr>{% endfor %}</tbody>
 {% elif key == "work_orders" %}
   <thead><tr><th>작업지시</th><th>상태</th><th>품목</th><th class="num">지시 수량</th><th>의뢰번호</th></tr></thead>
-  <tbody>{% for r in rows %}<tr><td><code>{{ r.work_order_no }}</code></td><td>{{ r.status }}</td><td>{{ r.item_code }} {{ r.item_name }}</td>
+  <tbody>{% for r in rows %}<tr><td><code>{{ r.work_order_no }}</code></td><td>{{ ui.chip(r.status) if friendly else r.status }}</td><td>{{ r.item_code }} {{ r.item_name }}</td>
     <td class="num">{{ u.q(r.qty) }}</td><td>{{ r.request_no }}</td></tr>{% endfor %}</tbody>
 {% elif key == "issues" %}
   <thead><tr><th>불출</th><th>불출일</th><th>작업지시</th><th>원자재 LOT</th><th>위치</th><th class="num">수량</th></tr></thead>

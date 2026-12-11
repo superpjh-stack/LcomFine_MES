@@ -1,29 +1,54 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
+{% set path = nav.path_of('INS-020') %}
 {% block body %}
-<form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field"><span>일자</span><input type="date" name="date" value="{{ f.date }}"></label>
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button></div>
-</form>
-<section class="panel print-sheet">
-  <h1>검사일보 <small>{{ f.date }}</small></h1>
-  {% if not rows %}{{ ui.empty() }}{% else %}
-  <div class="grid-wrap">
-  <table class="grid plain">
-    <thead><tr><th>작업지시</th><th>품목</th><th class="num">지시 수량</th><th class="num">검사</th><th class="num">불량</th>
-      {% for d in defect_types %}<th class="num">{{ d.code_name }}</th>{% endfor %}<th>비고</th></tr></thead>
+<div class="prd-print-bar">
+  {% call ui.screen_head(screen.name) %}
+    <button type="button" class="btn btn-primary" data-print{% if not rows %} disabled{% endif %}>인쇄하기</button>
+    {% if screen_visible("INS-010") %}<a class="btn" href="{{ nav.path_of('INS-010') }}?date={{ f.date }}">일보 입력으로</a>{% endif %}
+  {% endcall %}
+  <nav class="prd-day" aria-label="일자">
+    <a class="btn btn-sm" href="{{ path }}?date={{ prev_day }}" aria-label="전날">◀</a>
+    <form method="get" action="{{ path }}" class="prd-day__pick"><input type="date" name="date" value="{{ f.date }}" aria-label="일자" data-autosubmit><noscript><button class="btn btn-sm">보기</button></noscript></form>
+    <strong>{{ weekdays[day.weekday()] }}요일</strong>{% if f.date == today %} <span class="chip chip--ok">오늘</span>{% endif %}
+    <a class="btn btn-sm" href="{{ path }}?date={{ next_day }}" aria-label="다음 날">▶</a>
+    {% if f.date != today %}<a class="btn btn-sm btn-ghost" href="{{ path }}?date={{ today }}">오늘로</a>{% endif %}
+    {% if rows %}<span class="prd-day__sum">검사일보 <b class="num">{{ rows | length }}</b> · 검사 <b class="num">{{ u.q(totals.inspected_qty) }}</b> · 불량 <b class="num">{{ u.q(totals.defect_qty) }}</b></span>{% endif %}
+  </nav>
+</div>
+
+{% if not rows %}
+<section class="panel">{{ ui.empty("미수집 — " ~ f.date ~ " 에 입력한 검사일보가 없습니다.") }}
+  {% if near and (near.before or near.after) %}<p class="prd-near">검사일보가 있는 가까운 날:
+    {% if near.before %}<a class="btn btn-sm" href="{{ path }}?date={{ near.before }}">◀ {{ near.before | dt }}</a>{% endif %}
+    {% if near.after %}<a class="btn btn-sm" href="{{ path }}?date={{ near.after }}">{{ near.after | dt }} ▶</a>{% endif %}</p>{% endif %}
+</section>
+{% else %}
+<div class="prd-sheets">
+<article class="sheet print-sheet prd-sheet ins-sheet">
+  <header class="prd-sheet__head">
+    <h1>검사일보</h1>
+    <p><strong>{{ f.date }} ({{ weekdays[day.weekday()] }})</strong></p>
+  </header>
+  <table class="sheet__table prd-sheet__table">
+    <thead>
+      <tr><th rowspan="2">지시번호</th><th rowspan="2">제품</th><th rowspan="2" class="num">지시 수량</th><th rowspan="2" class="num">검사</th><th rowspan="2" class="num">불량</th>
+        {% if defect_types %}<th colspan="{{ defect_types | length }}">불량유형별</th>{% endif %}<th rowspan="2">비고</th></tr>
+      <tr>{% for d in defect_types %}<th class="num ins-sheet__type">{{ d.code_name }}</th>{% endfor %}</tr>
+    </thead>
     <tbody>
     {% for r in rows %}
-      <tr><td>{{ r.work_order_no }}</td><td>{{ r.item_code }} {{ r.item_name }}</td><td class="num">{{ u.q(r.order_qty) }}</td>
-        <td class="num">{{ u.q(r.inspected_qty) }}</td><td class="num">{{ u.q(r.defect_qty) }}</td>
-        {% for d in defect_types %}<td class="num">{{ r.defects.get(d.code, '-') }}</td>{% endfor %}<td>{{ r.note | txt }}</td></tr>
+      <tr><td>{{ r.work_order_no }}</td><td><strong>{{ r.item_name }}</strong><br><small>{{ r.item_code }}</small></td>
+        <td class="num">{{ u.q(r.order_qty) }}</td><td class="num">{{ u.q(r.inspected_qty) }}</td><td class="num"><strong>{{ u.q(r.defect_qty) }}</strong></td>
+        {% for d in defect_types %}<td class="num">{{ u.q(r.defects[d.code]) if d.code in r.defects else "" }}</td>{% endfor %}<td>{{ r.note or "" }}</td></tr>
     {% endfor %}
     </tbody>
-    <tfoot><tr><th colspan="3">합계</th><td class="num">{{ u.q(totals.inspected_qty) }}</td><td class="num">{{ u.q(totals.defect_qty) }}</td>
-      <td colspan="{{ defect_types | length + 1 }}"></td></tr></tfoot>
+    <tfoot><tr><th colspan="3">합계 <small>{{ rows | length }}건</small></th><td class="num">{{ u.q(totals.inspected_qty) }}</td><td class="num">{{ u.q(totals.defect_qty) }}</td>
+      {% for d in defect_types %}<td class="num">{{ u.q(by_type[d.code]) if by_type[d.code] else "" }}</td>{% endfor %}<td></td></tr></tfoot>
   </table>
-  </div>
-  {% endif %}
-</section>
+  <p class="sheet__foot">출력 {{ printed_at.strftime("%Y-%m-%d %H:%M") }} · {{ user.name }} · 공정 검사 기록(입고검사 · 제품검사 판정과 다름) · 불량 = 불량유형별 합</p>
+</article>
+</div>
+{% endif %}
 {% endblock %}

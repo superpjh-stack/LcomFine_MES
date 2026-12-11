@@ -236,9 +236,13 @@ def codes(request: Request, group: str | None = None, edit: str | None = None,
                       where (%(g)s::text is null or group_code = %(g)s)
                       order by array_position(%(groups)s::text[], group_code), sort_no, code""",
                   {"g": choice(group, "코드 그룹", CODE_GROUPS, required=False), "groups": list(CODE_GROUPS)})
+    query = (request.query_params.get("q") or "").strip()[:200]
+    use = choice(request.query_params.get("use"), "사용 여부", ("Y", "N"), required=False)
+    rows = [r for r in rows if (not use or r["use_yn"] == use) and
+            (not query or query.casefold() in " ".join(str(r[k] or "") for k in ("code", "code_name", "note")).casefold())]
     return templating.render(request, "sys/codes.html",
                              {"rows": rows, "groups": CODE_GROUPS, "edit": edit_row("sys_common_code", edit),
-                              "form": {"group": group or ""}}, screen_id="SYS-030")
+                              "form": {"group": group or "", "q": query, "use": use or ""}}, screen_id="SYS-030")
 
 
 @router.post("/sys/codes")

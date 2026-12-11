@@ -1,0 +1,9 @@
+.management-targets .kpis { margin-top:16px; }
+.target-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.target-fields .field { min-width:0; }
+.target-fields select { width:100%; max-width:100%; }
+.target-note { padding:16px; border-left:3px solid var(--brand); background:var(--surface-subtle); }
+.target-reason { max-width:260px; white-space:normal; overflow-wrap:anywhere; }
+.management-targets h2 { overflow-wrap:anywhere; }
+.management-targets #target-form,.management-targets #target-editor,.management-targets #target-list { scroll-margin-top:110px; }
+@media(max-width:700px) { .target-fields { grid-template-columns:minmax(0,1fr); } .management-targets .filters .field { min-width:0; } }

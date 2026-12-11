@@ -1,0 +1,12 @@
+.collections .filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.collections .filters .field { min-width:0; }
+.collections .filters select { width:100%; max-width:100%; }
+.collections .filters__go { grid-column:1/-1; justify-content:flex-end; }
+.collections .kpis { margin-top:16px; }
+.collections-notice { padding:14px 16px; border-left:3px solid var(--brand); background:var(--surface-subtle); }
+.collections-table-note { padding:0 20px; }
+.collections-customer { max-width:260px; white-space:normal; overflow-wrap:anywhere; }
+.collections .viz-grid { min-width:0; }
+@media(max-width:700px) { .collections .filters { grid-template-columns:minmax(0,1fr); } .collections .screen-head .btn { white-space:normal; } }
+
+.collections .date-presets { grid-column:1/-1; }

@@ -3,16 +3,18 @@
 <label class="field"><span>담당 부서</span><select name="owner_role" data-assignee-role required>{% for r in roles %}<option value="{{ r.code }}"{% if r.code == role %} selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></label>
 <label class="field"><span>받을 담당자</span><select name="owner_user_id" data-assignee-user><option value="">부서 공용 · 담당자 미배정</option>{% for p in assignees %}<option value="{{ p.user_id }}" data-role="{{ p.role_code }}"{% if p.user_id == person %} selected{% endif %}>{{ p.user_name }} ({{ p.login_id }})</option>{% endfor %}</select></label>
 {% endmacro %}
-{% block body %}{% call ui.screen_head("담당 조치 · 인수인계") %}<span class="tag">담당 → 기한 → 인계 기록</span>{% endcall %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/management-workflows.css?v={{ asset_v }}"><script src="/static/management-workflows.js?v={{ asset_v }}" defer></script>{% endblock %}
+{% block body %}<div class="incoming management-workflow" data-local-filter>{% call ui.screen_head("위험·조치 관리") %}<span class="tag">담당 → 기한 → 인계 기록</span>{% endcall %}
 <nav class="status-pills" aria-label="담당 구분">{% for key,label in [('all','담당 범위 전체'),('mine','내 담당'),('unassigned','담당자 미배정')] %}<a class="status-pill{% if scope==key %} is-active{% endif %}" href="?scope={{ key }}">{{ label }}</a>{% endfor %}</nav>
 <p class="muted">기존 위험·조치에 연결된 업무입니다. 인계하면 담당자가 바뀌고 상태는 ‘대기’가 됩니다. 받은 담당자는 ‘진행’으로 바꿔 업무를 시작하세요.</p>
+<section class="panel"><h2>위험·조치 찾기</h2><div class="filters"><label class="field field--grow"><span>위험·담당자·조치 검색</span><input type="search" data-filter-query placeholder="위험 제목·담당자·조치 내용"></label><label class="field"><span>위험 상태</span><select data-filter-status><option value="">전체</option><option>신규</option><option>진행</option><option>해결</option></select></label><label class="field"><span>위험도</span><select data-filter-level><option value="">전체</option><option>주의</option><option>위험</option></select></label><button class="btn" type="button" data-filter-reset>초기화</button></div><p class="muted" data-filter-count role="status"></p><p class="muted">위험 상태와 개별 조치 상태는 별도로 표시합니다. 기한이 지난 대기·진행 조치는 ‘기한 지남’으로 표시됩니다.</p></section>
 {% for r in rows %}
-<section class="panel handover-issue" id="issue-{{ r.id }}">
+<section data-filter-row data-status="{{ r.status }}" data-level="{{ r.severity }}" class="panel handover-issue" id="issue-{{ r.id }}">
 <div class="task-inbox__head"><h2>{{ r.title }}</h2>{{ ui.chip(r.status) }}</div>
 <p><span class="chip chip--{{ 'bad' if r.severity=='위험' else 'warn' }}">{{ r.severity }}</span> <code>{{ r.issue_key }}</code> · 관측값 {{ r.observed_value|txt }} · 근거 {{ r.source_screen }}</p>
 {% for a in actions.get(r.id,[]) %}
 <article class="handover-action" id="action-{{ a.id }}">
-<div class="handover-action__head"><strong>{{ a.user_name or '담당자 미배정' }} · {{ a.owner_role }}</strong><span>기한 {{ a.due_date }} · {{ ui.chip(a.status) }}</span></div>
+<div class="handover-action__head"><strong>{{ a.user_name or '담당자 미배정' }} · {{ role_names.get(a.owner_role,a.owner_role) }}</strong><span>기한 {{ a.due_date }} · {{ ui.chip(a.status) }}{% if a.due_date < today and a.status in ('대기','진행') %} <span class="chip chip--bad">기한 지남</span>{% elif a.due_date == today and a.status in ('대기','진행') %} <span class="chip chip--warn">오늘까지</span>{% endif %}</span></div>
 <p class="handover-text">{{ a.action_text }}</p>
 {% if a.can_change and fn_allowed.get('F-MGT-032') %}
 <form method="post" id="action-state-{{ a.id }}" action="/mgt/issues/actions/{{ a.id }}" class="actions"><label class="field"><span>업무 상태</span><select name="status">{% for state in states %}<option{% if state == a.status %} selected{% endif %}>{{ state }}</option>{% endfor %}</select></label><button class="btn btn-sm">상태 저장</button></form>
@@ -25,7 +27,8 @@
 </form></details>{% endif %}{% endif %}
 {% if a.history %}<details class="handover-history"><summary>최근 상태·인계 기록 {{ a.history | length }}건</summary>{% for h in a.history %}<p><small>{{ h.changed_at | dt }} · {{ h.login_id }}</small><br>{{ h.detail }}</p>{% endfor %}</details>{% endif %}
 </article>{% else %}<p class="muted">이 구분에 표시할 조치가 없습니다.</p>{% endfor %}
-{% if r.status!='해결' and fn_allowed.get('F-MGT-031') %}<details><summary class="btn">＋ 조치 배정</summary><form method="post" id="assign-{{ r.id }}" data-assignee-form action="/mgt/issues/{{ r.id }}/actions"><div class="form-grid">{{ assignee_fields(user.role_code) }}{{ f.input('due_date','기한',type='date',required=true) }}{{ f.textarea('action_text','조치 내용') }}</div><button class="btn btn-primary">배정</button></form></details>{% endif %}
-{% if r.status!='해결' and fn_allowed.get('F-MGT-033') and (user.role_code in ('ST','ADM') or r.owner_role in (none,user.role_code)) %}<details class="handover-history"><summary>위험 해결 처리</summary><form method="post" action="/mgt/issues/{{ r.id }}/delete"><label class="field"><span>강제 종료 사유</span><input name="close_reason" required></label><button class="btn btn-sm" data-confirm="이 위험을 해결 처리할까요?">해결</button></form></details>{% endif %}
+{% if r.status!='해결' and fn_allowed.get('F-MGT-031') %}<details><summary class="btn">＋ 조치 배정</summary><form method="post" id="assign-{{ r.id }}" data-assignee-form action="/mgt/issues/{{ r.id }}/actions"><div class="form-grid">{{ assignee_fields(user.role_code) }}{{ f.input('due_date','기한',type='date',required=true) }}<label class="field"><span>조치 내용 *</span><textarea name="action_text" rows="3" required placeholder="수행할 작업과 확인할 결과를 입력하세요"></textarea></label></div><button class="btn btn-primary">배정</button></form></details>{% endif %}
+{% if r.status!='해결' and fn_allowed.get('F-MGT-033') and (user.role_code in ('ST','ADM') or r.owner_role in (none,user.role_code)) %}<details class="handover-history"><summary>위험 해결 처리</summary><form method="post" action="/mgt/issues/{{ r.id }}/delete"><label class="field"><span>해결 사유 (진행 중 조치가 있으면 강제 종료)</span><input name="close_reason" required></label><button class="btn btn-sm" data-confirm="이 위험을 해결 처리할까요?">해결</button></form></details>{% endif %}
 </section>{% else %}<section class="panel">{{ ui.empty('이 구분에 표시할 담당 조치가 없습니다.') }}</section>{% endfor %}
+<p class="empty" data-filter-empty hidden>검색 조건에 맞는 위험·조치가 없습니다.</p></div>
 {% endblock %}

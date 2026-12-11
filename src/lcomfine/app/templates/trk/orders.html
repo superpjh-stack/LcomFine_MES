@@ -1,40 +1,52 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/order-progress.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
+<div class="incoming order-progress">
 {% set cust_opts = [] %}{% for c in customers %}{% set _ = cust_opts.append((c.id, c.customer_code ~ " · " ~ c.customer_name)) %}{% endfor %}
 {{ ui.screen_head(screen.name) }}
 
+<section class="panel"><h2>주문 찾기</h2><p class="muted">의뢰번호를 알고 있다면 전체 번호를 입력하세요. 거래처나 제품으로 찾으려면 검색어 또는 상세 조건을 사용하세요. 입력한 조건은 함께 적용됩니다.</p>
 <form class="filters" method="get" role="search" aria-label="조회 조건">
-  {{ f.input("request", "의뢰번호", form.request) }}
-  <label class="field field--grow"><span>검색</span><input type="search" name="q" value="{{ form.q }}" placeholder="의뢰번호 · 거래처 · 제품"></label>
+  {{ f.input("request", "의뢰번호 정확히 찾기", form.request) }}
+  <label class="field field--grow"><span>통합 검색</span><input type="search" name="q" value="{{ form.q }}" placeholder="의뢰번호 · 거래처 · 제품"></label>
   {% call ui.filters_more(open=(form.customer or form.item)) %}
     {{ f.select("customer", "거래처", cust_opts, form.customer, blank="전체") }}
     {{ f.item_select(items, form.item, name="item", required=false, blank="전체") }}
   {% endcall %}
   <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.request or form.q or form.customer or form.item %}<a class="btn btn-ghost" href="{{ nav.path_of('TRK-010') }}">초기화</a>{% endif %}</div>
 </form>
-
+</section>
+<div class="kpis">
+{{ ui.kpi('조회된 주문', rows | length) }}
+{{ ui.kpi('진행 중', summary.open, '취소·출하 완료 제외') }}
+{{ ui.kpi('납기 지연', summary.late, '진행 중 주문 중 납기가 지난 건') }}
+{{ ui.kpi('출하 완료', summary.done, '취소 제외') }}
+</div>
+<p class="muted order-progress-scope">현재 조회 결과 기준 · 최신 의뢰 최대 500건{% if rows | length >= 500 %} · 검색 조건을 좁혀 나머지 주문을 확인하세요{% endif %}</p>
 <div class="order-workspace{% if detail %} has-detail{% endif %}">
 
-<section class="panel panel--grid">
+<section class="panel panel--grid" id="order-list">
   <h2>의뢰 목록 <small class="muted">{{ rows | length }}건</small></h2>
+  <p class="order-list-help muted">의뢰번호를 누르면 단계별 날짜·수량·담당 부서를 확인할 수 있습니다. 진행 상태는 수량이 기록된 마지막 단계입니다.</p>
   {% if rows %}
   <div class="grid-wrap"><table class="grid order-list">
     <thead><tr><th>주문 · 거래처</th><th>제품</th><th>납기</th><th>진행 상태</th><th class="num">미출하 잔량</th></tr></thead>
     <tbody>
     {% for r in rows %}
-    <tr>
-      <td><a href="{{ request.url.include_query_params(detail=r.request_no).replace(fragment='order-detail') }}" data-order-detail><code>{{ r.request_no }}</code></a><small>{{ r.customer_name }}</small></td>
+    <tr data-request-row="{{ r.request_no }}"{% if detail and detail.id == r.id %} class="is-selected"{% endif %}>
+      <td><a href="{{ request.url.include_query_params(detail=r.request_no).replace(fragment='order-detail') }}" data-order-detail{% if detail and detail.id == r.id %} aria-current="true"{% endif %}><code>{{ r.request_no }}</code></a><small>{{ r.customer_name }}{% if detail and detail.id == r.id %} · 선택됨{% endif %}</small></td>
       <td>{{ r.item_name }}<small><code>{{ r.item_code }}</code> · 의뢰 {{ r.qty | num(3) }}</small></td>
       <td>{{ r.due_date | dt }}<small>{% if r.status == '취소' %}{{ ui.chip('취소') }}{% elif r.done %}{{ ui.chip('출하완료') }}{% else %}{{ ui.due_chip(r.d_day) }}{% endif %}</small></td>
-      <td>{{ r.current or "수량 기록 없음" }}<small>{{ ui.chip(r.status) }}</small></td><td class="num">{{ ([r.remaining, 0] | max) | num(3) }}</td>
+      <td>{{ "취소" if r.status == "취소" else (r.current or "수량 기록 없음") }}<small>{{ ui.chip(r.status) }}</small></td><td class="num">{{ ([r.remaining, 0] | max) | num(3) }}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% else %}{{ ui.empty("조회 조건에 맞는 주문이 없습니다. 검색어를 바꾸거나 조회 조건을 초기화하세요.") }}{% endif %}
 </section>
 {% if detail %}{% include "trk/_order_detail.html" %}{% endif %}
+</div>
 </div>
 {% endblock %}
