@@ -1,0 +1,82 @@
+/* MAT-010 원자재 입고 — 입고 4탭 · 원가계산 · 마감 변경이력 */
+
+/* 탭 — 「입고 등록」과 「원가 · 마감」 두 묶음. 아래의 상태 필터(.status-pill)와 모양을 다르게 한다 */
+.receipt-tabs {
+  display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center;
+  margin: 0; padding: 0; border-bottom: 1px solid var(--line);
+}
+.receipt-tabs__group { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.receipt-tabs__group + .receipt-tabs__group { padding-left: 18px; border-left: 1px solid var(--line); }
+.receipt-tabs__label { flex: none; margin-right: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.receipt-tabs a {
+  flex: none; position: relative; padding: 10px 12px 11px; font-size: 14.5px; font-weight: 500;
+  color: var(--muted); white-space: nowrap; border-radius: var(--r) var(--r) 0 0;
+}
+.receipt-tabs a:hover { color: var(--ink); background: var(--surface-subtle); text-decoration: none; }
+.receipt-tabs a[aria-current="page"] { color: var(--brand); font-weight: 700; }
+.receipt-tabs a[aria-current="page"]::after {
+  content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--brand);
+}
+
+/* 새 입고 — 거래 정보 → 바코드 → 품목 줄 */
+.receipt-form__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 12px; }
+.receipt-form__head h2 { margin: 0; }
+.receipt-step { margin: 0 0 16px; padding: 0; border: 0; min-width: 0; }
+.receipt-step:last-child { margin-bottom: 0; }
+.receipt-step > legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+.receipt-step + .receipt-step { padding-top: 16px; border-top: 1px solid var(--line-subtle); }
+.receipt .scanner-bar { margin-bottom: 10px; }
+.receipt-empty {
+  display: none; margin: 0; padding: 18px 16px; text-align: center; font-size: 14px; color: var(--muted);
+  background: var(--surface-subtle); border: 1px dashed var(--line); border-top: 0; border-radius: 0 0 var(--r) var(--r);
+}
+.grid-wrap:has(tbody[data-receipt-rows]:empty) + .receipt-empty { display: block; }
+.receipt-submit {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+  margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-subtle);
+}
+.receipt-submit .actions { margin: 0; }
+.receipt-sum { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 입고 목록 — 검색 · 상태 필터를 목록 안 머리로 */
+.receipt-list__head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+  padding: 12px 20px; border-bottom: 1px solid var(--line-subtle);
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-subtle) 100%);
+}
+.receipt-list__head h2 { margin: 0; font-size: 16px; }
+.receipt-search { display: flex; align-items: center; gap: 8px; flex: 1 1 340px; max-width: 520px; margin: 0; }
+.receipt-search .field { margin: 0; flex: 1 1 auto; }
+.receipt-search input { width: 100%; }
+.receipt-list__filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--line-subtle); }
+.receipt-list__filters .status-pills { margin: 0; }
+.receipt-cancel { color: var(--bad); }
+.receipt-cancel:hover { color: var(--bad); background: var(--bad-soft); border-color: transparent; }
+
+/* 원가계산 */
+.cost-kpis { margin: 0; }
+.kpi--warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: var(--warn-soft); }
+.kpi--warn .kpi__value { color: var(--warn); }
+.kpi__note a { font-weight: 600; }
+tr.is-unpriced > td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.month-close__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.month-close__head h2 { margin: 0; }
+.month-close__form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 12px; }
+.month-close__form .field { margin: 0; }
+.month-close details { margin-top: 12px; }
+.month-close summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+
+/* 마감 변경이력 */
+.corrections .changes { margin: 0; padding-left: 16px; }
+.amount-change { white-space: nowrap; }
+.amount-change > * { margin-left: 4px; }
+.amount-change small { display: block; }
+.delta { font-weight: 700; }
+.delta.is-up { color: var(--bad); }
+.delta.is-down { color: var(--ok); }
+.more-row { margin: 0; padding: 12px 20px; }
+
+@media (max-width: 720px) {
+  .receipt-tabs__group + .receipt-tabs__group { padding-left: 0; border-left: 0; }
+  .receipt-search { max-width: none; }
+}

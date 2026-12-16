@@ -99,7 +99,8 @@ _RECEIPT_BASE = """with base as (
             or item_code ilike %(q)s or item_name ilike %(q)s)
        and (%(supplier)s::text is null or supplier_name ilike %(supplier)s)
        and (%(lot)s::text is null or lot_no ilike %(lot)s)
-       and (%(receipt)s::bigint is null or id = %(receipt)s))"""
+       and (%(receipt)s::bigint is null or id = %(receipt)s)
+       and (not %(unpriced)s or (unit_price is null and canceled_at is null)))"""
 
 
 def _receipt_lots(rid: int) -> list[dict]:
@@ -144,9 +145,14 @@ def _receipt_costs(request: Request, user: rbac.User):
          order by i.item_code, r.receipt_kind
         """, {"start": start, "end": end, "kind": kind, "q": f"%{f['q']}%" if f["q"] else None})
     today = date.today()
+    priced = [r["amount"] for r in rows if r["amount"] is not None]
+    totals = {"amount": sum(priced) if priced else None, "items": len({r["item_code"] for r in rows}),
+              "unpriced": sum(r["unpriced"] for r in rows),
+              "unpriced_by_kind": {k: sum(r["unpriced"] for r in rows if r["receipt_kind"] == k) for k in RECEIPT_KINDS}}
+    closed_months = conn.q("select * from material_receipt_close order by month_start desc")
     return templating.render(request, "mat/receipt_costs.html", {
-        "rows": rows, "f": f, "tab": "cost", "receipt_kinds": RECEIPT_KINDS, "receipt_url": _receipt_url,
-        "closed_months": conn.q("select * from material_receipt_close order by month_start desc"),
+        "rows": rows, "f": f, "totals": totals, "tab": "cost", "receipt_kinds": RECEIPT_KINDS, "receipt_url": _receipt_url,
+        "closed_months": closed_months,
         "can_close": user.role_code == "ADM" and rbac.can_do(user, "F-MAT-014"),
         "default_month": (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m"),
         "max_month": today.strftime("%Y-%m"),
@@ -158,7 +164,9 @@ def _receipt_corrections(request: Request):
     rid = path_id(receipt) if receipt else None
     before = qs(request, "before")
     cursor = path_id(before) if before else None
-    rows = conn.q("""select c.*, r.receipt_kind
+    rows = conn.q("""select c.*, r.receipt_kind, r.supplier_name, r.received_on, r.canceled_at as receipt_canceled_at,
+                            (select string_agg(m.lot_no, ' · ' order by m.lot_no) from material_lot m
+                              where m.receipt_id = r.id and m.parent_lot_id is null) as lot_nos
                        from material_receipt_correction c join material_receipt r on r.id = c.receipt_id
                       where (%s::bigint is null or c.receipt_id = %s)
                         and (%s::bigint is null or c.id < %s)
@@ -178,7 +186,7 @@ def receipts(request: Request, user: rbac.User = rbac.require_screen("MAT-010"))
     if tab == "corrections":
         return _receipt_corrections(request)
     kind = _receipt_kind(tab)
-    f = {k: qs(request, k) for k in ("q", "state", "supplier", "lot", "receipt")}
+    f = {k: qs(request, k) for k in ("q", "state", "supplier", "lot", "receipt", "price")}
     if qs(request, "label"):
         lots = _receipt_lots(path_id(qs(request, "label")))
         if not lots:
@@ -196,7 +204,10 @@ def receipts(request: Request, user: rbac.User = rbac.require_screen("MAT-010"))
                "lines": [f"입고 위치 · {x['warehouse_name']}"]} for x in locs)], receipt_kind=kind)
     if f["state"] and f["state"] not in RECEIPT_STATES:
         raise _bad("상태", f"{' · '.join(RECEIPT_STATES)} 중 하나여야 합니다")
+    if f["price"] and f["price"] != "missing":
+        raise _bad("단가", "missing 만 쓸 수 있습니다")
     params = {"kind": kind, "receipt": path_id(f["receipt"]) if f["receipt"] else None, "state": f["state"] or None,
+              "unpriced": f["price"] == "missing",
               **{k: f"%{f[k]}%" if f[k] else None for k in ("q", "supplier", "lot")}}
     rows = conn.q(f"""{_RECEIPT_BASE} select * from found where (%(state)s::text is null or state = %(state)s)
                        order by received_on desc, id desc, lot_no limit 500""", params)

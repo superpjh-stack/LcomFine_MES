@@ -1,7 +1,13 @@
-<nav class="status-pills" aria-label="자재 입고 탭">
-  {% for kind, label in receipt_kinds.items() %}
-  <a class="status-pill{{ ' is-active' if tab == kind }}" href="{{ receipt_url(kind) }}"{% if tab == kind %} aria-current="page"{% endif %}>{{ label }}</a>
-  {% endfor %}
-  <a class="status-pill{{ ' is-active' if tab == 'cost' }}" href="{{ receipt_url('cost') }}"{% if tab == 'cost' %} aria-current="page"{% endif %}>원가계산</a>
-  <a class="status-pill{{ ' is-active' if tab == 'corrections' }}" href="{{ receipt_url('corrections') }}"{% if tab == 'corrections' %} aria-current="page"{% endif %}>마감 변경이력</a>
+<nav class="receipt-tabs" aria-label="자재 입고 탭">
+  <div class="receipt-tabs__group" role="group" aria-label="입고 등록">
+    <span class="receipt-tabs__label">입고 등록</span>
+    {% for kind, label in receipt_kinds.items() %}
+    <a href="{{ receipt_url(kind) }}"{% if tab == kind %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </div>
+  <div class="receipt-tabs__group" role="group" aria-label="원가 · 마감">
+    <span class="receipt-tabs__label">원가 · 마감</span>
+    <a href="{{ receipt_url('cost') }}"{% if tab == 'cost' %} aria-current="page"{% endif %}>원가계산</a>
+    <a href="{{ receipt_url('corrections') }}"{% if tab == 'corrections' %} aria-current="page"{% endif %}>마감 변경이력</a>
+  </div>
 </nav>

@@ -1,30 +1,45 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% macro amount(value, unpriced) -%}
-{% if value is none %}미입력{% else %}{{ (value | num(6)).rstrip('0').rstrip('.') }}{% endif %}
+{% if value is none %}<span class="muted">미입력</span>{% else %}{{ (value | num(6)).rstrip('0').rstrip('.') }}{% endif %}
 {% if unpriced %}<small class="muted">단가 미입력 {{ unpriced }} LOT</small>{% endif %}
 {%- endmacro %}
+{% block head %}<link rel="stylesheet" href="/static/mat-receipts.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
 {{ ui.screen_head("마감 변경이력") }}
 {% include "mat/_receipt_tabs.html" %}
 
 <section class="panel panel--grid">
-  {% if receipt %}<h2>입고 #{{ receipt }} 변경이력 <a class="btn btn-sm" href="{{ receipt_url('corrections') }}">전체 이력</a></h2>{% endif %}
+  <div class="receipt-list__head">
+    {% if receipt %}<h2>입고 한 건의 변경이력 <small class="muted">{{ rows | length | num }}건</small></h2>
+    <a class="btn btn-sm" href="{{ receipt_url('corrections') }}">전체 이력 보기</a>
+    {% else %}<h2>마감 후 정정 · 취소 기록 <small class="muted">{{ rows | length | num }}건{% if next_before %} 이상{% endif %}</small></h2>{% endif %}
+  </div>
   {% if rows %}
-  <div class="grid-wrap"><table class="grid item-grid">
-    <thead><tr><th>입고</th><th>변경자 · 변경일시</th><th>변경 내용</th><th>변경 사유</th><th class="num">변경 전 금액 (원)</th><th class="num">변경 후 금액 (원)</th></tr></thead>
+  <div class="grid-wrap"><table class="grid item-grid corrections">
+    <thead><tr><th>입고</th><th>변경 내용</th><th>변경 사유</th><th class="num">금액 (원) 변경 전 → 후</th><th>변경자 · 일시</th></tr></thead>
     <tbody>{% for r in rows %}
       <tr>
-        <td><a href="{{ receipt_url(r.receipt_kind, receipt=r.receipt_id, from_corrections=1) }}">{{ receipt_kinds[r.receipt_kind] }} #{{ r.receipt_id }}</a></td>
-        <td class="changed-cell">{{ r.changed_by }} <small>{{ r.changed_at | dt("%Y-%m-%d %H:%M:%S %z") }}</small></td>
-        <td><ul>{% for change in r.changes %}<li><strong>{{ change.field }}</strong> {{ change.before if change.before is not none else "미입력" }} → {{ change.after if change.after is not none else "미입력" }}</li>{% endfor %}</ul></td>
+        <td class="item-cell wo-wrap">
+          <strong><a href="{{ receipt_url(r.receipt_kind, receipt=r.receipt_id, from_corrections=1) }}">{{ r.supplier_name }} · {{ r.received_on | dt }}</a></strong>
+          <small>{{ receipt_kinds[r.receipt_kind] }} #{{ r.receipt_id }}{% if r.receipt_canceled_at %} · {{ ui.chip("취소") }}{% endif %}</small>
+          {% if r.lot_nos %}<small class="muted">LOT {{ r.lot_nos }}</small>{% endif %}
+        </td>
+        <td><ul class="changes">{% for change in r.changes %}<li><strong>{{ change.field }}</strong> <span class="muted">{{ change.before if change.before is not none else "미입력" }}</span> → {{ change.after if change.after is not none else "미입력" }}</li>{% endfor %}</ul></td>
         <td>{{ r.reason }}</td>
-        <td class="num">{{ amount(r.before_amount, r.before_unpriced) }}</td>
-        <td class="num">{{ amount(r.after_amount, r.after_unpriced) }}</td>
+        <td class="num amount-change">
+          <span>{{ amount(r.before_amount, r.before_unpriced) }}</span>
+          <span aria-hidden="true">→</span><span class="sr-only">에서</span>
+          <strong>{{ amount(r.after_amount, r.after_unpriced) }}</strong>
+          {% if r.before_amount is not none and r.after_amount is not none and r.after_amount != r.before_amount %}
+          {% set d = r.after_amount - r.before_amount %}<small class="delta {{ 'is-up' if d > 0 else 'is-down' }}">{{ "+" if d > 0 }}{{ (d | num(6)).rstrip('0').rstrip('.') }}</small>{% endif %}
+        </td>
+        <td class="changed-cell">{{ r.changed_by }} <small class="muted">{{ r.changed_at | dt("%Y-%m-%d %H:%M") }}</small></td>
       </tr>
     {% endfor %}</tbody>
   </table></div>
-  {% if next_before %}<a class="btn" href="{{ receipt_url('corrections', before=next_before, receipt=receipt) }}">이전 기록 더 보기</a>{% endif %}
-  {% else %}{{ ui.empty("마감 후 변경된 입고가 없습니다.") }}{% endif %}
+  {% if next_before %}<p class="more-row"><a class="btn" href="{{ receipt_url('corrections', before=next_before, receipt=receipt) }}">이전 기록 더 보기</a></p>{% endif %}
+  {% else %}{{ ui.empty("마감된 월의 입고를 정정하거나 취소한 기록이 없습니다.") }}{% endif %}
 </section>
+{% call ui.basis() %}월마감(원가계산 탭)이 끝난 달의 입고는 관리자만 사유를 적어 고치거나 취소할 수 있고, 그때마다 여기에 한 줄씩 남습니다.{% endcall %}
 {% endblock %}

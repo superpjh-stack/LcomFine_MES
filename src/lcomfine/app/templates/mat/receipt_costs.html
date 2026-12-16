@@ -1,31 +1,10 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
+{% block head %}<link rel="stylesheet" href="/static/mat-receipts.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
 {{ ui.screen_head("품목별 원가계산") }}
 {% include "mat/_receipt_tabs.html" %}
-
-<section class="panel">
-  <h2>자재 입고 월마감</h2>
-  <p class="muted">입고일 기준으로 월을 마감합니다. 마감된 월에 새 입고를 등록할 수 없으며, 기존 건은 관리자가 사유를 입력해 정정할 수 있습니다.</p>
-  {% if can_close %}
-  <form class="filters" method="post" action="{{ receipt_url('raw') }}/month-close">
-    <label class="field"><span>마감 월</span><input name="month" type="month" value="{{ default_month }}" max="{{ max_month }}" required></label>
-    <div class="filters__go"><button class="btn btn-primary" data-confirm="선택한 월의 자재 입고를 마감할까요?">월마감 확정</button></div>
-  </form>
-  {% endif %}
-  {% if closed_months %}
-  <details>
-    <summary>마감된 월 {{ closed_months | length }}건</summary>
-    <div class="grid-wrap"><table class="grid">
-      <thead><tr><th>마감 월</th><th>마감자</th><th>마감 일시</th></tr></thead>
-      <tbody>{% for r in closed_months %}
-        <tr><td>{{ r.month_start.strftime("%Y-%m") }}</td><td>{{ r.closed_by }}</td><td>{{ r.closed_at | dt("%Y-%m-%d %H:%M:%S %z") }}</td></tr>
-      {% endfor %}</tbody>
-    </table></div>
-  </details>
-  {% else %}<p class="muted">마감된 월이 없습니다.</p>{% endif %}
-</section>
 
 <form class="filters" method="get" action="{{ receipt_url('raw') }}" role="search" aria-label="원가 조회 조건">
   <input type="hidden" name="tab" value="cost">
@@ -35,27 +14,65 @@
   </select></label>
   <label class="field"><span>시작일</span><input type="date" name="from" value="{{ f.from }}"></label>
   <label class="field"><span>종료일</span><input type="date" name="to" value="{{ f.to }}"></label>
-  <div class="filters__go"><button class="btn btn-primary">조회</button><a class="btn btn-ghost" href="{{ receipt_url('cost') }}">초기화</a></div>
+  <div class="filters__go"><button class="btn btn-primary">조회</button>{% if f.q or f.kind or f.from or f.to %}<a class="btn btn-ghost" href="{{ receipt_url('cost') }}">초기화</a>{% endif %}</div>
 </form>
 
+<section class="kpis cost-kpis" aria-label="원가 요약">
+  {{ ui.kpi("입고 원가 합계", (u.q(totals.amount) ~ " 원") if totals.amount is not none else "미입력", (f.from or "처음") ~ " ~ " ~ (f.to or "오늘") if (f.from or f.to) else "전체 기간") }}
+  {{ ui.kpi("품목 수", totals["items"] | num) }}
+  <div class="kpi{{ ' kpi--warn' if totals.unpriced }}">
+    <span class="kpi__label">단가 미입력 LOT</span>
+    <strong class="kpi__value num">{{ totals.unpriced | num }}</strong>
+    {% if totals.unpriced %}<span class="kpi__note">원가에서 빠집니다 ·
+      {% for kind, n in totals.unpriced_by_kind.items() if n %}<a href="{{ receipt_url(kind, price='missing') }}">{{ receipt_kinds[kind] }} {{ n | num }}</a>{{ " · " if not loop.last }}{% endfor %}</span>
+    {% else %}<span class="kpi__note">모든 LOT 에 단가가 있습니다</span>{% endif %}
+  </div>
+</section>
+
 <section class="panel panel--grid">
-  <h2>품목별 입고 원가</h2>
-  <p class="muted">입고 원가는 단가를 입력한 LOT의 수량 × 단가를 합산한 금액입니다. 가중평균 단가는 이 합계 금액을 단가 입력 수량으로 나눈 값입니다.</p>
+  <h2>품목별 입고 원가 <small class="muted">{{ rows | length | num }}행</small></h2>
   {% if rows %}
   <div class="grid-wrap"><table class="grid item-grid">
     <thead><tr><th>품목</th><th>입고 구분</th><th class="num">입고 수량</th><th class="num">단가 입력 수량</th><th class="num">단가 미입력 LOT</th><th class="num">입고 원가 합계 (원)</th><th class="num">가중평균 단가 (원)</th></tr></thead>
     <tbody>{% for r in rows %}
-      <tr>
-        <td class="item-cell"><strong>{{ r.item_name }}</strong><small>{{ r.item_code }}</small></td>
+      <tr{% if r.unpriced %} class="is-unpriced"{% endif %}>
+        <td class="item-cell"><strong>{{ r.item_name }}</strong><small>{{ r.item_code }}{% if r.unpriced %} · <a href="{{ receipt_url(r.receipt_kind, q=r.item_code, price='missing') }}">단가 입력하기</a>{% endif %}</small></td>
         <td>{{ receipt_kinds[r.receipt_kind] }}</td>
         <td class="num">{{ u.q(r.qty) }} {{ r.unit or "" }}</td>
         <td class="num">{{ u.q(r.priced_qty or 0) }} {{ r.unit or "" }}</td>
         <td class="num">{{ r.unpriced | num }}</td>
-        <td class="num">{{ u.q(r.amount) if r.amount is not none else "미입력" }}</td>
-        <td class="num">{{ u.q(r.avg_price) if r.avg_price is not none else "미입력" }}</td>
+        <td class="num">{% if r.amount is not none %}{{ u.q(r.amount) }}{% else %}<span class="muted">미입력</span>{% endif %}</td>
+        <td class="num">{% if r.avg_price is not none %}{{ u.q(r.avg_price) }}{% else %}<span class="muted">미입력</span>{% endif %}</td>
       </tr>
     {% endfor %}</tbody>
   </table></div>
   {% else %}{{ ui.empty("조회 조건에 맞는 입고가 없습니다.") }}{% endif %}
 </section>
+
+<section class="panel month-close">
+  <div class="month-close__head">
+    <h2>자재 입고 월마감</h2>
+    {% if closed_months %}<span class="muted">마지막 마감 <strong>{{ closed_months[0].month_start.strftime("%Y-%m") }}</strong> · {{ closed_months[0].closed_by }} · {{ closed_months[0].closed_at | dt("%Y-%m-%d %H:%M") }}</span>
+    {% else %}<span class="muted">마감된 월이 없습니다.</span>{% endif %}
+  </div>
+  {% if can_close %}
+  <form class="month-close__form" method="post" action="{{ receipt_url('raw') }}/month-close">
+    <label class="field"><span>마감 월</span><input name="month" type="month" value="{{ default_month }}" max="{{ max_month }}" required></label>
+    <button class="btn btn-primary" data-confirm="선택한 월의 자재 입고를 마감할까요? 마감 후에는 그 달에 새 입고를 등록할 수 없고, 정정은 관리자가 사유를 적어야 합니다.">월마감 확정</button>
+  </form>
+  {% endif %}
+  {% if closed_months | length > 1 or (closed_months and not can_close) %}
+  <details>
+    <summary>마감된 월 {{ closed_months | length }}건 보기</summary>
+    <div class="grid-wrap"><table class="grid">
+      <thead><tr><th>마감 월</th><th>마감자</th><th>마감 일시</th></tr></thead>
+      <tbody>{% for r in closed_months %}
+        <tr><td>{{ r.month_start.strftime("%Y-%m") }}</td><td>{{ r.closed_by }}</td><td>{{ r.closed_at | dt("%Y-%m-%d %H:%M:%S %z") }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </details>
+  {% endif %}
+</section>
+
+{% call ui.basis() %}입고 원가 = 단가를 입력한 LOT 의 수량 × 단가 합계 · 가중평균 단가 = 입고 원가 ÷ 단가 입력 수량 · 취소된 입고는 빼고, 월마감은 입고일 기준입니다.{% endcall %}
 {% endblock %}

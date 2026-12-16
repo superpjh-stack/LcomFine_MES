@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
+{% block head %}<link rel="stylesheet" href="/static/mat-receipts.css?v={{ asset_v }}">{% endblock %}
 {% set path = nav.path_of('MAT-010') %}
 {% set keep = {} %}{% for k, v in f.items() if v %}{% set _ = keep.update({k: v}) %}{% endfor %}
 {% macro pill(label, n, state="") %}
-{% set query = {} %}{% if state %}{% set _ = query.update({"state": state}) %}{% endif %}{% for k in ("q", "supplier", "lot") if f[k] %}{% set _ = query.update({k: f[k]}) %}{% endfor %}
+{% set query = {} %}{% if state %}{% set _ = query.update({"state": state}) %}{% endif %}{% for k in ("q", "supplier", "lot", "price") if f[k] %}{% set _ = query.update({k: f[k]}) %}{% endfor %}
 <a class="status-pill{{ ' is-active' if f.state == state and not f.receipt }}" href="{{ receipt_url(tab, **query) }}">{{ label }} <b class="num">{{ n | num }}</b></a>
 {% endmacro %}
 {% block body %}
@@ -56,58 +57,79 @@
 </section>
 {% else %}
 <section class="panel receipt" id="receipt-form">
-  <h2>바코드로 입고 <small class="muted">다음 LOT 번호 {% if next_lot %}{{ next_lot }}{% else %}{{ ui.undecided("D-509", "원자재 LOT 채번 형식") }}{% endif %}</small></h2>
-  <form class="scanner-bar" method="get" action="{{ path }}" aria-label="입고 바코드 스캔" data-barcode-form data-receipt-scan>
-    {% if tab != "raw" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
-    <div class="scanner-bar__icon" aria-hidden="true">▦</div>
-    <label class="field field--grow"><span>바코드</span><input name="q" placeholder="품목 · 공급사 LOT · 위치 바코드를 찍으세요" autocomplete="off" autocapitalize="off" spellcheck="false" data-scan data-barcode-input></label>
-    <button type="submit" class="btn btn-primary">넣기</button>
-    <button type="button" class="btn scanner-bar__camera" data-camera-open>카메라</button>
-    <p class="receipt-msg" role="status" aria-live="polite" data-receipt-msg>품목 바코드부터 찍어 주세요.</p>
-    <div class="scanner-camera" data-camera-panel hidden>
-      <video playsinline muted data-camera-video></video>
-      <div><p data-camera-status>카메라를 준비하고 있습니다.</p><button type="button" class="btn btn-sm" data-camera-close>닫기</button></div>
-    </div>
-  </form>
-  <form method="post" action="{{ path }}" data-receipt>
-    <input type="hidden" name="receipt_kind" value="{{ tab }}">
-    <div class="grid-wrap"><table class="grid plain receipt-lines">
-      <thead><tr><th>품목</th><th>수량</th><th>입고 단가 (원)</th><th>공급사 LOT</th><th>입고 위치</th><th></th></tr></thead>
-      <tbody data-receipt-rows></tbody>
-    </table></div>
-    <template data-receipt-template><tr>
-      <td><select name="item_id" required aria-label="품목"><option value="">품목 선택</option>{% for i in items %}<option value="{{ i.id }}" data-code="{{ i.item_code }}">{{ i.item_code }} · {{ i.item_name }}</option>{% endfor %}</select></td>
-      <td><input name="qty" required inputmode="decimal" autocomplete="off" placeholder="수량" aria-label="수량"></td>
-      <td><input name="unit_price" inputmode="decimal" autocomplete="off" placeholder="선택" aria-label="입고 단가"></td>
-      <td><input name="supplier_lot_no" autocomplete="off" placeholder="공급사 LOT" aria-label="공급사 LOT"></td>
-      <td><select name="location_id" required aria-label="입고 위치">{% if locations | length > 1 %}<option value="">위치 선택</option>{% endif %}{% for l in locations %}<option value="{{ l.id }}" data-code="{{ l.location_code }}">{{ l.location_code }} · {{ l.warehouse_name }}</option>{% endfor %}</select></td>
-      <td><button type="button" class="btn btn-sm" data-receipt-del>빼기</button></td>
-    </tr></template>
-    <p><button type="button" class="btn btn-sm" data-receipt-add>＋ 바코드 없이 줄 추가</button></p>
+  <div class="receipt-form__head">
+    <h2>새 입고 등록</h2>
+    <span class="muted">다음 LOT 번호 {% if next_lot %}<code>{{ next_lot }}</code>{% else %}{{ ui.undecided("D-509", "원자재 LOT 채번 형식") }}{% endif %}</span>
+  </div>
+
+  <fieldset class="receipt-step">
+    <legend>거래 정보</legend>
     <div class="form-grid">
-      <label class="field"><span>공급사 <b aria-hidden="true">*</b></span><input name="supplier_name" required list="receipt-suppliers" autocomplete="off"></label>
-      <label class="field"><span>입고일</span><input type="date" name="received_on" value="{{ today }}"></label>
-      <label class="field"><span>비고</span><input name="note"></label>
+      <label class="field"><span>공급사 <b aria-hidden="true">*</b></span><input name="supplier_name" form="receipt-new" required list="receipt-suppliers" autocomplete="off" placeholder="거래명세서의 공급사"></label>
+      <label class="field"><span>입고일</span><input type="date" name="received_on" form="receipt-new" value="{{ today }}"></label>
+      <label class="field"><span>비고</span><input name="note" form="receipt-new" placeholder="선택"></label>
     </div>
     <datalist id="receipt-suppliers">{% for x in suppliers %}<option value="{{ x.supplier_name }}">{% endfor %}</datalist>
-    <div class="actions"><button type="button" class="btn" data-receipt-clear>모두 지우기</button><button class="btn btn-primary" data-receipt-save>입고 등록</button></div>
-  </form>
+  </fieldset>
+
+  <fieldset class="receipt-step">
+    <legend>입고 품목</legend>
+    <form class="scanner-bar" method="get" action="{{ path }}" aria-label="입고 바코드 스캔" data-barcode-form data-receipt-scan>
+      {% if tab != "raw" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+      <div class="scanner-bar__icon" aria-hidden="true">▦</div>
+      <label class="field field--grow"><span>바코드</span><input name="q" placeholder="품목 · 공급사 LOT · 위치 바코드를 찍으세요" autocomplete="off" autocapitalize="off" spellcheck="false" data-scan data-barcode-input></label>
+      <button type="submit" class="btn btn-primary">넣기</button>
+      <button type="button" class="btn scanner-bar__camera" data-camera-open>카메라</button>
+      <p class="receipt-msg" role="status" aria-live="polite" data-receipt-msg>품목 바코드부터 찍어 주세요.</p>
+      <div class="scanner-camera" data-camera-panel hidden>
+        <video playsinline muted data-camera-video></video>
+        <div><p data-camera-status>카메라를 준비하고 있습니다.</p><button type="button" class="btn btn-sm" data-camera-close>닫기</button></div>
+      </div>
+    </form>
+    <form method="post" action="{{ path }}" id="receipt-new" data-receipt>
+      <input type="hidden" name="receipt_kind" value="{{ tab }}">
+      <div class="grid-wrap"><table class="grid plain receipt-lines">
+        <thead><tr><th>품목</th><th>수량</th><th>입고 단가 (원)</th><th>공급사 LOT</th><th>입고 위치</th><th><span class="sr-only">빼기</span></th></tr></thead>
+        <tbody data-receipt-rows></tbody>
+      </table></div>
+      <p class="receipt-empty">아직 넣은 품목이 없습니다. 바코드를 찍거나 아래 「줄 추가」를 누르세요.</p>
+      <template data-receipt-template><tr>
+        <td><select name="item_id" required aria-label="품목"><option value="">품목 선택</option>{% for i in items %}<option value="{{ i.id }}" data-code="{{ i.item_code }}">{{ i.item_code }} · {{ i.item_name }}</option>{% endfor %}</select></td>
+        <td><input name="qty" required inputmode="decimal" autocomplete="off" placeholder="수량" aria-label="수량"></td>
+        <td><input name="unit_price" inputmode="decimal" autocomplete="off" placeholder="선택" aria-label="입고 단가"></td>
+        <td><input name="supplier_lot_no" autocomplete="off" placeholder="공급사 LOT" aria-label="공급사 LOT"></td>
+        <td><select name="location_id" required aria-label="입고 위치">{% if locations | length > 1 %}<option value="">위치 선택</option>{% endif %}{% for l in locations %}<option value="{{ l.id }}" data-code="{{ l.location_code }}">{{ l.location_code }} · {{ l.warehouse_name }}</option>{% endfor %}</select></td>
+        <td><button type="button" class="btn btn-sm btn-ghost" data-receipt-del aria-label="이 줄 빼기">빼기</button></td>
+      </tr></template>
+      <p><button type="button" class="btn btn-sm" data-receipt-add>＋ 바코드 없이 줄 추가</button></p>
+      <div class="receipt-submit">
+        <p class="receipt-sum" aria-live="polite" data-receipt-sum>품목 0줄</p>
+        <div class="actions"><button type="button" class="btn" data-receipt-clear>모두 지우기</button><button class="btn btn-primary" data-receipt-save>입고 등록</button></div>
+      </div>
+    </form>
+  </fieldset>
 </section>
 {% endif %}
 {% endif %}
 
-<nav class="status-pills" aria-label="재고 상태 빠른 필터">
-  {{ pill("전체", total) }}{% for s in states %}{{ pill(s, counts[s], s) }}{% endfor %}
-</nav>
-<form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
-  {% if tab != "raw" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
-  <label class="field field--grow"><span>입고 찾기</span><input type="search" name="q" value="{{ f.q }}" placeholder="LOT · 품목 · 공급사 · 공급사 LOT 일부만 입력해도 됩니다"></label>
-  {% for k in ("state", "supplier", "lot") if f[k] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if keep %}<a class="btn btn-ghost" href="{{ receipt_url(tab) }}">초기화</a>{% endif %}</div>
-</form>
-
-<section class="panel panel--grid">
-  <h2>입고 목록 <small class="muted">{{ rows | length | num }}건{% if rows | length == 500 %}(최대 500건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
+<section class="panel panel--grid receipt-list">
+  <div class="receipt-list__head">
+    <h2>입고 목록 <small class="muted">{{ rows | length | num }}건{% if rows | length == 500 %}(최대 500건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
+    <form class="receipt-search" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+      {% if tab != "raw" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+      <label class="field field--grow"><span class="sr-only">입고 찾기</span><input type="search" name="q" value="{{ f.q }}" placeholder="LOT · 품목 · 공급사 · 공급사 LOT" aria-label="입고 찾기"></label>
+      {% for k in ("state", "supplier", "lot", "price") if f[k] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
+      <button type="submit" class="btn btn-primary">찾기</button>{% if keep %}<a class="btn btn-ghost" href="{{ receipt_url(tab) }}">초기화</a>{% endif %}
+    </form>
+  </div>
+  <div class="receipt-list__filters">
+    <nav class="status-pills" aria-label="재고 상태 빠른 필터">
+      {{ pill("전체", total) }}{% for s in states %}{{ pill(s, counts[s], s) }}{% endfor %}
+    </nav>
+    {% set price_q = {} %}{% for k in ("q", "state", "supplier", "lot") if f[k] %}{% set _ = price_q.update({k: f[k]}) %}{% endfor %}
+    {% if f.price %}<a class="status-pill is-active" href="{{ receipt_url(tab, **price_q) }}" aria-label="단가 미입력 필터 해제">단가 미입력만 ✕</a>
+    {% else %}{% set _ = price_q.update({"price": "missing"}) %}<a class="status-pill" href="{{ receipt_url(tab, **price_q) }}">단가 미입력만</a>{% endif %}
+  </div>
   {% if rows %}
   <div class="grid-wrap"><table class="grid item-grid">
     <thead><tr><th>품목 · LOT</th><th class="num">입고 수량</th><th class="num">입고 단가 (원)</th><th>공급사 · 입고일</th><th>재고 상태</th><th>관리</th></tr></thead>
@@ -116,7 +138,7 @@
     <tr{% if r.canceled_at %} class="dim"{% endif %}>
       <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small>LOT <code>{{ r.lot_no }}</code></small><small class="muted">{{ r.item_code }}{% if r.supplier_lot_no %} · 공급사 LOT {{ r.supplier_lot_no }}{% endif %}</small></td>
       <td class="num">{{ u.q(r.qty) }} {{ r.unit or "" }}</td>
-      <td class="num">{{ u.q(r.unit_price) if r.unit_price is not none else "미입력" }}</td>
+      <td class="num">{% if r.unit_price is not none %}{{ u.q(r.unit_price) }}{% else %}<span class="muted">미입력</span>{% endif %}</td>
       <td class="changed-cell">{{ r.supplier_name }} <small class="muted">{{ r.received_on | dt }}</small>{% if r.month_closed %} <span class="chip">월마감</span>{% endif %}</td>
       <td class="changed-cell">{% if r.state in ("취소", "소진") %}{{ ui.chip(r.state) }}{% else %}{{ u.stock_chips(r.stock_status) }} <small class="muted">{{ r.locations }}</small>{% endif %}</td>
       <td><span class="item-actions receipt-actions">
@@ -128,7 +150,7 @@
         <form method="post" action="{{ path }}/{{ r.id }}" class="inline">
           <input type="hidden" name="cancel" value="1">
           {% if r.month_closed %}<input name="correction_reason" aria-label="{{ r.lot_no }} 입고 취소 사유" placeholder="취소 사유" maxlength="500" required>{% endif %}
-          <button class="btn btn-sm" data-confirm="{{ r.supplier_name }} {{ r.received_on | dt }} 입고를 취소할까요?{% if r.lot_count > 1 %} 함께 입고한 LOT {{ r.lot_count }}개가 모두 취소됩니다.{% endif %} 기록은 남고 재고에서 빠집니다.">입고 취소</button>
+          <button class="btn btn-sm btn-ghost receipt-cancel" data-confirm="{{ r.supplier_name }} {{ r.received_on | dt }} 입고를 취소할까요?{% if r.lot_count > 1 %} 함께 입고한 LOT {{ r.lot_count }}개가 모두 취소됩니다.{% endif %} 기록은 남고 재고에서 빠집니다.">입고 취소</button>
         </form>{% endif %}
       </span></td>
     </tr>

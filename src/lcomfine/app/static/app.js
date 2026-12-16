@@ -912,7 +912,19 @@
     function field(row, name) { return row.querySelector("[name=" + name + "]"); }
     function say(text, kind) { msg.textContent = text; msg.className = "receipt-msg" + (kind ? " is-" + kind : ""); }
     function pick(row) { current = row; Array.prototype.forEach.call(body.children, function (r) { r.classList.toggle("is-current", r === row); }); }
+    var sum = form.querySelector("[data-receipt-sum]");
+    function num(v) { v = (v || "").replace(/,/g, "").trim(); return /^\d+(\.\d+)?$/.test(v) ? parseFloat(v) : null; }
+    function total() {      // 줄 수 · 단가를 넣은 줄의 수량 × 단가 합계 — 보여 주기만 한다(저장 값은 서버가 다시 계산)
+      if (!sum) return;
+      var n = body.children.length, priced = 0, amount = 0;
+      Array.prototype.forEach.call(body.children, function (r) {
+        var q = num(field(r, "qty").value), p = num(field(r, "unit_price").value);
+        if (q !== null && p !== null) { priced += 1; amount += q * p; }
+      });
+      sum.textContent = "품목 " + n + "줄" + (priced ? " · 금액 합계 " + Math.round(amount).toLocaleString("ko-KR") + "원" + (priced < n ? " (단가 입력 " + priced + "줄)" : "") : "");
+    }
     function save() {
+      total();
       var rows = Array.prototype.map.call(body.children, function (r) { return cells.map(function (c) { return field(r, c).value; }); });
       var draft = { rows: rows, head: head.map(function (n) { return form.elements[n].value; }) };
       try { if (uiUser && rows.length) sessionStorage.setItem(key, JSON.stringify(draft)); else sessionStorage.removeItem(key); }
@@ -958,6 +970,11 @@
       e.target.closest("tr").remove(); pick(body.lastElementChild); save(); input.focus();
     });
     form.addEventListener("input", save); form.addEventListener("change", save);
+    head.forEach(function (n) {     // 거래 정보 칸은 폼 밖(form= 속성)에 있어 이벤트가 폼으로 올라오지 않는다
+      var el = form.elements[n]; if (!el || form.contains(el)) return;
+      el.addEventListener("input", save); el.addEventListener("change", save);
+      el.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); input.focus(); } });
+    });
     form.addEventListener("keydown", function (e) {     // 스캐너의 Enter 가 저장을 누르지 않게
       if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
       e.preventDefault();
@@ -984,6 +1001,7 @@
         say("저장하지 않은 줄 " + draft.rows.length + "개를 다시 불러왔습니다.", "");
       }
     } catch (e) { console.warn("입고 임시 보관 읽기 실패", e); }
+    total();
   }());
 
   /* 바코드 불출(MAT-020) — LOT 라벨을 찍으면 그 LOT 줄에 가용 수량 전량을 넣고 맨 위로 올린다. 저장은 「불출 등록」 단추로만.
