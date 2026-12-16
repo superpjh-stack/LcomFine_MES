@@ -2402,6 +2402,7 @@ div.home-order:hover { border-color: var(--line); background: var(--surface); tr
 html:has(#item-form) { scroll-padding-top:170px; }  /* 고정 머리에 폼이 가리지 않게 — .panel--form 이 overflow:hidden 이라 scroll-margin 은 듣지 않는다 */
 .item-cell { white-space:normal; overflow-wrap:anywhere; }
 .item-cell strong, .item-cell small { display:block; }
+.customer-name { display:block; font-size:12.5px; color:var(--brand); } /* 고객사 발주명 (D-535) */
 .item-cell strong { font-size:14.5px; }
 .grid.item-grid td { height:auto; padding-block:8px; }
 .item-ready, .item-actions { display:flex; gap:6px; align-items:center; }
@@ -2703,3 +2704,9 @@ html:has(#daily-form) { scroll-padding-top:170px; }
 .ins-col i b { position:absolute; left:0; right:0; bottom:0; background:darkorange; min-height:0; }
 .lr-grid .lr-bars { min-width:150px; }
 .lr-grid .lr-bar { width:150px; }
+
+/* STD-030 판 현장 전달 · 회수 (D-536) */
+.plate-usage tr.is-out > td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.plate-return { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.plate-return input[type="date"] { width: 9.5em; }
+.plate-return input[type="text"] { width: 9em; }

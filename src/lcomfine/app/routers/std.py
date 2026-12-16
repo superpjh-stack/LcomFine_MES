@@ -222,10 +222,12 @@ def standard_delete(request: Request, id: str, user: rbac.User = rbac.require_fn
 
 
 # ── STD-030 판관리 (판 + 사용 이력) ─────────────────────────────────────
-def _usage(cur, plate_id: int, used_on, work_order_no: str | None, usage_note: str | None, user) -> str | None:
-    """사용 이력 한 행 — 사용일이 있을 때만. 지시번호는 사용자가 입력한 값이라 없으면 422."""
+def _usage(cur, plate_id: int, used_on, work_order_no: str | None, usage_note: str | None, user,
+           handed_to: str | None = None) -> str | None:
+    """사용 이력(= 현장 전달) 한 행 — 사용일이 있을 때만. 지시번호는 사용자가 입력한 값이라 없으면 422.
+    받은 사람을 적으면 그 판은 회수할 때까지 「현장에 나감」이다(D-536)."""
     if used_on is None:
-        if s(work_order_no, "지시번호") or s(usage_note, "사용 비고"):
+        if s(work_order_no, "지시번호") or s(usage_note, "사용 비고") or s(handed_to, "받은 사람"):
             raise bad("사용일", "필수 항목입니다", "사용 이력을 남기려면 사용일을 입력해 주세요")
         return None
     wo_id = None
@@ -235,9 +237,27 @@ def _usage(cur, plate_id: int, used_on, work_order_no: str | None, usage_note: s
         if hit is None:
             raise bad("지시번호", s(work_order_no, "지시번호"), "없는 지시번호입니다")
         wo_id = hit["id"]
-    cur.execute("insert into plate_usage (plate_id, work_order_id, used_on, note, created_by) values (%s, %s, %s, %s, %s)",
-                (plate_id, wo_id, used_on, s(usage_note, "사용 비고"), user.login_id))
-    return f" · 사용 이력 {used_on}"
+    cur.execute("""insert into plate_usage (plate_id, work_order_id, used_on, note, handed_to, created_by)
+                   values (%s, %s, %s, %s, %s, %s)""",
+                (plate_id, wo_id, used_on, s(usage_note, "사용 비고"), s(handed_to, "받은 사람"), user.login_id))
+    return f" · 사용 이력 {used_on}" + (f" · 전달 {s(handed_to, '받은 사람')}" if s(handed_to, "받은 사람") else "")
+
+
+def _return(cur, plate_id: int, usage_id: str, returned_on: str | None, return_note: str | None, user) -> str:
+    """현장에 나간 판의 회수 — 그 판의 아직 회수 안 된 사용 이력 한 행에 회수일을 적는다(D-536)."""
+    uid = ref_id(usage_id, "회수할 사용 이력")
+    back = day(returned_on, "회수일")
+    cur.execute("select id, used_on, returned_on from plate_usage where id = %s and plate_id = %s for update", (uid, plate_id))
+    row = cur.fetchone()
+    if row is None:
+        raise http.not_found()
+    if row["returned_on"] is not None:
+        raise bad("회수일", str(row["returned_on"]), "이미 회수한 기록입니다")
+    if back < row["used_on"]:
+        raise bad("회수일", str(back), f"회수일은 전달일({row['used_on']}) 이후여야 합니다")
+    cur.execute("""update plate_usage set returned_on = %s, returned_by = %s, return_note = %s, updated_at = now(), updated_by = %s
+                    where id = %s""", (back, user.login_id, s(return_note, "회수 비고"), user.login_id, uid))
+    return f" · 회수 {back}"
 
 
 #: 사용 중인 판이 없는 제품 — 검색어가 없으면 진행 중인 지시가 있는 제품만
@@ -264,13 +284,15 @@ def plates(request: Request, q: str | None = None, use: str | None = None, edit:
 
     `edit=<id>` 수정 · `edit=new` · `edit=new:<제품 id>` 등록 · `edit=use:<판 id>` 사용 기록."""
     params = {"q": like(q), "u": choice(use, "사용 여부", ("Y", "N"), required=False), "item": ref_id(item, "제품", required=False),
-              "m": choice(missing, "빠진 정보", ("storage",), required=False)}
+              "m": choice(missing, "빠진 정보", ("storage", "out"), required=False)}
     view = choice(view, "보기", ("todo", "list"), required=False)
     pid = pk(plate) if plate else None
     counts = conn.q1(f"""select (select count(*) {_PLATE_TODO}) as todo,
                                 (select count(*) {_PLATE_LIST} and p.use_yn = 'Y') as active,
                                 (select count(*) {_PLATE_LIST} and p.use_yn = 'N') as stopped,
-                                (select count(*) {_PLATE_LIST} and p.use_yn = 'Y' and coalesce(trim(p.storage), '') = '') as no_storage""",
+                                (select count(*) {_PLATE_LIST} and p.use_yn = 'Y' and coalesce(trim(p.storage), '') = '') as no_storage,
+                                (select count(*) {_PLATE_LIST} and exists (select 1 from plate_usage u where u.plate_id = p.id
+                                     and u.handed_to is not null and u.returned_on is null)) as out""",
                      params)
     if view is None:                      # 따로 고르지 않았으면 — 찾은 판이 있으면 판, 없으면 등록할 제품
         found = counts["active"] + counts["stopped"] if (params["q"] or params["item"]) else 0
@@ -279,9 +301,13 @@ def plates(request: Request, q: str | None = None, use: str | None = None, edit:
     if view == "list":
         rows = conn.q(f"""select p.id, p.plate_code, p.plate_name, p.item_id, i.item_code, i.item_name, p.made_on, p.storage, p.note,
                                  p.use_yn, (select count(*) from plate_usage u where u.plate_id = p.id) as usage_count,
-                                 (select max(used_on) from plate_usage u where u.plate_id = p.id) as last_used_on
+                                 (select max(used_on) from plate_usage u where u.plate_id = p.id) as last_used_on,
+                                 (select count(*) from plate_usage u where u.plate_id = p.id and u.handed_to is not null
+                                     and u.returned_on is null) as out_count
                           {_PLATE_LIST} and (%(u)s::text is null or p.use_yn = %(u)s)
-                            and (%(m)s::text is null or (p.use_yn = 'Y' and coalesce(trim(p.storage), '') = ''))
+                            and (%(m)s::text is null or (%(m)s = 'storage' and p.use_yn = 'Y' and coalesce(trim(p.storage), '') = '')
+                                 or (%(m)s = 'out' and exists (select 1 from plate_usage u where u.plate_id = p.id
+                                     and u.handed_to is not null and u.returned_on is null)))
                           order by p.use_yn desc, p.plate_code limit 1000""", params)
     else:
         todo = conn.q(f"""select i.id, i.item_code, i.item_name, i.spec, o.n as order_n, o.due {_PLATE_TODO}
@@ -302,7 +328,8 @@ def plates(request: Request, q: str | None = None, use: str | None = None, edit:
     if using:
         pid = using["id"]
     usage = conn.q(
-        """select u.id, p.plate_code, p.plate_name, u.used_on, w.work_order_no, u.note, u.created_by
+        """select u.id, u.plate_id, p.plate_code, p.plate_name, u.used_on, w.work_order_no, u.note, u.created_by,
+                  u.handed_to, u.returned_on, u.returned_by, u.return_note
              from plate_usage u join plate p on p.id = u.plate_id left join work_order w on w.id = u.work_order_id
             where (%(p)s::bigint is null or u.plate_id = %(p)s)
             order by u.used_on desc, u.id desc limit 200""", {"p": pid})
@@ -326,7 +353,7 @@ def plates(request: Request, q: str | None = None, use: str | None = None, edit:
 def plate_create(request: Request, plate_code: str | None = Form(None), plate_name: str | None = Form(None),
                  item_id: str | None = Form(None), item_code: str | None = Form(None), made_on: str | None = Form(None), storage: str | None = Form(None),
                  note: str | None = Form(None), used_on: str | None = Form(None),
-                 work_order_no: str | None = Form(None), usage_note: str | None = Form(None),
+                 work_order_no: str | None = Form(None), usage_note: str | None = Form(None), handed_to: str | None = Form(None),
                  user: rbac.User = rbac.require_fn("F-STD-031")):
     code = need(plate_code, "판 코드")
     name = need(plate_name, "판 이름")
@@ -342,7 +369,7 @@ def plate_create(request: Request, plate_code: str | None = Form(None), plate_na
                        values (%s, %s, %s, %s, %s, %s, %s) returning id""",
                     (code, name, iid, made, s(storage, "보관 위치"), s(note, "비고"), user.login_id))
         new_id = cur.fetchone()["id"]
-        extra = _usage(cur, new_id, used, work_order_no, usage_note, user) or ""
+        extra = _usage(cur, new_id, used, work_order_no, usage_note, user, handed_to) or ""
     return _saved(request, user, "F-STD-031", "STD-030", "판을 등록했습니다", f"plate:{code}", "판 등록" + extra,
                   data={"id": new_id})
 
@@ -351,9 +378,16 @@ def plate_create(request: Request, plate_code: str | None = Form(None), plate_na
 def plate_update(request: Request, id: str, plate_code: str | None = Form(None), plate_name: str | None = Form(None),
                  item_id: str | None = Form(None), item_code: str | None = Form(None), made_on: str | None = Form(None), storage: str | None = Form(None),
                  note: str | None = Form(None), use_yn: str | None = Form(None), used_on: str | None = Form(None),
-                 work_order_no: str | None = Form(None), usage_note: str | None = Form(None),
+                 work_order_no: str | None = Form(None), usage_note: str | None = Form(None), handed_to: str | None = Form(None),
+                 return_usage_id: str | None = Form(None), returned_on: str | None = Form(None), return_note: str | None = Form(None),
                  user: rbac.User = rbac.require_fn("F-STD-032")):
     pid = pk(id)
+    if return_usage_id is not None:       # 회수만 — 판 정보는 건드리지 않는다
+        with conn.tx() as cur:
+            row = exists_or_404(cur, "plate", pid, "id, plate_code")
+            extra = _return(cur, pid, return_usage_id, returned_on, return_note, user)
+        return _saved(request, user, "F-STD-032", "STD-030", "판 회수를 기록했습니다", f"plate:{row['plate_code']}",
+                      "판 회수" + extra, data={"id": pid})
     name = need(plate_name, "판 이름")
     made = day(made_on, "제작일", required=False)
     used = day(used_on, "사용일", required=False)
@@ -367,7 +401,7 @@ def plate_update(request: Request, id: str, plate_code: str | None = Form(None),
         cur.execute("""update plate set plate_name = %s, item_id = %s, made_on = %s, storage = %s, note = %s, use_yn = %s,
                               updated_at = now(), updated_by = %s where id = %s""",
                     (name, iid, made, s(storage, "보관 위치"), s(note, "비고"), use, user.login_id, pid))
-        extra = _usage(cur, pid, used, work_order_no, usage_note, user) or ""
+        extra = _usage(cur, pid, used, work_order_no, usage_note, user, handed_to) or ""
     return _saved(request, user, "F-STD-032", "STD-030", "사용 이력을 남겼습니다" if extra else "판을 수정했습니다", f"plate:{row['plate_code']}",
                   f"판 수정 · 사용 {use}{extra}", data={"id": pid})
 

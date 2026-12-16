@@ -18,7 +18,8 @@ from fastapi.responses import HTMLResponse
 from ...db import conn
 from .. import nav, notify, rbac, templating
 from ..util import audit, http
-from ..util.forms import _bad, date_in, id_in, path_id, qs, text_in
+from ..util.forms import _bad, date_in, id_in, num_in, path_id, qs, text_in
+from .ins import _check as _defect_total, _defects_in, defect_types
 
 router = APIRouter()
 
@@ -198,13 +199,13 @@ def product(request: Request, user: rbac.User = rbac.require_screen("QC-020")):
     sql = """select p.id, p.lot_no, p.qty, p.parent_lot_id, w.work_order_no, i.item_code, i.item_name,
                     (select string_agg(distinct s.status, '·') from lot_stock s where s.lot_kind = '제품' and s.lot_id = p.id) as status,
                     (select coalesce(sum(s.allocated_qty), 0) from lot_stock s where s.lot_kind = '제품' and s.lot_id = p.id) as allocated_qty,
-                    q.seq, q.result, q.inspected_at, q.inspector,
+                    q.seq, q.result, q.inspected_at, q.inspector, q.inspected_qty, q.defect_qty, q.defects,
                     (select count(*) from shipment_line sl join shipment_order so on so.id = sl.shipment_order_id
                       where sl.product_lot_id = p.id and so.status = '확정') as shipped_n
                from product_lot p
                join work_order w on w.id = p.work_order_id
                join item i on i.id = p.item_id
-               left join lateral (select seq, result, inspected_at, inspector from product_inspection
+               left join lateral (select seq, result, inspected_at, inspector, inspected_qty, defect_qty, defects from product_inspection
                                    where product_lot_id = p.id order by seq desc limit 1) q on true
               where not exists (select 1 from product_receipt pr where pr.product_lot_id = p.id and pr.canceled_at is not null)"""
     params: list = []
@@ -231,14 +232,32 @@ def product(request: Request, user: rbac.User = rbac.require_screen("QC-020")):
         "pending": [r for r in rows if r["seq"] is None and not r["parent_lot_id"]],
         "inherited": [r for r in rows if r["seq"] is None and r["parent_lot_id"]],
         "judged": [r for r in rows if r["seq"] is not None],
-        "f": f, "results": RESULTS, "can_w": rbac.can(user, "QC-020", "W")}, screen_id="QC-020")
+        "f": f, "results": RESULTS, "can_w": rbac.can(user, "QC-020", "W"),
+        "defect_types": [d for d in defect_types() if d["use_yn"] == "Y"],
+        "defect_names": {d["code"]: d["code_name"] for d in defect_types()}}, screen_id="QC-020")
+
+
+def _qty_in(inspected_qty: str, defect_qty: str, codes: list[str], qtys: list[str]) -> dict:
+    """최종검수 수량 · 불량 수량 · 불량유형별 수량(D-538) — 모두 선택. 불량 = 유형 합(적지 않으면 합으로) ≤ 검사 수량."""
+    inspected = num_in(inspected_qty, "검사 수량", required=False, allow_zero=True)
+    defect = num_in(defect_qty, "불량 수량", required=False, allow_zero=True)
+    defects = _defects_in(codes, qtys)
+    if defect is None and not defects:
+        return {"inspected_qty": inspected, "defect_qty": None, "defects": {}}
+    return {"inspected_qty": inspected, "defect_qty": _defect_total(inspected, defect, defects), "defects": defects}
 
 
 def _product_write(request, user, fn_id: str, lot_id: int | None, lot_no: str | None, result: str, items: dict,
-                   note: str | None, *, rejudge: bool):
+                   note: str | None, *, rejudge: bool, qty: dict | None = None):
     with conn.tx() as cur:
         lot = _lot_for(cur, "제품", lot_id, lot_no)
         out = _judge(cur, "제품", lot, result, items, note, user, rejudge=rejudge)
+        if qty and (qty["inspected_qty"] is not None or qty["defect_qty"] is not None):
+            if qty["inspected_qty"] is not None and qty["inspected_qty"] > lot["qty"]:
+                raise _bad("검사 수량", f"검사 수량 {qty['inspected_qty']} 이 LOT 수량 {lot['qty']} 을(를) 넘습니다")
+            cur.execute("""update product_inspection set inspected_qty = %s, defect_qty = %s, defects = %s::jsonb
+                            where id = %s""",                      # 방금 넣은 판정 행 — 같은 트랜잭션 (D-538)
+                        (qty["inspected_qty"], qty["defect_qty"], json.dumps(qty["defects"], ensure_ascii=False), out["inspection_id"]))
         verb = "재판정" if rejudge else "판정"
         notify.emit(cur, "judged", link=f"{nav.path_of('SHP-010')}?lot={lot['lot_no']}",
                     dedupe_key=f"judged:{lot['lot_no']}:{out['seq']}",
@@ -259,24 +278,30 @@ def _product_write(request, user, fn_id: str, lot_id: int | None, lot_no: str | 
 @router.post("/qc/product")
 def create_product(request: Request, product_lot_id: str = Form(""), lot_no: str = Form(""), result: str = Form(""),
                    item_name: list[str] = Form([]), item_value: list[str] = Form([]), note: str = Form(""),
+                   inspected_qty: str = Form(""), defect_qty: str = Form(""),
+                   defect_code: list[str] = Form([]), defect_code_qty: list[str] = Form([]),
                    user: rbac.User = rbac.require_fn("F-QC-021")):
     lid = id_in(product_lot_id, "제품 LOT", required=False)
     no = text_in(lot_no, "LOT 번호")
     if lid is None and no is None:
         raise _bad("제품 LOT", "필수 선택입니다", "판정할 제품 LOT 을 고르세요")
     return _product_write(request, user, "F-QC-021", lid, no, _result_in(result), _items_in(item_name, item_value),
-                          text_in(note, "비고"), rejudge=False)
+                          text_in(note, "비고"), rejudge=False,
+                          qty=_qty_in(inspected_qty, defect_qty, defect_code, defect_code_qty))
 
 
 @router.post("/qc/product/{id}")
 def rejudge_product(request: Request, id: str, result: str = Form(""),
                     item_name: list[str] = Form([]), item_value: list[str] = Form([]), note: str = Form(""),
+                    inspected_qty: str = Form(""), defect_qty: str = Form(""),
+                    defect_code: list[str] = Form([]), defect_code_qty: list[str] = Form([]),
                     user: rbac.User = rbac.require_fn("F-QC-022")):
     lid = path_id(id)
     if conn.q1("select 1 from product_lot where id = %s", (lid,)) is None:
         raise http.not_found()
     return _product_write(request, user, "F-QC-022", lid, None, _result_in(result), _items_in(item_name, item_value),
-                          text_in(note, "비고"), rejudge=True)
+                          text_in(note, "비고"), rejudge=True,
+                          qty=_qty_in(inspected_qty, defect_qty, defect_code, defect_code_qty))
 
 
 # ── QC-030 검사 이력 ──────────────────────────────────────────────────────

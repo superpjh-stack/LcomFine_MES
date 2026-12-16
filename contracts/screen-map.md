@@ -62,6 +62,7 @@
 | PRP-010 | 월별 가동률 | 리포트 | `/prp/utilization` | PRP 생산 보고서 | ⑥ 추적·분석 | 개발3 |
 | PRP-020 | 기계별통계 | 리포트 | `/prp/machines` | PRP 생산 보고서 | ⑥ 추적·분석 | 개발3 |
 | PRP-030 | 생산완료집계 | 리포트 | `/prp/completion` | PRP 생산 보고서 | ⑥ 추적·분석 | 개발3 |
+| RPT-080 | 경영 요약 | 리포트 | `/rpt/summary` | RPT 대시보드 | ⑥ 추적·분석 | 개발3 |
 | RPT-010 | 수주 리포트 | 리포트 | `/rpt/orders` | RPT 대시보드 | ⑥ 추적·분석 | 개발3 |
 | RPT-020 | 생산 리포트 | 리포트 | `/rpt/production` | RPT 대시보드 | ⑥ 추적·분석 | 개발3 |
 | RPT-030 | 품질 리포트 | 리포트 | `/rpt/quality` | RPT 대시보드 | ⑥ 추적·분석 | 개발3 |
@@ -69,7 +70,6 @@
 | RPT-050 | 출하 리포트 | 리포트 | `/rpt/shipment` | RPT 대시보드 | ⑥ 추적·분석 | 개발3 |
 | RPT-060 | 수금 리포트 | 리포트 | `/rpt/collection` | RPT 대시보드 | ⑥ 추적·분석 | 개발3 |
 | RPT-070 | 수주별 진행현황 | 리포트 | `/rpt/order-flow` | RPT 대시보드 | ⑥ 추적·분석 | 개발3 |
-| RPT-080 | 경영 요약 | 리포트 | `/rpt/summary` | RPT 대시보드 | ⑥ 추적·분석 | 개발3 |
 | MGT-010 | 경영목표 | 목록·등록 | `/mgt/targets` | MGT 경영관리 | ⑥ 추적·분석 | 아키텍트 |
 | MGT-020 | 경보기준 | 목록·등록 | `/mgt/thresholds` | MGT 경영관리 | ⑥ 추적·분석 | 아키텍트 |
 | MGT-030 | 위험·조치 | 목록·등록 | `/mgt/issues` | MGT 경영관리 | ⑥ 추적·분석 | 아키텍트 |

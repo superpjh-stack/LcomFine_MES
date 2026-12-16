@@ -33,6 +33,7 @@
   {{ f.input("used_on", "사용일", today, type="date", required=true) }}
   {{ listed("work_order_no", "지시번호", orders[0].work_order_no if using.item_id and orders | length == 1 else "", "plate-orders", "진행 중 지시에서 고르기") }}
   <datalist id="plate-orders">{% for o in orders %}<option value="{{ o.work_order_no }}">{{ o.equipment_code or "" }}</option>{% endfor %}</datalist>
+  {{ f.input("handed_to", "현장 전달 — 받은 사람", placeholder="적으면 회수할 때까지 「현장에 나감」으로 보입니다") }}
   {{ f.input("usage_note", "사용 비고") }}
 {% endcall %}
 {% elif edit %}
@@ -51,7 +52,8 @@
 <nav class="status-pills" aria-label="판 빠른 필터">
   {{ pill("등록할 제품", counts.todo, {"view": "todo"}, view == "todo") }}
   {{ pill("보유 판", counts.active, {"view": "list", "use": "Y"}, view == "list" and form.use != "N" and not form.missing) }}
-  {% if counts.no_storage or form.missing %}{{ pill("보관 위치 미입력", counts.no_storage, {"view": "list", "missing": "storage"}, view == "list" and form.missing) }}{% endif %}
+  {% if counts.out or form.missing == "out" %}{{ pill("현장에 나감", counts.out, {"view": "list", "missing": "out"}, view == "list" and form.missing == "out") }}{% endif %}
+  {% if counts.no_storage or form.missing == "storage" %}{{ pill("보관 위치 미입력", counts.no_storage, {"view": "list", "missing": "storage"}, view == "list" and form.missing == "storage") }}{% endif %}
   {% if counts.stopped or form.use == "N" %}{{ pill("사용 중지", counts.stopped, {"view": "list", "use": "N"}, view == "list" and form.use == "N") }}{% endif %}
 </nav>
 
@@ -91,7 +93,7 @@
       <td class="item-cell"><strong>{{ r.plate_name }}</strong><small class="muted">{{ r.plate_code }}{% if r.made_on %} · 제작 {{ r.made_on | dt }}{% endif %}</small>
         <small>{% if r.item_code %}{{ r.item_code }}{% if r.item_name != r.plate_name %} {{ r.item_name }}{% endif %}{% else %}제품 지정 없음{% endif %}</small>{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}</td>
       <td class="item-cell">{% if r.storage and r.storage.strip() %}{{ r.storage }}{% else %}<span class="chip chip--warn">미입력</span>{% endif %}</td>
-      <td>{% if r.usage_count %}<a href="{{ path }}?{{ dict(keep, plate=r.id) | urlencode }}#plate-usage">{{ r.usage_count | num }}회 · 최근 {{ r.last_used_on | dt }}</a>{% else %}<span class="muted">아직 없음</span>{% endif %}</td>
+      <td>{% if r.usage_count %}<a href="{{ path }}?{{ dict(keep, plate=r.id) | urlencode }}#plate-usage">{{ r.usage_count | num }}회 · 최근 {{ r.last_used_on | dt }}</a>{% else %}<span class="muted">아직 없음</span>{% endif %}{% if r.out_count %} <a class="chip chip--warn" href="{{ path }}?{{ dict(keep, plate=r.id) | urlencode }}#plate-usage">현장에 나감 · 회수 전</a>{% endif %}</td>
       <td>{{ f.use_chip(r.use_yn) }}</td>
       {% if can_edit or can_del %}
       <td><span class="item-actions">
@@ -115,7 +117,28 @@
 <details class="panel" id="plate-usage"{% if plate_id %} open{% endif %}>
   <summary><strong>사용 이력{% if plate_row %} — {{ plate_row.plate_name }} ({{ plate_row.plate_code }}){% endif %}</strong> <small class="muted">{% if usage | length == 200 %}최근 {% endif %}{{ usage | length }}건</small></summary>
   {% if plate_id and not using %}<p><a class="btn btn-sm" href="{{ back }}">모든 판의 이력 보기</a></p>{% endif %}
-  {{ ui.table([("used_on", "사용일"), ("plate_code", "판 코드"), ("plate_name", "판 이름"), ("work_order_no", "지시번호"), ("note", "비고"), ("created_by", "기록자")], usage) }}
+  {% if usage %}
+  <div class="grid-wrap"><table class="grid item-grid plate-usage">
+    <thead><tr><th>사용(전달)일</th><th>판</th><th>지시번호</th><th>받은 사람</th><th>회수</th><th>비고</th><th>기록자</th></tr></thead>
+    <tbody>{% for u in usage %}
+    <tr{% if u.handed_to and not u.returned_on %} class="is-out"{% endif %}>
+      <td>{{ u.used_on | dt }}</td>
+      <td class="item-cell"><strong>{{ u.plate_name }}</strong><small class="muted">{{ u.plate_code }}</small></td>
+      <td>{{ u.work_order_no | txt }}</td>
+      <td>{{ u.handed_to | txt }}</td>
+      <td>{% if u.returned_on %}{{ u.returned_on | dt }}<small class="muted"> · {{ u.returned_by }}</small>{% if u.return_note %}<small class="muted"> · {{ u.return_note }}</small>{% endif %}
+        {% elif u.handed_to %}<span class="chip chip--warn">현장에 나감</span>
+          {% if can_edit %}<form method="post" action="/std/plates/{{ u.plate_id }}" class="plate-return">
+            <input type="hidden" name="return_usage_id" value="{{ u.id }}">
+            <label class="sr-only" for="ret-{{ u.id }}">회수일</label><input id="ret-{{ u.id }}" type="date" name="returned_on" value="{{ today }}" min="{{ u.used_on }}" required>
+            <label class="sr-only" for="retn-{{ u.id }}">회수 비고</label><input id="retn-{{ u.id }}" type="text" name="return_note" placeholder="판 상태 등">
+            <button type="submit" class="btn btn-sm">회수</button></form>{% endif %}
+        {% else %}<span class="muted">-</span>{% endif %}</td>
+      <td>{{ u.note | txt }}</td>
+      <td>{{ u.created_by | txt }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}{{ ui.empty("사용 이력이 없습니다.") }}{% endif %}
 </details>
 {% endif %}
 {% endblock %}

@@ -27,7 +27,7 @@ from fastapi.responses import HTMLResponse
 
 from ...db import conn
 from .. import nav, notify, numbering, rbac, stats, templating
-from ..util import audit, http
+from ..util import audit, http, xlsx
 from ..shipment_queries import (
     _available_stock, _customer, _customers, _judgements, _lock_order, _lock_stock, _order_lines, _request,
 )
@@ -97,6 +97,40 @@ def _opt_id(raw: str | None, label: str) -> int | None:
     if not text.isdigit() or len(text) > 18:
         raise http.validation_error(f"{label} 값이 올바르지 않습니다", fields=[{"name": label, "reason": text}])
     return int(text)
+
+
+FEE_MAX = Decimal("9999999999.99")
+
+
+def _delivery(cur, customer_id: int, ship_to_id: str | None, method: str | None, ref: str | None, fee: str | None) -> dict:
+    """납품처 · 배송 방법 · 송장 · 운임 (D-537). 납품처는 그 거래처의 사용 중인 것만. 운임은 0 이상 금액."""
+    sid = _opt_id(ship_to_id, "납품처")
+    if sid is not None:
+        cur.execute("select customer_id, use_yn from customer_ship_to where id = %s", (sid,))
+        hit = cur.fetchone()
+        if hit is None or hit["customer_id"] != customer_id:
+            raise http.validation_error("그 거래처의 납품처가 아닙니다", fields=[{"name": "납품처", "reason": str(sid)}])
+        if hit["use_yn"] != "Y":
+            raise http.validation_error("사용 중지된 납품처입니다", fields=[{"name": "납품처", "reason": str(sid)}])
+    amount = None
+    if (fee or "").strip():
+        amount = _qty(fee, "운임")
+        if amount < 0 or amount > FEE_MAX or amount != amount.quantize(Decimal("0.01")):
+            raise http.validation_error("운임은 0 이상 금액(원 · 소수 둘째 자리까지)입니다",
+                                        fields=[{"name": "운임", "reason": str(amount)}])
+    return {"ship_to_id": sid, "delivery_method": _text(method, "배송 방법", 50),
+            "delivery_ref": _text(ref, "송장 번호", 100), "delivery_fee": amount}
+
+
+def _ship_tos() -> list[dict]:
+    return conn.q("""select t.id, t.customer_id, t.ship_to_name, t.address, c.customer_code, c.customer_name
+                       from customer_ship_to t join customer c on c.id = t.customer_id
+                      where t.use_yn = 'Y' and c.use_yn = 'Y' order by c.customer_code, t.ship_to_name""")
+
+
+def _methods() -> list[str]:
+    return [r["m"] for r in conn.q("""select delivery_method as m from shipment_order where delivery_method is not null
+                                       group by 1 order by count(*) desc, 1 limit 20""")]
 
 
 def _text(raw: str | None, label: str, limit: int = 1000) -> str | None:
@@ -207,7 +241,8 @@ def orders_screen(request: Request, customer: str | None = None, status: str | N
                  "requests": conn.q("""select q.request_no, c.customer_name, i.item_name, q.due_date
                                           from production_request q join customer c on c.id = q.customer_id
                                           join item i on i.id = q.item_id
-                                         where q.status <> '취소' order by q.id desc limit 200""")}
+                                         where q.status <> '취소' order by q.id desc limit 200"""),
+                 "ship_tos": _ship_tos(), "methods": _methods()}
     filters = {k: v for k, v in form.items() if v}
     ctx["status_links"] = {s: P_ORDERS + "?" + urlencode({**filters, "status": s}) for s in ("", "지시", "확정", "취소")}
     if edit is not None:
@@ -279,6 +314,8 @@ def orders_screen(request: Request, customer: str | None = None, status: str | N
 def create_order(request: Request, request_no: str | None = Form(None), customer_id: str | None = Form(None),
                  due_date: str | None = Form(None), note: str | None = Form(None),
                  stock_id: list[str] = Form([]), qty: list[str] = Form([]),
+                 ship_to_id: str | None = Form(None), delivery_method: str | None = Form(None),
+                 delivery_ref: str | None = Form(None), delivery_fee: str | None = Form(None),
                  user: rbac.User = rbac.require_fn("F-SHP-011")):
     """F-SHP-011 출하 지시 등록 — 의뢰번호(선택)를 주면 거래처 · 납기를 의뢰에서 가져온다. LOT 할당은 행 잠금 안에서 가용 이하만."""
     lines = _lines(stock_id, qty)
@@ -297,13 +334,16 @@ def create_order(request: Request, request_no: str | None = Form(None), customer
         _customer(cur, cid)
         if due is None:
             raise http.validation_error("납기를 입력해 주세요", fields=[{"name": "납기", "reason": "필수 항목입니다"}])
+        dl = _delivery(cur, cid, ship_to_id, delivery_method, delivery_ref, delivery_fee)
         stock = _lock_stock(cur, [sid for sid, _ in lines])
         _check_allocation(stock, lines)
         shipment_no = numbering.next(numbering.SHP, cur)
         cur.execute(
-            """insert into shipment_order (shipment_no, request_id, customer_id, due_date, note, created_by)
-               values (%s, %s, %s, %s, %s, %s) returning id""",
-            (shipment_no, req["id"] if req else None, cid, due, memo, user.login_id))
+            """insert into shipment_order (shipment_no, request_id, customer_id, due_date, note, created_by,
+                                          ship_to_id, delivery_method, delivery_ref, delivery_fee)
+               values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
+            (shipment_no, req["id"] if req else None, cid, due, memo, user.login_id,
+             dl["ship_to_id"], dl["delivery_method"], dl["delivery_ref"], dl["delivery_fee"]))
         oid = cur.fetchone()["id"]
         for sid, q in lines:
             s = stock[sid]
@@ -327,6 +367,9 @@ def create_order(request: Request, request_no: str | None = Form(None), customer
 @router.post(P_ORDERS + "/{id}")
 def update_order(request: Request, id: str, due_date: str | None = Form(None), note: str | None = Form(None),
                  stock_id: list[str] = Form([]), qty: list[str] = Form([]),
+                 ship_to_id: str | None = Form(None), delivery_method: str | None = Form(None),
+                 delivery_ref: str | None = Form(None), delivery_fee: str | None = Form(None),
+                 delivery_sent: str | None = Form(None),
                  user: rbac.User = rbac.require_fn("F-SHP-012")):
     """F-SHP-012 출하 지시 수정 — 할당 줄을 통째로 바꾼다(이전 할당은 풀고 새 할당을 잡는다). 확정 · 취소된 출하는 422.
     LOT 줄을 전부 지우면 **지시 취소**(Ruling 21): 같은 트랜잭션에서 `status = '취소'` · `shipment_line` 제거 · 할당 전부 해제. 알림 없음."""
@@ -367,6 +410,11 @@ def update_order(request: Request, id: str, due_date: str | None = Form(None), n
                 cur.execute("""update lot_stock set allocated_qty = %s, updated_at = now(), updated_by = %s
                                 where id = %s""", (s["allocated_qty"], user.login_id, sid))
         cancelled = not lines
+        if not cancelled and (delivery_sent or any(v is not None for v in (ship_to_id, delivery_method, delivery_ref, delivery_fee))):
+            # 배송 칸이 있는 폼만 배송 정보를 맞춘다 — 빈 칸은 지움 (D-537)
+            dl = _delivery(cur, o["customer_id"], ship_to_id, delivery_method, delivery_ref, delivery_fee)
+            cur.execute("""update shipment_order set ship_to_id = %s, delivery_method = %s, delivery_ref = %s, delivery_fee = %s
+                            where id = %s""", (dl["ship_to_id"], dl["delivery_method"], dl["delivery_ref"], dl["delivery_fee"], order_id))
         cur.execute(
             """update shipment_order set status = case when %(cancel)s then '취소' else status end,
                       due_date = coalesce(%(due)s, due_date), note = coalesce(%(note)s, note),
@@ -576,15 +624,20 @@ def adjust_order(request: Request, id: str, kind: str | None = Form(None), qty: 
 @router.get(P_HISTORY, response_class=HTMLResponse)
 def history_screen(request: Request, date_from: str | None = None, date_to: str | None = None,
                    customer: str | None = None, item: str | None = None, no: str | None = None,
+                   method: str | None = None, format: str | None = None,
                    user: rbac.User = rbac.require_screen("SHP-030")) -> HTMLResponse:
-    """F-SHP-031 출하 이력 — 확정된 출하(기간 = 확정일 · 거래처 · 품목). 반품·정정 행을 원 출하 아래에 묶는다."""
+    """F-SHP-031 출하 이력 — 확정된 출하(기간 = 확정일 · 거래처 · 품목 · 배송 방법). 반품·정정 행을 원 출하 아래에 묶는다.
+    `?format=xlsx` = 택배 · 퀵 등 물류 월마감 대조용 엑셀(납품처 · 배송 방법 · 송장 · 운임 · D-537)."""
     form = {"date_from": date_from or "", "date_to": date_to or "", "customer": customer or "", "item": item or "",
-            "no": (no or "").strip()}
+            "no": (no or "").strip(), "method": (method or "").strip()}
     ctx: dict = {"form": form, "customers": _customers(), "rows": [], "lines": {}, "adjusts": {}, "notice": None,
                  "selected": None, "selection_missing": False, "counts": {"확정 출하": 0, "반품 기록": 0, "정정 기록": 0},
                  "items": conn.q("select id, item_code, item_name from item where item_type = '제품' order by item_code"),
-                 "trace_path": nav.path_of("LOT-020")}
+                 "trace_path": nav.path_of("LOT-020"), "methods": _methods()}
     try:
+        if format not in (None, "", "xlsx"):
+            raise http.validation_error("내려받기 형식은 xlsx 뿐입니다", fields=[{"name": "format", "reason": str(format)[:20]}])
+        _text(method, "배송 방법", 50)
         f = _date(date_from, "확정일 시작", required=False)
         t = _date(date_to, "확정일 끝", required=False)
         if f and t and f > t:
@@ -598,18 +651,32 @@ def history_screen(request: Request, date_from: str | None = None, date_to: str 
     rows = conn.q(
         """select o.id, o.shipment_no, o.due_date, o.confirmed_at, o.confirmed_by, c.customer_code, c.customer_name,
                   q.request_no, (select sum(l.qty) from shipment_line l where l.shipment_order_id = o.id) as shipped_qty,
-                  (select sum(a.qty) from shipment_adjust a where a.shipment_order_id = o.id) as adjust_qty
+                  (select sum(a.qty) from shipment_adjust a where a.shipment_order_id = o.id) as adjust_qty,
+                  o.delivery_method, o.delivery_ref, o.delivery_fee, t.ship_to_name, coalesce(t.address, c.address) as ship_address
              from shipment_order o join customer c on c.id = o.customer_id
              left join production_request q on q.id = o.request_id
+             left join customer_ship_to t on t.id = o.ship_to_id
             where o.status = '확정'
+              and (%(m)s::text is null or o.delivery_method = %(m)s::text)
               and (%(f)s::date is null or o.confirmed_at::date >= %(f)s::date)
               and (%(t)s::date is null or o.confirmed_at::date <= %(t)s::date)
               and (%(c)s::bigint is null or o.customer_id = %(c)s::bigint)
               and (%(no)s::text is null or o.shipment_no = %(no)s::text)
               and (%(i)s::bigint is null or exists (select 1 from shipment_line l join product_lot p on p.id = l.product_lot_id
                                                      where l.shipment_order_id = o.id and p.item_id = %(i)s::bigint))
-            order by o.confirmed_at desc, o.id desc limit 500""",
-        {"f": f, "t": t, "c": cid, "i": iid, "no": form["no"] or None})
+            order by o.confirmed_at desc, o.id desc limit %(lim)s""",
+        {"f": f, "t": t, "c": cid, "i": iid, "no": form["no"] or None, "m": form["method"] or None,
+         "lim": 20000 if format == "xlsx" else 500})
+    if format == "xlsx":
+        heads = ["확정 일시", "출하 번호", "거래처 코드", "거래처", "납품처", "배송지 주소", "배송 방법", "송장 번호", "운임 (원)",
+                 "출하 수량", "반품·정정 수량", "생산의뢰"]
+        body = [[r["confirmed_at"], r["shipment_no"], r["customer_code"], r["customer_name"], r["ship_to_name"], r["ship_address"],
+                 r["delivery_method"], r["delivery_ref"], r["delivery_fee"], r["shipped_qty"], r["adjust_qty"], r["request_no"]]
+                for r in reversed(rows)]
+        total = sum((r["delivery_fee"] or 0) for r in rows)
+        body.append(["합계", f"{len(rows)}건", None, None, None, None, form["method"] or "전체", None, total, None, None, None])
+        span = f"{f.isoformat() if f else '처음'}_{t.isoformat() if t else '오늘'}"
+        return xlsx.download(heads, body, f"출하이력-물류마감-{span}.xlsx", "출하 이력")
     ids = [r["id"] for r in rows]
     adjusts: dict[int, list[dict]] = {}
     if ids:

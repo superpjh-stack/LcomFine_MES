@@ -137,6 +137,7 @@ _SPEC: list[tuple[str, str, str, str, list[tuple[str, str, str, str]]]] = [
         ('PRP-030', '생산완료집계', '리포트', 'completion'),
     ]),
     ('s6', 'RPT', '대시보드', '개발3', [
+        ('RPT-080', '경영 요약', '리포트', 'summary'),   # 맨 앞 — D-534
         ('RPT-010', '수주 리포트', '리포트', 'orders'),
         ('RPT-020', '생산 리포트', '리포트', 'production'),
         ('RPT-030', '품질 리포트', '리포트', 'quality'),
@@ -144,7 +145,6 @@ _SPEC: list[tuple[str, str, str, str, list[tuple[str, str, str, str]]]] = [
         ('RPT-050', '출하 리포트', '리포트', 'shipment'),
         ('RPT-060', '수금 리포트', '리포트', 'collection'),
         ('RPT-070', '수주별 진행현황', '리포트', 'order-flow'),
-        ('RPT-080', '경영 요약', '리포트', 'summary'),
     ]),
     ('s6', 'MGT', '경영관리', '아키텍트', [
         ('MGT-010', '경영목표', '목록·등록', 'targets'),

@@ -34,6 +34,8 @@
   {{ unit_input(edit.unit) }}
   {{ f.input("note", "비고", edit.note) }}
   {{ f.use_select(edit.use_yn) }}
+  <input type="hidden" name="customer_names_sent" value="1">
+  {{ f.textarea("customer_names", "고객사 발주명", edit.customer_names, rows=3, placeholder="거래처 코드=발주명 (한 줄에 하나) — 거래명세서에 고객사가 쓰는 이름") }}
 {% endcall %}
 {% else %}
 {% call f.form_box("품목 등록", "/bas/items", "F-BAS-011", open=(flash and flash.kind == "warn"), id="item-form") %}
@@ -43,6 +45,7 @@
   {{ f.input("spec", "규격") }}
   {{ unit_input() }}
   {{ f.input("note", "비고") }}
+  {{ f.textarea("customer_names", "고객사 발주명", "", rows=3, placeholder="거래처 코드=발주명 (한 줄에 하나) — 거래명세서에 고객사가 쓰는 이름") }}
 {% endcall %}
 {% endif %}
 
@@ -54,7 +57,7 @@
 </nav>
 
 <form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field field--grow"><span>품목 찾기</span><input type="search" name="q" value="{{ form.q }}" placeholder="품목명 · 품목 코드 · 규격 일부만 입력해도 됩니다"></label>
+  <label class="field field--grow"><span>품목 찾기</span><input type="search" name="q" value="{{ form.q }}" placeholder="품목명 · 품목 코드 · 규격 · 고객사 발주명 일부만 입력해도 됩니다"></label>
   {% for k in ("item_type", "use", "missing") if form[k] %}<input type="hidden" name="{{ k }}" value="{{ form[k] }}">{% endfor %}
   <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if keep %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
 </form>
@@ -67,7 +70,7 @@
     <tbody>
     {% for r in rows %}
     <tr class="{{ 'is-selected' if edit and edit.id == r.id }}{{ ' dim' if r.use_yn != 'Y' }}">
-      <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }}{% if r.spec %} · {{ r.spec }}{% endif %}</small>{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}</td>
+      <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }}{% if r.spec %} · {{ r.spec }}{% endif %}</small>{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}{% for n in r.customer_names %}<small class="customer-name" title="{{ n.customer_name }} 발주명">{{ n.code }} 발주명 · {{ n.name }}</small>{% endfor %}</td>
       <td>{{ r.item_type }}</td>
       <td>{% if r.unit and r.unit.strip() %}{{ r.unit }}{% else %}<span class="chip chip--warn">단위 미입력</span>{% endif %}</td>
       <td>{% if r.item_type == "제품" %}<span class="item-ready">{{ ready("사양", r.spec_n, "STD-010", r.id) }}{{ ready("시안", r.artwork_n, "STD-040", r.id) }}{{ ready("판", r.plate_n, "STD-030", r.id) }}</span>{% else %}<span class="muted">-</span>{% endif %}</td>

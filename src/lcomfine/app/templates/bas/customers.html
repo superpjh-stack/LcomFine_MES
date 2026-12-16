@@ -27,6 +27,8 @@
   {{ f.input("address", "주소", edit.address) }}
   {{ f.input("note", "비고", edit.note) }}
   {{ f.use_select(edit.use_yn) }}
+  <input type="hidden" name="ship_to_sent" value="1">
+  {{ f.textarea("ship_to", "납품처", edit.ship_to_lines, rows=3, placeholder="납품처 이름=주소 · 연락처 (한 줄에 하나) — 출하 지시에서 고릅니다") }}
 {% endcall %}
 {% else %}
 {% call f.form_box("거래처 등록", "/bas/customers", "F-BAS-021", open=(flash and flash.kind == "warn"), id="cust-form") %}
@@ -36,6 +38,7 @@
   {{ f.input("phone", "연락처") }}
   {{ f.input("address", "주소") }}
   {{ f.input("note", "비고") }}
+  {{ f.textarea("ship_to", "납품처", "", rows=3, placeholder="납품처 이름=주소 · 연락처 (한 줄에 하나) — 출하 지시에서 고릅니다") }}
 {% endcall %}
 {% endif %}
 
@@ -48,7 +51,7 @@
     {% for r in rows %}
     <tr>
       <td><code>{{ r.customer_code }}</code></td><td>{{ r.customer_name }}</td><td>{{ r.contact_name | txt }}</td>
-      <td>{{ r.phone | txt }}</td><td>{{ r.address | txt }}</td><td>{{ f.use_chip(r.use_yn) }}</td>
+      <td>{{ r.phone | txt }}</td><td>{{ r.address | txt }}{% for t in r.ship_tos if t.use_yn == "Y" %}<small class="customer-name">납품처 · {{ t.ship_to_name }}{% if t.address %} — {{ t.address }}{% endif %}</small>{% endfor %}</td><td>{{ f.use_chip(r.use_yn) }}</td>
       <td><a class="btn btn-sm" href="{{ nav.path_of('TRK-030') }}?customer={{ r.id }}">종합 조회</a>
           {% if fn_allowed.get("F-BAS-022") %}<a class="btn btn-sm" href="?edit={{ r.id }}">수정</a>{% endif %}
           {{ f.del_btn("/bas/customers/" ~ r.id ~ "/delete", "F-BAS-023") }}</td>

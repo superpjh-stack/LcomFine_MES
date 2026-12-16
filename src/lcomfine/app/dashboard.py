@@ -633,6 +633,97 @@ def summary(period, customer_id: int | None = None) -> dict:
     out["series"]={"shipment_qty":ship["series"]["qty"],"issue_qty":by_screen["RPT-040"]["series"]["issue_qty"],"flow":flow}
     out["tables"]={"sections":sections,"risks":risks}
     out["executive"] = _executive_model(f, t, customer_id, all_data)
+    out["sales_purchase"] = sales_vs_purchase(t, customer_id)
+    out["focus"] = _focus(all_data)
     out["kind"] = kind
     out["notes"] = [f"{kind} 요약 — 해설 문장은 없다(D-505)"]
     return out
+
+
+# ── RPT-080 첫 화면 — 수주현황 · 생산현황 (위 RPT-010 · 020 결과를 고르기만 한다 · 새 집계 없음) ──────────────
+def _focus(all_data: dict[str, dict]) -> dict:
+    """경영 요약 첫 화면의 수주 · 생산 묶음. 값은 RPT-010 · RPT-020 함수가 낸 그대로다."""
+    order, prod = all_data["RPT-010"], all_data["RPT-020"]
+    # 같은 쪽의 부문별 KPI(data-kpi)와 열쇠가 겹치지 않게 앞에 묶음 이름을 붙인다 — 값 · 이름은 그대로
+    pick = lambda data, keys, pre: [{**next(k for k in data["kpis"] if k["key"] == key), "key": f"{pre}_{key}"} for key in keys]
+    produced, good = prod["series"]["produced_qty"], prod["series"]["good_qty"]
+    equipment = sorted((r for r in prod["tables"]["by_equipment"] if r["produced_qty"]), key=lambda r: r["produced_qty"], reverse=True)
+    return {
+        "orders": {"kpis": pick(order, ("requests", "qty", "customers", "not_started"), "focus_orders"), "qty": order["series"]["qty"],
+                   "top_customers": order["tables"]["top_customers"][:5]},
+        "production": {"kpis": pick(prod, ("order_qty", "produced_qty", "good_qty", "utilization"), "focus_production"),
+                       "trend": [{"label": a["label"], "parts": [{"label": "생산", "value": a["value"]}, {"label": "양품", "value": b["value"]}]}
+                                 for a, b in zip(produced, good)],
+                       "by_equipment": [{"label": r["equipment_name"] or r["equipment_code"], "value": r["produced_qty"]} for r in equipment[:8]]},
+    }
+
+
+# ── RPT-080 매출 대비 매입 ────────────────────────────────────────────────────
+#: 추세 칸 수(월) — 기준일이 속한 달까지
+SALES_PURCHASE_MONTHS = 12
+
+
+def sales_vs_purchase(t: date, customer_id: int | None = None, months: int = SALES_PURCHASE_MONTHS) -> dict:
+    """월별 매출 · 매입 · 매입률 — 기준일이 속한 달까지 `months` 개월.
+
+    매출 = ERP 재무자료(MGT-040) 반영 회차의 「출하매출」 월 합계(`financial.totals` 와 같은 원천).
+    매입 = 자재 입고(MAT-010 네 구분)의 LOT 수량 × 입고 단가, 입고일의 달 기준 · 취소 · 분할 자식 제외 · 단가 미입력 LOT 은 빠지고 건수만 센다.
+    매입률(%) = 매입 ÷ 매출 × 100 — 매입에는 거래처가 없으므로 거래처를 고르면 매입률은 내지 않는다(None).
+    값이 없는 달은 None(화면 「미수집」). 지어내지 않는다.
+    """
+    end = t.replace(day=1)
+    y, m = end.year, end.month - (months - 1)
+    while m < 1:
+        y, m = y - 1, m + 12
+    start = date(y, m, 1)
+    labels = _labels(start, end, "month")
+    sales = {r["month"]: r["amount"] for r in conn.q(
+        """select to_char(f.period_month, 'YYYY-MM') as month, sum(f.shipment_amount) as amount
+             from financial_fact f join financial_import_batch b on b.id = f.batch_id and b.status = '반영'
+            where f.period_month between %s and %s and f.shipment_amount is not null
+              and (%s::bigint is null or f.customer_id = %s)
+            group by 1""", (start, end, customer_id, customer_id))}
+    purchase = {r["month"]: r for r in conn.q(
+        """select to_char(r.received_on, 'YYYY-MM') as month, sum(m.qty * m.unit_price) as amount,
+                  count(*) filter (where m.unit_price is null) as unpriced
+             from material_receipt r join material_lot m on m.receipt_id = r.id and m.parent_lot_id is null
+            where r.canceled_at is null and m.canceled_at is null
+              and r.received_on >= %s and r.received_on < %s::date + interval '1 month'
+            group by 1""", (start, end))}
+    filtered = customer_id is not None
+
+    def ratio(sale, buy):
+        if filtered or sale is None or buy is None or sale <= 0:
+            return None
+        return (Decimal(buy) / Decimal(sale) * 100).quantize(Decimal("0.1"))
+
+    table = []
+    for label in labels:
+        sale, row = sales.get(label), purchase.get(label) or {}
+        buy = row.get("amount")
+        table.append({"month": label, "sales": sale, "purchase": buy, "ratio": ratio(sale, buy),
+                      "margin": (sale - buy) if (not filtered and sale is not None and buy is not None) else None,
+                      "unpriced": row.get("unpriced") or 0})
+    cur = table[-1]
+    total_sales = sum((r["sales"] for r in table if r["sales"] is not None), Decimal(0)) or None
+    total_buy = sum((r["purchase"] for r in table if r["purchase"] is not None), Decimal(0)) or None
+    unpriced = sum(r["unpriced"] for r in table)
+    month_label = cur["month"]
+    kpis = [
+        _kpi("sp_sales", f"{month_label} 매출", cur["sales"], unit="원", text="연계 전" if cur["sales"] is None else None,
+             note="ERP 출하매출"),
+        _kpi("sp_purchase", f"{month_label} 매입", cur["purchase"], unit="원", text="미수집" if cur["purchase"] is None else None,
+             note="자재 입고 수량 × 단가"),
+        _kpi("sp_ratio", f"{month_label} 매입률", cur["ratio"], digits=1, unit="%",
+             text=("해당 없음" if filtered else "미수집") if cur["ratio"] is None else None, note="매입 ÷ 매출"),
+        _kpi("sp_ratio_total", f"최근 {months}개월 매입률", ratio(total_sales, total_buy), digits=1, unit="%",
+             text=("해당 없음" if filtered else "미수집") if ratio(total_sales, total_buy) is None else None,
+             note=f"매출 {total_sales:,.0f}원 · 매입 {total_buy:,.0f}원" if (total_sales and total_buy) else ""),
+    ]
+    return {
+        "kpis": kpis,
+        "rows": [{"label": r["month"], "parts": [{"label": "매출", "value": r["sales"]}, {"label": "매입", "value": r["purchase"]}]}
+                 for r in table],
+        "ratio": [{"label": r["month"], "value": r["ratio"]} for r in table],
+        "table": table, "unpriced": unpriced, "customer_filtered": filtered, "period": (start, end),
+    }

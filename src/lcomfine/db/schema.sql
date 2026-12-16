@@ -16,7 +16,7 @@
 --   · 데이터가 있는 DB 에 컬럼을 더할 때는 ALTER 로 반영하고 여기서도 그 테이블의 맨 끝에 적는다.
 --
 -- 영역 → 테이블 (스펙 §4.1)
---   BAS  기준정보    item · customer · warehouse · location
+--   BAS  기준정보    item · customer · warehouse · location · customer_item_name · customer_ship_to
 --   STD  인쇄 기준   spec_sheet · standard · plate · plate_usage · artwork · sample_sheet · exception_item
 --   WO   작업지시    production_request · work_order · work_sequence
 --   MAT  자재·입고   material_receipt · material_lot · material_issue · material_issue_line · product_receipt · product_lot
@@ -118,6 +118,37 @@ create table customer (
     updated_by     text,                                             -- 수정자 login_id
     constraint customer_code_uq unique (customer_code),
     constraint customer_use_chk check (use_yn in ('Y', 'N'))
+);
+
+-- @table customer_item_name | BAS | 고객사 발주명 — 같은 품목을 거래처마다 다른 이름으로 부른다
+create table customer_item_name (
+    id                 bigserial primary key,                        -- 내부 키
+    customer_id        bigint not null references customer (id),     -- 거래처
+    item_id            bigint not null references item (id),         -- 품목 (내부 제품명은 item.item_name 그대로)
+    customer_item_name text not null,                                -- 거래처가 발주서 · 거래명세서에 쓰는 이름
+    created_at         timestamptz not null default now(),           -- 등록 일시
+    created_by         text,                                         -- 등록자 login_id
+    updated_at         timestamptz,                                  -- 수정 일시
+    updated_by         text,                                         -- 수정자 login_id
+    constraint customer_item_name_uq unique (customer_id, item_id),
+    constraint customer_item_name_chk check (btrim(customer_item_name) <> '')
+);
+create index customer_item_name_item_idx on customer_item_name (item_id);
+
+-- @table customer_ship_to | BAS | 납품처 — 한 거래처의 여러 배송지
+create table customer_ship_to (
+    id            bigserial primary key,                             -- 내부 키
+    customer_id   bigint not null references customer (id),          -- 거래처
+    ship_to_name  text not null,                                     -- 납품처 이름 (거래처 안에서 중복 금지)
+    address       text,                                              -- 주소 · 연락처 (글자 그대로)
+    use_yn        text not null default 'Y',                         -- 사용 여부 Y | N — N 이면 출하 지시에서 고를 수 없다
+    created_at    timestamptz not null default now(),                -- 등록 일시
+    created_by    text,                                              -- 등록자 login_id
+    updated_at    timestamptz,                                       -- 수정 일시
+    updated_by    text,                                              -- 수정자 login_id
+    constraint customer_ship_to_uq unique (customer_id, ship_to_name),
+    constraint customer_ship_to_name_chk check (btrim(ship_to_name) <> ''),
+    constraint customer_ship_to_use_chk check (use_yn in ('Y', 'N'))
 );
 
 -- @table warehouse | BAS | 창고
@@ -330,7 +361,12 @@ create table plate_usage (
     created_at     timestamptz not null default now(),               -- 등록 일시
     created_by     text,                                             -- 등록자 login_id
     updated_at     timestamptz,                                      -- 수정 일시
-    updated_by     text                                              -- 수정자 login_id
+    updated_by     text,                                             -- 수정자 login_id
+    handed_to      text,                                             -- 현장에서 받은 사람 (전달 · D-536)
+    returned_on    date,                                             -- 회수일 — 비어 있으면 현장에 나가 있다 (D-536)
+    returned_by    text,                                             -- 회수를 기록한 login_id (D-536)
+    return_note    text,                                             -- 회수 비고 (판 상태 등 · D-536)
+    constraint plate_usage_return_chk check (returned_on is null or returned_on >= used_on)
 );
 create index plate_usage_plate_idx on plate_usage (plate_id);
 
@@ -556,9 +592,14 @@ create table product_inspection (
     created_by      text,                                            -- 등록자 login_id
     updated_at      timestamptz,                                     -- 수정 일시 (판정 행은 고치지 않는다 — 재판정은 새 행)
     updated_by      text,                                            -- 수정자 login_id
+    inspected_qty   numeric(14,3),                                   -- 최종검수 수량 (선택 · D-538)
+    defect_qty      numeric(14,3),                                   -- 불량 수량 — 유형별 합 (선택 · D-538)
+    defects         jsonb not null default '{}'::jsonb,              -- 불량유형 코드 → 수량 (공통코드 불량유형 · D-538)
     constraint product_inspection_seq_uq unique (product_lot_id, seq),
     constraint product_inspection_seq_chk check (seq > 0),
-    constraint product_inspection_result_chk check (result in ('합격', '불합격'))
+    constraint product_inspection_result_chk check (result in ('합격', '불합격')),
+    constraint product_inspection_qty_chk check ((inspected_qty is null or inspected_qty >= 0) and (defect_qty is null or defect_qty >= 0)
+             and (inspected_qty is null or defect_qty is null or defect_qty <= inspected_qty))
 );
 
 -- ════════════════════════════════════════════════════════════════════
@@ -651,11 +692,17 @@ create table shipment_order (
     created_by    text,                                              -- 등록자 login_id
     updated_at    timestamptz,                                       -- 수정 일시
     updated_by    text,                                              -- 수정자 login_id
+    ship_to_id      bigint references customer_ship_to (id),         -- 납품처 (없으면 거래처 주소 · D-537)
+    delivery_method text,                                            -- 배송 방법 (택배 · 퀵서비스 등 — 글자 그대로 · D-537)
+    delivery_ref    text,                                            -- 송장 번호 · 배송 참조 (D-537)
+    delivery_fee    numeric(16,2),                                   -- 운임 (원) — 물류 월마감 대조용 (D-537)
     constraint shipment_order_no_uq unique (shipment_no),
     constraint shipment_order_status_chk check (status in ('지시', '확정', '취소')),
-    constraint shipment_order_confirm_chk check ((status = '확정') = (confirmed_at is not null))
+    constraint shipment_order_confirm_chk check ((status = '확정') = (confirmed_at is not null)),
+    constraint shipment_order_fee_chk check (delivery_fee is null or delivery_fee >= 0)
 );
 create index shipment_order_request_idx on shipment_order (request_id);
+create index shipment_order_ship_to_idx on shipment_order (ship_to_id);
 create index shipment_order_customer_idx on shipment_order (customer_id);
 
 -- @table shipment_line | SHP | 출하 행 — 출하 지시 → 제품 LOT(위치). 추적 척추 마지막 고리. 할당 = 이 행의 qty

@@ -380,3 +380,21 @@ def test_history_groups_adjust_rows_under_original(c, w):
     assert c["ac"].get("/shp/history", params={"date_from": "nope"}).status_code == 422
     assert login("ds").get("/shp/history").status_code == 403
     assert conn.q1("select count(*) n from stock_move where ref_table = 'shipment_order' and ref_id = %s", (oid,))["n"] == 1
+
+
+@pytest.mark.fn("F-SHP-031")
+def test_history_detail_traces_back_and_shows_customer_item_name(c, w):
+    """반품 역추적(2026-12-15 회의 F5) · 고객사 발주명(D-535) — 출하 이력 상세에서 LOT-020 으로 바로 간다."""
+    lot = w.lot("10")
+    conn.x("insert into customer_item_name (customer_id, item_id, customer_item_name, created_by) values (%s, %s, %s, 'test')",
+           (w.customer_id, w.item_id, "(예시) 고객 발주명"))
+    r = _order(c["sl"], w, [(lot["stock_id"], "5")])
+    oid, no = r.json()["id"], r.json()["shipment_no"]
+    c["sh"].post(f"/shp/confirm/{oid}/confirm")
+    c["sh"].post(f"/shp/confirm/{oid}/adjust", data={"kind": "반품", "qty": "1", "lot_no": lot["lot_no"], "reason": "파손 반품 (예시)"})
+    page = c["admin"].get("/shp/history", params={"no": no, "detail": oid}).text
+    assert f"/lot/backward?shipment_no={no}" in page                     # 출하 전체 역추적
+    assert f"/lot/backward?product_lot_no={lot['lot_no']}" in page and "반품 역추적" in page
+    assert "발주명 · (예시) 고객 발주명" in page
+    back = c["admin"].get("/lot/backward", params={"product_lot_no": lot["lot_no"]})
+    assert back.status_code == 200

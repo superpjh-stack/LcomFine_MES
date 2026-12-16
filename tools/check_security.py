@@ -1458,7 +1458,7 @@ def check_seed_dev3_static() -> Result:
 
 # ── W3 대시보드 (RPT) · 데이터 질의 제거(D-529) ─────────────────────────
 #: 대시보드 8. 데이터 질의 화면은 D-529 로 없앴다 — G-16 · G-17 은 gate.py 가 「제외」 로 적고, 여기서는 제외 근거만 잰다(check_query_removed).
-RPT_SCREENS = ("RPT-010", "RPT-020", "RPT-030", "RPT-040", "RPT-050", "RPT-060", "RPT-070", "RPT-080")
+RPT_SCREENS = ("RPT-080", "RPT-010", "RPT-020", "RPT-030", "RPT-040", "RPT-050", "RPT-060", "RPT-070")   # 경영 요약 맨 앞 (D-534)
 #: 없앤 데이터 질의의 옛 경로 · 화면 ID · 기능 ID · 로그 표 · 허용 뷰 접두 · 모듈 파일 — 남아 있으면 G-16 · G-17 제외 근거가 FAIL
 REMOVED_QUERY_PATH = "/rpt/query"
 REMOVED_SCREEN = "RPT-130"

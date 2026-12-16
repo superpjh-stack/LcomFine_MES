@@ -1,0 +1,32 @@
+/* RPT-080 경영 요약 — 매출 대비 매입 현황 */
+.sales-purchase { display: grid; gap: 14px; }
+.sales-purchase > header .muted { font-size: 13px; white-space: nowrap; }
+.sales-purchase__charts { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; }
+.sales-purchase__charts h3 { margin: 0 0 4px; font-size: 14px; }
+.sales-purchase__charts .viz { margin-top: 6px; }
+.sales-purchase__charts .data-table { margin-top: 8px; }
+.sales-purchase__foot { margin: 0; font-size: 12.5px; line-height: 1.5; }
+.sales-purchase .rpt-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* 매입률은 매출 · 매입과 다른 값 — 두 계열 색(viz-1 · viz-2)과 겹치지 않게 viz-3 */
+.sales-purchase__ratio .viz__bar { fill: var(--viz-3); }
+@media (max-width: 900px) { .sales-purchase .rpt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px) { .sales-purchase .rpt-kpis { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .sales-purchase__charts { grid-template-columns: minmax(0, 1fr); } }
+
+/* RPT-080 첫 화면 — 매출 대비 매입 · 수주현황 · 생산현황 세 묶음만 */
+.summary-focus { display: grid; gap: 16px; }
+.summary-focus__period { margin: 0; font-size: 13.5px; }
+.summary-block { display: grid; gap: 14px; }
+.summary-block > header a, .summary-block__more { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.summary-block__charts { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; }
+.summary-block__charts h3 { margin: 0 0 4px; font-size: 14px; }
+.summary-block__charts .viz { margin-top: 6px; }
+.summary-block__charts .data-table { margin-top: 8px; }
+.summary-block__more { display: inline-block; margin-top: 8px; }
+.summary-block .rpt-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.summary-focus > .cockpit-details > summary small { margin-left: 6px; font-weight: 500; }
+@media (max-width: 900px) {
+  .summary-block__charts { grid-template-columns: minmax(0, 1fr); }
+  .summary-block .rpt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 460px) { .summary-block .rpt-kpis { grid-template-columns: 1fr; } }

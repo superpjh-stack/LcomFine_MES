@@ -250,7 +250,7 @@ def pending_tasks(user: rbac.User) -> list[dict]:
     """부서 미처리 알림 중 현재 권한으로 열 수 있는 업무만 보여 준다."""
     screens = {sc.path: sc for sc in nav.SCREENS}
     tasks = []
-    for row in notify.unread(user):
+    for row in notify.grouped(notify.unread(user)):
         link = urlsplit(row["link"] or "")
         sc = screens.get(link.path)
         if link.scheme or link.netloc or not sc or not rbac.can(user, sc.screen_id):
@@ -361,8 +361,41 @@ def home_progress(limit: int = 10, *, customer_id: int | None = None, status: st
             "flow": flow, "orders": visible, "truncated": len(matched) > len(visible)}
 
 
+WORK_PAGE_SIZE = 10
+
+
+def work_page(rows: list[dict], q: str, due: str, page: int) -> dict:
+    """권한 및 업무별 중복 처리를 마친 목록에서 검색 → 납기 분류 → 페이지 순으로 좁힌다."""
+    buckets = {"all": "전체", "late": "지연", "today": "오늘 납기", "soon": "1~3일 후",
+               "later": "4일 이후", "none": "납기 없음"}
+    if due not in buckets:
+        raise bad("납기", "목록에서 납기 구간을 선택해 주세요.")
+    q = q.strip()
+    terms = q.casefold().split()
+    counts = dict.fromkeys(buckets, 0)
+    matches = []
+    for row in rows:
+        if terms:
+            text = " ".join(str(row[k] or "") for k in ("what", "who", "ref", "request_no", "title", "dept")).casefold()
+            if not all(term in text for term in terms):
+                continue
+        days = row["d_day"]
+        key = ("none" if days is None else "late" if days < 0 else "today" if days == 0
+               else "soon" if days <= 3 else "later")
+        counts["all"] += 1
+        counts[key] += 1
+        if due in ("all", key):
+            matches.append(row)
+    pages = max(1, (len(matches) + WORK_PAGE_SIZE - 1) // WORK_PAGE_SIZE)
+    page = min(max(page, 1), pages)
+    start = (page - 1) * WORK_PAGE_SIZE
+    return {"rows": matches[start:start + WORK_PAGE_SIZE], "total": len(matches), "counts": counts,
+            "buckets": buckets, "page": page, "pages": pages, "q": q, "due": due, "start": start + 1}
+
+
 @router.get(nav.path_of("HOME-010"), response_class=HTMLResponse)
-def my_work(request: Request, task: str | None = None, user: rbac.User = rbac.require_screen("HOME-010")):
+def my_work(request: Request, task: str | None = None, q: str = "", due: str = "all", page: int = 1,
+            user: rbac.User = rbac.require_screen("HOME-010")):
     """F-HOME-011 내 할 일 — 급한 순 할 일 목록(`?task=` 카드 key 로 한 업무만) · 부서별 대기 카드 · 납기 임박·지연 · 오늘 처리한 건(자기 로그인의 변경 로그)."""
     today = conn.q("""select changed_at, function_id, screen_id, target, detail from sys_change_log
                        where login_id = %s and changed_at >= current_date order by id desc limit 100""",
@@ -375,15 +408,13 @@ def my_work(request: Request, task: str | None = None, user: rbac.User = rbac.re
     if task and picked is None:
         raise bad("업무", "내 부서의 업무가 아닙니다")
     work = work_list(user, groups, task or "")
-    urgency = {"late": sum(1 for r in work if r["d_day"] is not None and r["d_day"] < 0),
-               "today": sum(1 for r in work if r["d_day"] == 0),
-               "soon": sum(1 for r in work if r["d_day"] is not None and 1 <= r["d_day"] <= 3)}
+    listing = work_page(work, q, due, page)
     assigned = conn.q("""select a.id,a.issue_id,a.action_text,a.due_date,a.status from management_action a
                          join management_issue i on i.id=a.issue_id
                          where a.owner_user_id=%s and a.owner_role=%s and a.status in ('대기','진행')
                            and i.status <> '해결' order by a.due_date,a.id limit 5""", (user.id,user.role_code)) if rbac.can(user,"MGT-030") else []
     return templating.render(request, "home/index.html",
-                             {"groups": groups, "work": work, "urgency": urgency, "picked": picked, "due": due_soon(), "today": today,
+                             {"groups": groups, "listing": listing, "picked": picked, "due": due_soon(), "today": today,
                               "tasks": tasks[:3], "task_count": len(tasks), "assigned": assigned,
                               "can_due": rbac.can(user, "TRK-020"), "can_trk": rbac.can(user, "TRK-010")},
                              screen_id="HOME-010")
@@ -417,21 +448,16 @@ def inbox(user: rbac.User, rows: list[dict]) -> list[dict]:
     """미처리 알림(최신순)을 종류별로 나누고, 같은 건(link)은 가장 최근 한 줄로 묶는다 — 납기 알림은 날마다 다시 온다.
     열 수 없는 화면의 알림도 남긴다(처리는 할 수 있다) — 바로가기만 뺀다."""
     screens = {sc.path: sc for sc in nav.SCREENS}
-    merged: dict[tuple, dict] = {}
-    for r in rows:
-        key = (r["event_key"], r["link"] or f"#{r['id']}")
-        if key in merged:
-            merged[key]["times"] += 1
-            continue
+    merged = notify.grouped(rows)
+    for r in merged:
         link = urlsplit(r["link"] or "")
         sc = None if link.scheme or link.netloc else screens.get(link.path)
         ok = sc is not None and rbac.can(user, sc.screen_id)
-        merged[key] = {**r, "times": 1, "ago": _ago(r["created_at"]),
-                       "href": r["link"] if ok else None, "screen_name": sc.name if ok else None}
+        r.update(ago=_ago(r["created_at"]), href=r["link"] if ok else None, screen_name=sc.name if ok else None)
     known = {k for k, _, _ in INBOX_KINDS}
-    kinds = INBOX_KINDS + tuple((k, EVENT_NAMES.get(k, k), "") for k in dict.fromkeys(m["event_key"] for m in merged.values())
+    kinds = INBOX_KINDS + tuple((k, EVENT_NAMES.get(k, k), "") for k in dict.fromkeys(m["event_key"] for m in merged)
                                 if k not in known)
-    out = [{"key": k, "title": title, "hint": hint, "rows": [m for m in merged.values() if m["event_key"] == k]}
+    out = [{"key": k, "title": title, "hint": hint, "rows": [m for m in merged if m["event_key"] == k]}
            for k, title, hint in kinds]
     for g in out:
         if g["key"] == "due_d3_unshipped" and g["rows"]:          # 늦은 것부터 — 납기는 문장이 아니라 의뢰에서 읽는다

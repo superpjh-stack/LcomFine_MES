@@ -25,6 +25,17 @@
 {% if editing %}<p class="ship-cancel-note" data-cancel-note>모든 LOT와 수량을 비우고 저장하면 출하 지시가 취소되고 기존 할당이 해제됩니다.</p>{% endif %}
 {% endmacro %}
 {% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/shipment-orders.css?v={{ asset_v }}"><script src="/static/shipment-orders.js?v={{ asset_v }}" defer></script>{% endblock %}
+{% macro delivery_fields(o, customer_id) %}
+<input type="hidden" name="delivery_sent" value="1">
+<label class="field"><span>납품처</span>
+  <select name="ship_to_id"><option value="">거래처 주소 (납품처 없음)</option>
+    {% for t in ship_tos if not customer_id or t.customer_id == customer_id %}<option value="{{ t.id }}"{% if o and o.ship_to_id == t.id %} selected{% endif %}>{% if not customer_id %}{{ t.customer_code }} · {% endif %}{{ t.ship_to_name }}{% if t.address %} — {{ t.address }}{% endif %}</option>{% endfor %}
+  </select></label>
+<label class="field"><span>배송 방법</span><input type="text" name="delivery_method" list="delivery-methods" value="{{ o.delivery_method if o and o.delivery_method else '' }}" placeholder="예: 택배 · 퀵서비스 · 직납"></label>
+<datalist id="delivery-methods">{% for m in methods %}<option value="{{ m }}">{% endfor %}</datalist>
+<label class="field"><span>송장 번호</span><input type="text" name="delivery_ref" value="{{ o.delivery_ref if o and o.delivery_ref else '' }}"></label>
+<label class="field"><span>운임 (원)</span><input type="text" inputmode="decimal" name="delivery_fee" value="{{ o.delivery_fee if o and o.delivery_fee is not none else '' }}"></label>
+{% endmacro %}
 {% block body %}
 <div class="incoming ship-workspace">
 {% set err_back = flash and flash.kind == "warn" %}
@@ -57,6 +68,7 @@
   <div class="form-grid">
   {{ f.input("due_date", "납기", edit.due_date, type="date") }}
   {{ f.input("note", "비고", edit.note) }}
+  {{ delivery_fields(edit, edit.customer_id) }}
   </div>
   {{ allocation_rows(true) }}
   <div class="actions"><a class="btn" href="{{ nav.path_of('SHP-010') }}">취소</a><button type="submit" class="btn btn-primary">저장</button></div>
@@ -98,6 +110,7 @@
       </select></label>
     {{ f.input("due_date", "납기", prefill.due_date if prefill else "", type="date", required=true) }}
     {{ f.input("note", "비고") }}
+    {{ delivery_fields(none, prefill.customer_id if prefill else none) }}
     </div>
     {{ allocation_rows() }}
     {% if not stock %}{{ ui.empty("할당할 수 있는 가용 제품 LOT 가 없습니다 — 검사 상태와 현재 재고를 확인해 주세요") }}{% endif %}
@@ -127,7 +140,7 @@
     <tr>
       <td><code>{{ r.shipment_no }}</code></td><td>{{ ui.chip(r.status) }}</td>
       <td>{{ r.customer_name }}</td><td>{{ r.request_no | txt }}</td><td>{{ r.due_date | dt }}</td>
-      <td>{% for ln in lines.get(r.id, []) %}<strong>{{ ln.lot_no }}</strong> · {{ ln.location_code }}<br><small class="muted">{{ ln.item_name }} · {{ ln.qty | num(3) }}</small>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+      <td>{% for ln in lines.get(r.id, []) %}<strong>{{ ln.lot_no }}</strong> · {{ ln.location_code }}<br><small class="muted">{{ ln.item_name }}{% if ln.customer_item_name %} (발주명 {{ ln.customer_item_name }}){% endif %} · {{ ln.qty | num(3) }}</small>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
       <td class="num">{{ r.total_qty | num(3) }}</td><td>{{ r.confirmed_at | dt }}</td>
       <td>
         {% if r.status == "지시" and screen_visible("SHP-020") %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of('SHP-020') }}?no={{ r.shipment_no }}">출하 확정 →</a>{% endif %}

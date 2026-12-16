@@ -13,7 +13,7 @@ SCHEMA_SQL = Path(__file__).resolve().parents[1] / "src" / "lcomfine" / "db" / "
 
 # 스펙 §4.1 · D-531 — 이름 집합이 기대값이다. 데이터 질의의 로그 표 2 · 허용 뷰 8 은 D-529 로 없앴다.
 EXPECTED_TABLES = {
-    "BAS": "item customer warehouse location",
+    "BAS": "item customer warehouse location customer_item_name customer_ship_to",
     "STD": "spec_sheet standard plate plate_usage artwork sample_sheet exception_item",
     "WO": "production_request work_order work_sequence",
     "MAT": "material_receipt material_lot material_receipt_close material_receipt_correction "
@@ -41,7 +41,7 @@ def _names(kind: str) -> set[str]:
 
 def test_schema_has_expected_tables():
     want = {t for ts in EXPECTED_TABLES.values() for t in ts.split()}
-    assert len(want) == 56
+    assert len(want) == 58   # + customer_item_name (D-535) · customer_ship_to (D-537)
     tables = _names("BASE TABLE")
     assert want <= tables, f"DB 에 없는 테이블 {sorted(want - tables)}"
     assert tables == want, f"계약 밖 테이블 {sorted(tables - want)}"

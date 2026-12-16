@@ -452,7 +452,7 @@ def test_data_query_removed(c):
     for lid in ("ex", "st", "admin", "sl"):
         assert c[lid].get("/rpt/query").status_code == 404, lid
         assert c[lid].post("/rpt/query", data={"question": "x"}).status_code == 404, lid
-    assert [s_.screen_id for s_ in nav.SCREENS if s_.menu_code == "RPT"] == [f"RPT-0{i}0" for i in range(1, 9)]
+    assert [s_.screen_id for s_ in nav.SCREENS if s_.menu_code == "RPT"] == ["RPT-080"] + [f"RPT-0{i}0" for i in range(1, 8)]   # 경영 요약 맨 앞 (D-534)
     assert not [f for f in contracts.functions() if f.screen_id == "RPT-130"]
     page = c["ex"].get("/rpt/summary", headers={"accept": "text/html"})
     assert page.status_code == 200 and "/rpt/query" not in page.text and "데이터 질의" not in page.text

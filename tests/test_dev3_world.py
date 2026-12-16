@@ -144,6 +144,8 @@ class World:
                 cur.execute("delete from production_request where id = any(%s)", (self.reqs,))
             cur.execute("delete from location where id = %s", (self.location_id,))
             cur.execute("delete from warehouse where id = %s", (self.warehouse_id,))
+            cur.execute("delete from customer_item_name where customer_id = %s", (self.customer_id,))   # D-535
+            cur.execute("delete from customer_ship_to where customer_id = %s", (self.customer_id,))     # D-537
             cur.execute("delete from customer where id = %s", (self.customer_id,))
             if self.items:
                 cur.execute("delete from item where id = any(%s)", (self.items,))

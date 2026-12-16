@@ -4,6 +4,7 @@
 {% import "rpt/_d.html" as d %}
 {% import "shp/_f.html" as f %}
 {% import "col/_c.html" as c %}
+{% block head %}<link rel="stylesheet" href="/static/sales-purchase.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}
   <nav class="seg" aria-label="요약 단위">
@@ -23,37 +24,103 @@
   <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button></div>
 </form>
 {% if data %}
-<main class="executive-cockpit" data-cockpit="executive">
-  <div class="cockpit-context"><div><span class="eyebrow">EXECUTIVE CONTROL TOWER</span><h2><strong>{{ data.kind }}</strong> 경영 스코어보드</h2></div><p><span data-period>{{ data.period[0] | dt }} ~ {{ data.period[1] | dt }}</span>{% if data.asof %} · {{ c.asof_chip(data.asof) }}{% endif %}</p></div>
-  <section class="cockpit-scoreboard">
-    {{ d.executive_strip(data.executive.hero_kpis, data.executive.attainment) }}
-    {{ d.executive_risks(data.executive.risks) }}
+<main class="executive-cockpit summary-focus" data-cockpit="executive">
+  <p class="summary-focus__period muted"><strong>{{ data.kind }}</strong> · <span data-period>{{ data.period[0] | dt }} ~ {{ data.period[1] | dt }}</span></p>
+
+  {% set sp = data.sales_purchase %}
+  <section class="cockpit-card sales-purchase" data-cause-chart="sales_purchase" aria-labelledby="sp-title">
+    <header>
+      <div><span class="eyebrow">SALES vs PURCHASE</span><h2 id="sp-title">매출 대비 매입 현황</h2></div>
+      <span class="muted">{{ sp.period[0].strftime("%Y-%m") }} ~ {{ sp.period[1].strftime("%Y-%m") }} · 월별</span>
+    </header>
+    {{ d.kpis(sp.kpis) }}
+    <div class="sales-purchase__charts">
+      <div>
+        <h3>월별 매출 · 매입 <small class="muted">(원)</small></h3>
+        {{ ch.lines(sp.rows, ["매출", "매입"], label_hdr="월", name="sales-purchase", height=230) }}
+      </div>
+      <div class="sales-purchase__ratio">
+        <h3>월별 매입률 <small class="muted">(매입 ÷ 매출, %)</small></h3>
+        {% if sp.customer_filtered %}{{ ui.empty("매입에는 거래처 구분이 없어, 거래처를 고르면 매입률을 내지 않습니다.") }}
+        {% elif (sp.ratio | map(attribute="value") | reject("none") | list | length) == 0 %}{{ ui.empty() }}
+        {% else %}{{ ch.columns(sp.ratio, 230) }}{{ ch.data_table("sales-purchase-ratio", sp.ratio, "월", "매입률 (%)") }}{% endif %}
+      </div>
+    </div>
+    <p class="sales-purchase__foot muted">
+      매출 = ERP 재무자료 출하매출(<a href="{{ nav.path_of('MGT-040') }}">재무자료 업로드</a>) · 매입 = 자재 입고 수량 × 입고 단가(입고일 기준)
+      {% if sp.customer_filtered %} · 매입은 거래처와 관계없이 전체 금액입니다{% endif %}
+      {% if sp.unpriced %} · <a href="{{ nav.path_of('MAT-010') }}?price=missing">단가 미입력 LOT {{ sp.unpriced | num }}개</a>는 매입에서 빠졌습니다{% endif %}
+    </p>
   </section>
-  {{ d.process_flow(data.executive.flow) }}
-  <section class="cockpit-causes cockpit-causes--quad">
-    {% if progress %}<article class="cockpit-card" data-progress-donut>
-      <header><div><span class="eyebrow">ORDER PROGRESS</span><h2>수주별 진행현황</h2></div>{% if can_progress %}<a href="{{ nav.path_of('RPT-070') }}{% if form.customer %}?customer={{ form.customer }}{% endif %}">수주별로 보기 →</a>{% endif %}</header>
-      {{ d.progress_donut(progress) }}
-    </article>{% endif %}
-    <article class="cockpit-card" data-cause-chart="cumulative">
-      <header><div><span class="eyebrow">CUMULATIVE GAP</span><h2>수주 · 출하 · 수금 누계</h2></div></header>
-      {{ ch.lines(data.executive.causes.cumulative, ["수주", "출하", "수금"], name="executive-cumulative", height=230) }}
-    </article>
-    <article class="cockpit-card" data-cause-chart="due_forecast">
-      <header><div><span class="eyebrow">NEXT 7 DAYS</span><h2>납기 위험 예측</h2></div></header>
-      {{ ch.columns(data.executive.causes.due_forecast, 230, tone={}) }}
-      {{ ch.data_table("executive-due", data.executive.causes.due_forecast, "납기일", "위험 건") }}
-    </article>
-    <article class="cockpit-card" data-cause-chart="quality_pareto">
-      <header><div><span class="eyebrow">QUALITY LOSS</span><h2>품질 불량 Pareto</h2></div></header>
-      {{ ch.bars_h(data.executive.causes.quality_pareto, sort=true) }}
-      {{ ch.data_table("executive-quality", data.executive.causes.quality_pareto, "불량 유형", "수량") }}
-    </article>
+
+  {% set fo = data.focus.orders %}
+  <section class="cockpit-card summary-block" data-focus="orders" aria-labelledby="fo-title">
+    <header>
+      <div><span class="eyebrow">ORDERS</span><h2 id="fo-title">수주현황</h2></div>
+      <a href="{{ nav.path_of('RPT-010') }}?date_from={{ data.period[0] }}&amp;date_to={{ data.period[1] }}{% if form.customer %}&amp;customer={{ form.customer }}{% endif %}">수주 리포트 →</a>
+    </header>
+    {{ d.kpis(fo.kpis) }}
+    <div class="summary-block__charts">
+      <div>
+        <h3>구간별 의뢰 수량</h3>
+        {% if (fo.qty | map(attribute="value") | reject("none") | list | length) == 0 %}{{ ui.empty("기간 안에 생산의뢰가 없습니다.") }}
+        {% else %}{{ ch.columns(fo.qty, 220) }}{{ ch.data_table("focus-orders-qty", fo.qty, "구간", "의뢰 수량") }}{% endif %}
+      </div>
+      {% if progress %}<div data-progress-donut>
+        <h3>수주 진행 단계 <small class="muted">(지금 기준)</small></h3>
+        {{ d.progress_donut(progress) }}
+        {% if can_progress %}<a class="summary-block__more" href="{{ nav.path_of('RPT-070') }}{% if form.customer %}?customer={{ form.customer }}{% endif %}">수주별로 보기 →</a>{% endif %}
+      </div>{% endif %}
+    </div>
+  </section>
+
+  {% set fp = data.focus.production %}
+  <section class="cockpit-card summary-block" data-focus="production" aria-labelledby="fp-title">
+    <header>
+      <div><span class="eyebrow">PRODUCTION</span><h2 id="fp-title">생산현황</h2></div>
+      <a href="{{ nav.path_of('RPT-020') }}?date_from={{ data.period[0] }}&amp;date_to={{ data.period[1] }}">생산 리포트 →</a>
+    </header>
+    {{ d.kpis(fp.kpis) }}
+    <div class="summary-block__charts">
+      <div>
+        <h3>구간별 생산 · 양품 수량</h3>
+        {{ ch.lines(fp.trend, ["생산", "양품"], label_hdr="구간", name="focus-production", height=220) }}
+      </div>
+      <div>
+        <h3>설비별 생산 수량 <small class="muted">(상위 8)</small></h3>
+        {% if not fp.by_equipment %}{{ ui.empty("기간 안에 생산일보가 없습니다.") }}
+        {% else %}{{ ch.bars_h(fp.by_equipment) }}{{ ch.data_table("focus-production-equipment", fp.by_equipment, "설비", "생산 수량") }}{% endif %}
+      </div>
+    </div>
+    {% if form.customer %}<p class="sales-purchase__foot muted">생산은 거래처 구분 없이 전체 수량입니다.</p>{% endif %}
   </section>
 
   <details class="cockpit-details">
-    <summary>부문별 KPI와 기존 그래프 보기</summary>
+    <summary>다른 지표 더 보기 <small class="muted">스코어보드 · 위험 · 출하 · 품질 · 수금 · 재고</small></summary>
     <div class="cockpit-details__body">
+    <div class="cockpit-context"><div><span class="eyebrow">EXECUTIVE CONTROL TOWER</span><h2><strong>{{ data.kind }}</strong> 경영 스코어보드</h2></div><p><span data-period>{{ data.period[0] | dt }} ~ {{ data.period[1] | dt }}</span>{% if data.asof %} · {{ c.asof_chip(data.asof) }}{% endif %}</p></div>
+    <section class="cockpit-scoreboard">
+      {{ d.executive_strip(data.executive.hero_kpis, data.executive.attainment) }}
+      {{ d.executive_risks(data.executive.risks) }}
+    </section>
+    {{ d.process_flow(data.executive.flow) }}
+    <section class="cockpit-causes">
+      <article class="cockpit-card" data-cause-chart="cumulative">
+        <header><div><span class="eyebrow">CUMULATIVE GAP</span><h2>수주 · 출하 · 수금 누계</h2></div></header>
+        {{ ch.lines(data.executive.causes.cumulative, ["수주", "출하", "수금"], name="executive-cumulative", height=230) }}
+      </article>
+      <article class="cockpit-card" data-cause-chart="due_forecast">
+        <header><div><span class="eyebrow">NEXT 7 DAYS</span><h2>납기 위험 예측</h2></div></header>
+        {{ ch.columns(data.executive.causes.due_forecast, 230, tone={}) }}
+        {{ ch.data_table("executive-due", data.executive.causes.due_forecast, "납기일", "위험 건") }}
+      </article>
+      <article class="cockpit-card" data-cause-chart="quality_pareto">
+        <header><div><span class="eyebrow">QUALITY LOSS</span><h2>품질 불량 Pareto</h2></div></header>
+        {{ ch.bars_h(data.executive.causes.quality_pareto, sort=true) }}
+        {{ ch.data_table("executive-quality", data.executive.causes.quality_pareto, "불량 유형", "수량") }}
+      </article>
+    </section>
+
       {% set sparks = {"qty": data.series.shipment_qty, "issue_qty": data.series.issue_qty} if data.kind != "일일" else {} %}
       {% for s in data.tables.sections %}<section class="panel" data-section="{{ s.screen_id }}"><h2><a href="{{ nav.path_of(s.screen_id) }}">{{ s.title }} <span aria-hidden="true">→</span></a></h2>{{ d.kpis(s.kpis, sparks=(sparks if s.screen_id in ("RPT-040", "RPT-050") else {})) }}</section>{% endfor %}
       <section class="panel"><h2><a href="/mgt/financial-imports">재무 연계 <span aria-hidden="true">→</span></a></h2>{{ d.kpis(data.financial_kpis) }}</section>

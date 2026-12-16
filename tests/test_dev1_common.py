@@ -67,6 +67,9 @@ def cleanup(prefix: str) -> None:
         cur.execute("delete from production_request where item_id in (select id from item where item_code like %s) "
                     "or customer_id in (select id from customer where customer_code like %s)", (like, like))
         cur.execute("delete from plate where plate_code like %s", (like,))
+        cur.execute("delete from customer_ship_to where customer_id in (select id from customer where customer_code like %s)", (like,))
+        cur.execute("delete from customer_item_name where item_id in (select id from item where item_code like %s) "
+                    "or customer_id in (select id from customer where customer_code like %s)", (like, like))
         for t in ("spec_sheet", "artwork", "sample_sheet", "exception_item", "plate"):
             cur.execute(f"delete from {t} where item_id in (select id from item where item_code like %s)", (like,))
         cur.execute("delete from standard where standard_code like %s", (like,))

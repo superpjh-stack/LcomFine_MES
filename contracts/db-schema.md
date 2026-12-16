@@ -23,6 +23,8 @@ G-04 의 기대값은 아래 §1 표의 **이름 집합**이다(D-521) — 수�
 | BAS | `customer` | 거래처 — 의뢰 · 출하의 상대 |
 | BAS | `warehouse` | 창고 |
 | BAS | `location` | 위치(랙 · 구역) — 창고 아래. 재고가 남은 위치는 지울 수 없다 |
+| BAS | `customer_item_name` | 고객사 발주명 — 같은 품목을 거래처마다 다른 이름으로 부른다(D-535) |
+| BAS | `customer_ship_to` | 납품처 — 한 거래처의 여러 배송지(D-537) |
 | STD | `spec_sheet` | 제조사양기준서 — 제품별 인쇄 사양. 생산지시서가 불러온다 |
 | STD | `standard` | 표준 조건 — 등록 · 조회만(적용 규칙 D-519) |
 | STD | `plate` | 인쇄 판 — 보유 판 |
@@ -119,8 +121,8 @@ G-04 의 기대값은 아래 §1 표의 **이름 집합**이다(D-521) — 수�
 |---|---|---|---|---|
 | HOME-020 | 알림함 | HOME | F-HOME-022 | `notification` |
 | HOME-030 | 알림 설정 | HOME | F-HOME-031 | `notification_setting` |
-| BAS-010 | 품목 관리 | BAS | F-BAS-011 F-BAS-012 F-BAS-013 | `item` |
-| BAS-020 | 거래처 관리 | BAS | F-BAS-021 F-BAS-022 F-BAS-023 | `customer` |
+| BAS-010 | 품목 관리 | BAS | F-BAS-011 F-BAS-012 F-BAS-013 | `item` `customer_item_name` |
+| BAS-020 | 거래처 관리 | BAS | F-BAS-021 F-BAS-022 F-BAS-023 | `customer` `customer_ship_to` |
 | BAS-030 | 창고·위치 관리 | BAS | F-BAS-031 F-BAS-032 F-BAS-033 | `warehouse` `location` |
 | STD-010 | 제조사양기준서 | STD | F-STD-011 F-STD-012 F-STD-013 | `spec_sheet` |
 | STD-020 | 표준관리 | STD | F-STD-021 F-STD-022 F-STD-023 | `standard` |
@@ -191,7 +193,7 @@ production_request ──< work_order  ◄──────┘
 ## 4. 테이블 · 컬럼 (렌더본 — 손으로 고치지 않는다)
 
 <!-- BEGIN:generated tables -->
-#### BAS 기준정보 — 테이블 4
+#### BAS 기준정보 — 테이블 6
 
 ### `item` — BAS · 품목 — 제품과 원자재를 한 테이블에 구분으로. 품목 코드는 바꾸지 않는다
 
@@ -222,6 +224,33 @@ production_request ──< work_order  ◄──────┘
 | address | text | Y | 주소 |
 | note | text | Y | 비고 |
 | use_yn | text | N | 사용 여부 Y | N |
+| created_at | timestamp with time zone | N | 등록 일시 |
+| created_by | text | Y | 등록자 login_id |
+| updated_at | timestamp with time zone | Y | 수정 일시 |
+| updated_by | text | Y | 수정자 login_id |
+
+### `customer_item_name` — BAS · 고객사 발주명 — 같은 품목을 거래처마다 다른 이름으로 부른다
+
+| 컬럼 | 타입 | NULL | 설명 |
+|---|---|---|---|
+| id | bigint | N | 내부 키 |
+| customer_id | bigint | N | 거래처 |
+| item_id | bigint | N | 품목 (내부 제품명은 item.item_name 그대로) |
+| customer_item_name | text | N | 거래처가 발주서 · 거래명세서에 쓰는 이름 |
+| created_at | timestamp with time zone | N | 등록 일시 |
+| created_by | text | Y | 등록자 login_id |
+| updated_at | timestamp with time zone | Y | 수정 일시 |
+| updated_by | text | Y | 수정자 login_id |
+
+### `customer_ship_to` — BAS · 납품처 — 한 거래처의 여러 배송지
+
+| 컬럼 | 타입 | NULL | 설명 |
+|---|---|---|---|
+| id | bigint | N | 내부 키 |
+| customer_id | bigint | N | 거래처 |
+| ship_to_name | text | N | 납품처 이름 (거래처 안에서 중복 금지) |
+| address | text | Y | 주소 · 연락처 (글자 그대로) |
+| use_yn | text | N | 사용 여부 Y | N — N 이면 출하 지시에서 고를 수 없다 |
 | created_at | timestamp with time zone | N | 등록 일시 |
 | created_by | text | Y | 등록자 login_id |
 | updated_at | timestamp with time zone | Y | 수정 일시 |
@@ -366,6 +395,10 @@ production_request ──< work_order  ◄──────┘
 | created_by | text | Y | 등록자 login_id |
 | updated_at | timestamp with time zone | Y | 수정 일시 |
 | updated_by | text | Y | 수정자 login_id |
+| handed_to | text | Y | 현장에서 받은 사람 (전달 · D-536) |
+| returned_on | date | Y | 회수일 — 비어 있으면 현장에 나가 있다 (D-536) |
+| returned_by | text | Y | 회수를 기록한 login_id (D-536) |
+| return_note | text | Y | 회수 비고 (판 상태 등 · D-536) |
 
 #### WO 작업지시 — 테이블 3
 
@@ -616,6 +649,9 @@ production_request ──< work_order  ◄──────┘
 | created_by | text | Y | 등록자 login_id |
 | updated_at | timestamp with time zone | Y | 수정 일시 (판정 행은 고치지 않는다 — 재판정은 새 행) |
 | updated_by | text | Y | 수정자 login_id |
+| inspected_qty | numeric(14,3) | Y | 최종검수 수량 (선택 · D-538) |
+| defect_qty | numeric(14,3) | Y | 불량 수량 — 유형별 합 (선택 · D-538) |
+| defects | jsonb | N | 불량유형 코드 → 수량 (공통코드 불량유형 · D-538) |
 
 #### INV 재고 — 테이블 3
 
@@ -691,6 +727,10 @@ production_request ──< work_order  ◄──────┘
 | created_by | text | Y | 등록자 login_id |
 | updated_at | timestamp with time zone | Y | 수정 일시 |
 | updated_by | text | Y | 수정자 login_id |
+| ship_to_id | bigint | Y | 납품처 (없으면 거래처 주소 · D-537) |
+| delivery_method | text | Y | 배송 방법 (택배 · 퀵서비스 등 — 글자 그대로 · D-537) |
+| delivery_ref | text | Y | 송장 번호 · 배송 참조 (D-537) |
+| delivery_fee | numeric(16,2) | Y | 운임 (원) — 물류 월마감 대조용 (D-537) |
 
 ### `shipment_line` — SHP · 출하 행 — 출하 지시 → 제품 LOT(위치). 추적 척추 마지막 고리. 할당 = 이 행의 qty
 

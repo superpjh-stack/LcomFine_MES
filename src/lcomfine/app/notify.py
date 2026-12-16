@@ -62,6 +62,18 @@ def unread(user) -> list[dict]:
         (user.role_code, user.id))
 
 
+def grouped(rows: list[dict]) -> list[dict]:
+    """최신순 알림을 업무별로 묶어 종, 내 할 일, 알림함에 같은 건수를 표시한다."""
+    merged = {}
+    for row in rows:
+        key = (row["event_key"], row["link"] or row["id"])
+        if key in merged:
+            merged[key]["times"] += 1
+        else:
+            merged[key] = {**row, "times": 1}
+    return list(merged.values())
+
+
 def handle(cur, notification_id: int, user) -> None:
     """그 알림 1행을 처리한다. 사용자 부서의 행이 아니거나 없으면 LookupError(라우터가 404). 이미 처리된 행은 그대로 둔다."""
     cur.execute("select id, to_role, handled_at from notification where id = %s for update", (notification_id,))

@@ -26,7 +26,7 @@
     <div><dt>작업지시</dt><dd>{{ selected.work_order_no }}</dd></div>
     <div><dt>출하 할당 수량</dt><dd>{{ u.q(selected.allocated_qty) }}</dd></div>
     <div><dt>확정 출하</dt><dd>{{ selected.shipped_n }}건{% if selected.shipped_n and selected.result == '불합격' %} <span class="chip chip--bad">출하 후 불합격</span>{% endif %}</dd></div>
-    {% if selected.seq %}<div><dt>최근 판정 · {{ selected.seq }}차</dt><dd>{{ selected.result }} · {{ selected.inspected_at | dt }}</dd></div>{% endif %}
+    {% if selected.seq %}<div><dt>최근 판정 · {{ selected.seq }}차</dt><dd>{{ selected.result }} · {{ selected.inspected_at | dt }}{% if selected.inspected_qty is not none %}<small>검사 {{ selected.inspected_qty | num(3) }} · 양품 {{ (selected.inspected_qty - (selected.defect_qty or 0)) | num(3) }} · 불량 {{ (selected.defect_qty or 0) | num(3) }}{% for code, q in selected.defects.items() %} · {{ defect_names.get(code, code) }} {{ q }}{% endfor %}</small>{% elif selected.defect_qty is not none %}<small>불량 {{ selected.defect_qty | num(3) }}</small>{% endif %}</dd></div>{% endif %}
   </dl>
   {% if selected.shipped_n %}<p class="alert alert--warn">이미 확정된 출하가 {{ selected.shipped_n }}건 있습니다. 재판정은 남은 재고 상태에 적용되며, 확정된 출하는 변경되지 않습니다.</p>{% endif %}
   {% if selected.parent_lot_id and not selected.seq %}<p class="muted">분할 LOT입니다. 원 LOT 판정을 따르며, 현재 적용된 상태는 재고 상태에서 확인할 수 있습니다.</p>
@@ -42,6 +42,13 @@
       <label class="field"><span>검사 값 <small class="muted">선택</small></span><input name="item_value" maxlength="200" placeholder="예: 이상 없음, 0.25 mm"></label>
       <label class="field incoming-note"><span>비고 <small class="muted">선택</small></span><textarea name="note" rows="3" maxlength="500" placeholder="특이사항이나 판정 사유를 입력하세요"></textarea></label>
     </div>
+    <fieldset class="final-qty"><legend>최종검수 수량 <span class="muted">(선택 — LOT {{ selected.qty | num(3) }})</span></legend>
+      <div class="incoming-inputs">
+        <label class="field"><span>검사 수량</span><input name="inspected_qty" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span>불량 수량 <small class="muted">유형별 합 자동</small></span><input name="defect_qty" inputmode="decimal" autocomplete="off"></label>
+        {% for d in defect_types %}<input type="hidden" name="defect_code" value="{{ d.code }}"><label class="field"><span>{{ d.code_name }}</span><input name="defect_code_qty" inputmode="decimal" autocomplete="off"></label>{% endfor %}
+      </div>
+    </fieldset>
     <div class="incoming-save">{% if selected.seq %}<span class="muted">기존 판정은 보존하고 {{ selected.seq + 1 }}차 판정으로 저장합니다.</span>{% endif %}<button class="btn btn-primary">{{ '재판정 저장' if selected.seq else '검사 결과 저장' }}</button></div>
   </form>
   {% else %}<p class="muted">조회 전용 계정입니다.</p>{% endif %}
@@ -57,7 +64,7 @@
     <tbody>{% for r in rows %}<tr{% if selected and selected.id == r.id %} class="is-selected"{% endif %}>
       <td><a href="{{ r.select_url }}"><code>{{ r.lot_no }}</code></a>{% if r.parent_lot_id %} <small class="muted">분할</small>{% endif %}<div class="incoming-item">{{ r.item_name }}</div><small class="muted">{{ r.item_code }}</small></td>
       <td>{{ r.work_order_no }}</td><td class="num">{{ u.q(r.qty) }}</td>
-      {% if r.seq %}<td>{{ ui.chip(r.result) }} <small class="muted">{{ r.seq }}차</small></td><td>{{ r.inspected_at | dt }}<div class="muted">{{ r.inspector | txt }}</div></td>{% endif %}
+      {% if r.seq %}<td>{{ ui.chip(r.result) }} <small class="muted">{{ r.seq }}차</small>{% if r.inspected_qty is not none or r.defect_qty is not none %}<div class="muted">{% if r.inspected_qty is not none %}검사 {{ r.inspected_qty | num(3) }} · {% endif %}불량 {{ (r.defect_qty or 0) | num(3) }}</div>{% endif %}</td><td>{{ r.inspected_at | dt }}<div class="muted">{{ r.inspector | txt }}</div></td>{% endif %}
       <td>{{ u.stock_chips(r.status, r.allocated_qty) }}{% if r.parent_lot_id and not r.seq %}<div class="muted">원 LOT 판정 적용</div>{% endif %}</td>
       <td>{% if r.shipped_n %}확정 {{ r.shipped_n }}건{% if r.result == '불합격' %}<div><span class="chip chip--bad">출하 후 불합격</span></div>{% endif %}{% else %}-{% endif %}</td>
       {% set action_label = ('재판정' if r.seq else '검사 입력') if can_w and (r.seq or not r.parent_lot_id) else '상세 보기' %}
