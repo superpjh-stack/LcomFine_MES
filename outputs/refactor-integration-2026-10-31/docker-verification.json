@@ -1,0 +1,22 @@
+{
+  "source_hashes_match": true,
+  "file_count": 8,
+  "hashes": {
+    "src/lcomfine/app/util/forms.py": "cf83f9c1893ce291b1d284905cf5b9ba6cbfc755fab45a46189e2f2743a071a2",
+    "src/lcomfine/app/lookups.py": "428a0df92a5b70a304b1f903bfaaaeed03f47722f10b6e149123281921cf1a8a",
+    "src/lcomfine/app/shipment_queries.py": "5bc6214f434fc7b58efe8f395a75d23f3f8be56315c33689a41b6aa2b76ca208",
+    "src/lcomfine/app/dashboard.py": "e24a22d5193d558d29a7e55cdebe484c716f0534950548302d8bc7de25ff496f",
+    "src/lcomfine/app/dashboard_models.py": "7e6e4009bf7c5b54592ea0fc226896f2914052bcb5eff9bdc05bd7a973df790f",
+    "src/lcomfine/app/management.py": "ae282c6d3aa14579f813073e85d2954e66b2c4ffb70472b1671aed2585dd63fb",
+    "src/lcomfine/app/management_rules.py": "e8cdb068753c60cac2e36755af0ec748c3b7ee953d6f94f6caf1acebdb5357d0",
+    "src/lcomfine/app/static/style.css": "7c36db812d46f58c52eb6e1797bfd71141c1d44e5ccce25cd628696efca219fe"
+  },
+  "health": {
+    "ok": true,
+    "menus": 18,
+    "screens": 70,
+    "placeholders": 0,
+    "db": "ok",
+    "router_include_errors": []
+  }
+}

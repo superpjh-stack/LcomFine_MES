@@ -1,0 +1,22 @@
+{
+  "sample": true,
+  "machine": "Gallus EMS430 (샘플)",
+  "plc": "B&R X20 (샘플)",
+  "transport": "Ethernet TCP/IP (샘플)",
+  "captured_at": "2026-11-07T10:30:00+09:00",
+  "values": {
+    "print_speed": 128.4,
+    "web_tension": 18.6,
+    "impression_setting": 42.0,
+    "uv_power": 78.0,
+    "ink_viscosity": null,
+    "ink_temperature": null,
+    "drying_temperature": null
+  },
+  "stations": [
+    {"station": "U01", "color": "Cyan", "registers": {"R100": 0.12, "R101": 98.4}},
+    {"station": "U02", "color": "Magenta", "registers": {"R100": 0.09, "R101": 97.8}},
+    {"station": "U03", "color": "Yellow", "registers": {"R100": 0.14, "R101": 98.1}},
+    {"station": "U04", "color": "Black", "registers": {"R100": 0.11, "R101": 98.7}}
+  ]
+}

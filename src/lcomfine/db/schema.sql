@@ -2,7 +2,7 @@
 --
 -- 이 파일이 테이블·컬럼의 **원본**이다. `contracts/db-schema.md` §4 는 이 파일과 실제 DB 의 렌더본이다(`make contracts`).
 -- 고치는 사람은 아키텍트뿐이다. 개발자는 `progress-devN.md` §3 에 요청을 남긴다.
--- 테이블 이름 집합은 스펙 §4.1 표 그대로다(D-521) — 업무 39 + SYS 9 = 48 · 뷰 9.
+-- 테이블 이름 집합은 contracts/db-schema.md §1을 따른다.
 --
 -- 작성 규칙 — `tools/gen_contracts.py` 가 이 형식을 읽는다:
 --   · 테이블 앞 한 줄:  `-- @` 다음에 `table <이름> | <영역> | <설명>`   영역 = 대메뉴 코드(nav.py) 또는 SYS
@@ -20,6 +20,7 @@
 --   STD  인쇄 기준   spec_sheet · standard · plate · plate_usage · artwork · sample_sheet · exception_item
 --   WO   작업지시    production_request · work_order · work_sequence
 --   MAT  자재·입고   material_receipt · material_lot · material_issue · material_issue_line · product_receipt · product_lot
+--                    material_receipt_close · material_receipt_correction
 --   PRD  생산일보    production_daily
 --   INS  검사일보    inspection_daily
 --   QC   품질 검사   incoming_inspection · product_inspection
@@ -349,7 +350,9 @@ create table material_receipt (
     created_at     timestamptz not null default now(),               -- 등록 일시
     created_by     text,                                             -- 등록자 login_id
     updated_at     timestamptz,                                      -- 수정 일시
-    updated_by     text                                              -- 수정자 login_id
+    updated_by     text,                                             -- 수정자 login_id
+    receipt_kind   text not null default 'raw',                      -- 입고 구분 (원자재 · 부재료 · 소모품 · 외주가공)
+    constraint material_receipt_kind_chk check (receipt_kind in ('raw', 'auxiliary', 'consumables', 'outsourcing'))
 );
 
 -- @table material_lot | MAT | 원자재 입고 LOT — 추적 척추의 맨 앞. 입고 직후 lot_stock 에 검사대기로 잡힌다
@@ -367,12 +370,38 @@ create table material_lot (
     created_by       text,                                           -- 등록자 login_id
     updated_at       timestamptz,                                    -- 수정 일시
     updated_by       text,                                           -- 수정자 login_id
+    unit_price       numeric(14,3),                                 -- 원 입고 LOT의 입고 단가 (원)
+    constraint material_lot_unit_price_chk check (unit_price >= 0),
     constraint material_lot_no_uq unique (lot_no),
     constraint material_lot_qty_chk check (qty > 0),
     constraint material_lot_parent_chk check (parent_lot_id is distinct from id)
 );
 create index material_lot_receipt_idx on material_lot (receipt_id);
 create index material_lot_parent_idx on material_lot (parent_lot_id);
+
+-- @table material_receipt_close | MAT | 자재 입고 월마감
+create table material_receipt_close (
+    month_start date primary key,                                    -- 마감 대상 월의 첫날
+    closed_at   timestamptz not null default clock_timestamp(),       -- 마감 일시
+    closed_by   text not null,                                       -- 마감자 로그인 ID
+    constraint material_receipt_close_month_chk check (extract(day from month_start) = 1)
+);
+
+-- @table material_receipt_correction | MAT | 마감 후 자재 입고 변경 이력
+create table material_receipt_correction (
+    id             bigserial primary key,                            -- 내부 키
+    receipt_id     bigint not null references material_receipt (id), -- 정정 입고
+    changed_at     timestamptz not null default clock_timestamp(),    -- 변경 일시
+    changed_by     text not null,                                    -- 변경자 로그인 ID
+    reason         text not null,                                    -- 변경 사유
+    changes        jsonb not null,                                   -- 변경 항목별 이전값·이후값
+    before_amount  numeric,                                          -- 변경 전 단가 입력 LOT 금액 합계 (원)
+    after_amount   numeric,                                          -- 변경 후 단가 입력 LOT 금액 합계 (원)
+    before_unpriced integer not null,                                -- 변경 전 단가 미입력 LOT 수
+    after_unpriced integer not null,                                 -- 변경 후 단가 미입력 LOT 수
+    constraint material_receipt_correction_reason_chk check (btrim(reason) <> '')
+);
+create index material_receipt_correction_receipt_idx on material_receipt_correction (receipt_id, id desc);
 
 -- @table material_issue | MAT | 불출 헤더 — 불출일. LOT·지시·수량은 material_issue_line
 create table material_issue (

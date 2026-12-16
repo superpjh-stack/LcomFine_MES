@@ -35,6 +35,8 @@ G-04 의 기대값은 아래 §1 표의 **이름 집합**이다(D-521) — 수�
 | WO | `work_sequence` | 설비별 작업 순서 |
 | MAT | `material_receipt` | 원자재 입고 헤더 — 공급사 · 입고일 |
 | MAT | `material_lot` | 원자재 입고 LOT — 추적 척추의 맨 앞 |
+| MAT | `material_receipt_close` | 자재 입고 월마감 |
+| MAT | `material_receipt_correction` | 마감 후 자재 입고 변경 이력 |
 | MAT | `material_issue` | 불출 헤더 |
 | MAT | `material_issue_line` | 불출 행 — 원자재 LOT → 생산지시 (척추 첫 고리) |
 | MAT | `product_receipt` | 제품 입고 — 생산지시 → 제품 LOT (척추 둘째 고리) |
@@ -129,7 +131,7 @@ G-04 의 기대값은 아래 §1 표의 **이름 집합**이다(D-521) — 수�
 | WO-010 | 생산의뢰서 | WO | F-WO-011 F-WO-012 | `production_request` `notification` |
 | WO-020 | 생산지시서 | WO | F-WO-021 F-WO-022 | `work_order` `notification` |
 | WO-030 | 생산순서관리 | WO | F-WO-031 | `work_sequence` |
-| MAT-010 | 원자재 입고 | MAT | F-MAT-011 F-MAT-012 | `material_receipt` `material_lot` `lot_stock` `notification` |
+| MAT-010 | 원자재 입고 | MAT | F-MAT-011 F-MAT-012 F-MAT-014 | `material_receipt` `material_lot` `lot_stock` `notification` `material_receipt_correction` `material_receipt_close` |
 | MAT-020 | 불출 | MAT | F-MAT-021 F-MAT-022 | `material_issue` `material_issue_line` `lot_stock` `stock_move` |
 | MAT-030 | 제품 입고 | MAT | F-MAT-031 F-MAT-032 | `product_receipt` `product_lot` `lot_stock` `notification` |
 | PRD-010 | 생산일보 | PRD | F-PRD-011 F-PRD-012 | `production_daily` |
@@ -418,7 +420,7 @@ production_request ──< work_order  ◄──────┘
 | updated_at | timestamp with time zone | Y | 수정 일시 |
 | updated_by | text | Y | 수정자 login_id |
 
-#### MAT 자재·입고 — 테이블 6
+#### MAT 자재·입고 — 테이블 8
 
 ### `material_receipt` — MAT · 원자재 입고 헤더 — 공급사 · 입고일. LOT 는 material_lot 행
 
@@ -434,6 +436,7 @@ production_request ──< work_order  ◄──────┘
 | created_by | text | Y | 등록자 login_id |
 | updated_at | timestamp with time zone | Y | 수정 일시 |
 | updated_by | text | Y | 수정자 login_id |
+| receipt_kind | text | N | 입고 구분 (원자재 · 부재료 · 소모품 · 외주가공) |
 
 ### `material_lot` — MAT · 원자재 입고 LOT — 추적 척추의 맨 앞. 입고 직후 lot_stock 에 검사대기로 잡힌다
 
@@ -452,6 +455,30 @@ production_request ──< work_order  ◄──────┘
 | created_by | text | Y | 등록자 login_id |
 | updated_at | timestamp with time zone | Y | 수정 일시 |
 | updated_by | text | Y | 수정자 login_id |
+| unit_price | numeric(14,3) | Y | 원 입고 LOT의 입고 단가 (원) |
+
+### `material_receipt_close` — MAT · 자재 입고 월마감
+
+| 컬럼 | 타입 | NULL | 설명 |
+|---|---|---|---|
+| month_start | date | N | 마감 대상 월의 첫날 |
+| closed_at | timestamp with time zone | N | 마감 일시 |
+| closed_by | text | N | 마감자 로그인 ID |
+
+### `material_receipt_correction` — MAT · 마감 후 자재 입고 변경 이력
+
+| 컬럼 | 타입 | NULL | 설명 |
+|---|---|---|---|
+| id | bigint | N | 내부 키 |
+| receipt_id | bigint | N | 정정 입고 |
+| changed_at | timestamp with time zone | N | 변경 일시 |
+| changed_by | text | N | 변경자 로그인 ID |
+| reason | text | N | 변경 사유 |
+| changes | jsonb | N | 변경 항목별 이전값·이후값 |
+| before_amount | numeric | Y | 변경 전 단가 입력 LOT 금액 합계 (원) |
+| after_amount | numeric | Y | 변경 후 단가 입력 LOT 금액 합계 (원) |
+| before_unpriced | integer | N | 변경 전 단가 미입력 LOT 수 |
+| after_unpriced | integer | N | 변경 후 단가 미입력 LOT 수 |
 
 ### `material_issue` — MAT · 불출 헤더 — 불출일. LOT·지시·수량은 material_issue_line
 

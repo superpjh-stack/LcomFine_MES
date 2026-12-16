@@ -3,7 +3,7 @@ import pytest
 
 from lcomfine.app.util import barcode
 from lcomfine.db import conn
-from test_dev2_world import pr, world  # noqa: F401
+from test_dev2_world import login, pr, world  # noqa: F401
 
 URL = "/mat/receipts"
 HTML = {"accept": "text/html"}
@@ -60,3 +60,85 @@ def test_state_filter_and_edit(world, pr):  # noqa: F811
                 headers={**HTML, "referer": f"http://testserver{URL}?edit={m['receipt_id']}"})
     assert r.headers["location"] == URL                                    # 수정 칸이 닫힌다
     assert has(state="취소") and _get(pr, edit=m["receipt_id"]).status_code == 404
+
+
+def test_receipt_tabs_and_item_costs(world, pr):
+    code = world.p + "RM"
+    body = {"supplier_name": "공급사 (예시)", "item_id": [str(world.rm)] * 3, "qty": ["2", "3", "4"],
+            "location_id": [str(world.loc1)] * 3, "unit_price": ["100", "200", ""], "receipt_kind": "auxiliary"}
+    assert pr.post(URL, data={**body, "unit_price": ["-1", "200", ""]}).status_code == 422
+    response = pr.post(URL, data=body)
+    assert response.status_code == 200, response.text
+    rid = response.json()["receipt_id"]
+    lot = response.json()["lot_nos"][0]
+    assert f"<code>{lot}</code>" not in _get(pr, q=lot).text
+    page = _get(pr, tab="auxiliary", q=lot)
+    assert page.status_code == 200
+    assert f"<code>{lot}</code>" in page.text
+    assert 'name="receipt_kind" value="auxiliary"' in page.text
+    for kind, label in (("consumables", "소모품 입고"), ("outsourcing", "외주가공")):
+        other = _get(pr, tab=kind, q=lot)
+        assert other.status_code == 200
+        assert label in other.text and f"<code>{lot}</code>" not in other.text
+
+    costs = _get(pr, tab="cost", kind="auxiliary", q=code)
+    assert costs.status_code == 200
+    assert "<td class=\"num\">800</td>" in costs.text
+    assert "<td class=\"num\">160</td>" in costs.text
+    assert "<td class=\"num\">1</td>" in costs.text
+    past = _get(pr, tab="cost", q=code, **{"to": "2000-01-01"})
+    assert "조회 조건에 맞는 입고가 없습니다." in past.text
+
+    history = pr.get("/mat/history", params={"q": lot, "period": "all"}, headers=HTML)
+    assert history.status_code == 200 and f"q={lot}&amp;tab=auxiliary" in history.text
+
+    edited = pr.post(f"{URL}/{rid}", data={"lot_id": str(_receipt(lot)["id"]), "unit_price": "0"})
+    assert edited.status_code == 200, edited.text
+    assert "<td class=\"num\">600</td>" in _get(pr, tab="cost", kind="auxiliary", q=code).text
+    assert pr.post(f"{URL}/{rid}", data={"cancel": "1"}).status_code == 200
+    assert "조회 조건에 맞는 입고가 없습니다." in _get(pr, tab="cost", kind="auxiliary", q=code).text
+
+
+@pytest.mark.fn("F-MAT-014")
+def test_month_close_requires_admin_correction_and_preserves_amounts(world, pr):
+    admin = login("admin")
+    month = "2001-06"
+    body = {"supplier_name": "공급사 (예시)", "received_on": f"{month}-15", "item_id": [str(world.rm)] * 2,
+            "qty": ["2", "3"], "location_id": [str(world.loc1)] * 2, "unit_price": ["100", ""]}
+    response = pr.post(URL, data=body)
+    assert response.status_code == 200, response.text
+    rid = response.json()["receipt_id"]
+    lot = _receipt(response.json()["lot_nos"][0])
+    url = f"{URL}/{rid}"
+    change = {"lot_id": str(lot["id"]), "unit_price": "125"}
+    open_receipt = pr.post(URL, data={**body, "received_on": "2001-07-01"})
+    assert open_receipt.status_code == 200, open_receipt.text
+
+    try:
+        assert pr.post(f"{URL}/month-close", data={"month": month}).status_code == 403
+        assert admin.post(f"{URL}/month-close", data={"month": month}).status_code == 200
+        assert admin.post(f"{URL}/month-close", data={"month": month}).status_code == 200
+        assert admin.post(URL, data=body).status_code == 422
+        assert pr.post(url, data={**change, "correction_reason": "단가 정정"}).status_code == 403
+        assert pr.post(url, data={"received_on": "2001-07-01"}).status_code == 403
+        assert pr.post(f"{URL}/{open_receipt.json()['receipt_id']}", data={"received_on": f"{month}-20"}).status_code == 403
+        assert pr.post(url, data={"cancel": "1"}).status_code == 403
+        assert admin.post(url, data=change).status_code == 422
+        assert admin.post(url, data={"note": "", "correction_reason": "실제 변경 없음"}).status_code == 422
+        assert admin.post(url, data={**change, "correction_reason": "단가 정정"}).status_code == 200
+
+        history = _get(pr, tab="corrections", receipt=rid)
+        assert history.status_code == 200 and "단가 정정" in history.text and "입고 단가 (원)" in history.text
+        assert _get(pr, receipt=rid).status_code == 200
+        assert admin.post(url, data={"cancel": "1", "correction_reason": "중복 입고"}).status_code == 200
+        records = conn.q("""select changed_by, changed_at, reason, changes, before_amount, after_amount, before_unpriced,
+                                   after_unpriced from material_receipt_correction where receipt_id = %s order by id""", (rid,))
+        assert len(records) == 2
+        update, cancel = records
+        assert update["changed_by"] == "admin" and update["changed_at"]
+        assert update["reason"] == "단가 정정" and update["changes"][0]["field"].endswith("입고 단가 (원)")
+        assert (update["before_amount"], update["after_amount"], update["before_unpriced"], update["after_unpriced"]) == (200, 250, 1, 1)
+        assert (cancel["reason"], cancel["before_amount"], cancel["after_amount"], cancel["after_unpriced"]) == ("중복 입고", 250, 0, 0)
+    finally:
+        conn.x("delete from material_receipt_correction where receipt_id = %s", (rid,))
+        conn.x("delete from material_receipt_close where month_start = %s", (f"{month}-01",))

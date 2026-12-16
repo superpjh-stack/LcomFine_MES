@@ -1,0 +1,13 @@
+{
+  "desktop_slide": "PASS",
+  "submenu_click_keyboard": "PASS",
+  "current_menu_open": "PASS",
+  "number_removal": "PASS",
+  "mobile_escape_outside_close": "PASS",
+  "responsive_widths": [
+    1280,
+    1000,
+    390
+  ],
+  "javascript_errors": []
+}

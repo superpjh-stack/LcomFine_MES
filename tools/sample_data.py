@@ -40,6 +40,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 P = "SMP-"                      # 모든 코드의 접두
+#: 인쇄 기준(STD) 샘플이 따로 넣은 시안 품목 — 이 도구의 범위가 아니다(넣기 전 검사 · --clean 에서 뺀다)
+STD_ITEMS = "SMP-ART-%%"
 SEED = 20261022                 # 난수 시드 고정 — 같은 날 같은 --count 면 같은 데이터
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -105,7 +107,7 @@ def scope() -> dict[str, list]:
     c = _conn()
     ids = lambda sql, p=(): [r["id"] for r in c.q(sql, p)]  # noqa: E731
     s: dict[str, list] = {}
-    s["item"] = ids("select id from item where item_code like %s", (P + "%",))
+    s["item"] = ids(f"select id from item where item_code like %s and item_code not like '{STD_ITEMS}'", (P + "%",))
     s["customer"] = ids("select id from customer where customer_code like %s", (P + "%",))
     s["warehouse"] = ids("select id from warehouse where warehouse_code like %s", (P + "%",))
     s["location"] = ids("select id from location where warehouse_id = any(%s)", (s["warehouse"],))
@@ -614,7 +616,7 @@ class Builder:
 def existing() -> dict[str, int]:
     c = _conn()
     q = lambda sql: c.q1(sql, (P + "%",))["n"]  # noqa: E731
-    found = {"item": q("select count(*) as n from item where item_code like %s"),
+    found = {"item": q(f"select count(*) as n from item where item_code like %s and item_code not like '{STD_ITEMS}'"),
              "customer": q("select count(*) as n from customer where customer_code like %s"),
              "warehouse": q("select count(*) as n from warehouse where warehouse_code like %s"),
              "erp_customer_map": q("select count(*) as n from erp_customer_map where erp_code like %s"),

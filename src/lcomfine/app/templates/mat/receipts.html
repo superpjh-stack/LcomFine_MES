@@ -5,24 +5,25 @@
 {% set keep = {} %}{% for k, v in f.items() if v %}{% set _ = keep.update({k: v}) %}{% endfor %}
 {% macro pill(label, n, state="") %}
 {% set query = {} %}{% if state %}{% set _ = query.update({"state": state}) %}{% endif %}{% for k in ("q", "supplier", "lot") if f[k] %}{% set _ = query.update({k: f[k]}) %}{% endfor %}
-<a class="status-pill{{ ' is-active' if f.state == state and not f.receipt }}" href="{{ path }}{% if query %}?{{ query | urlencode }}{% endif %}">{{ label }} <b class="num">{{ n | num }}</b></a>
+<a class="status-pill{{ ' is-active' if f.state == state and not f.receipt }}" href="{{ receipt_url(tab, **query) }}">{{ label }} <b class="num">{{ n | num }}</b></a>
 {% endmacro %}
 {% block body %}
-{% call ui.screen_head(screen.name) %}
-  {% if items or locations %}<a class="btn" href="{{ path }}?codes=1" target="_blank" rel="noopener">바코드표 인쇄</a>{% endif %}
+{% call ui.screen_head(receipt_kinds[tab]) %}
+  {% if items or locations %}<a class="btn" href="{{ receipt_url(tab, codes=1) }}" target="_blank" rel="noopener">바코드표 인쇄</a>{% endif %}
 {% endcall %}
+{% include "mat/_receipt_tabs.html" %}
 
 {% if f.receipt and rows %}
-<section class="panel receipt-done" data-receipt-done="{{ f.receipt }}">
+<section class="panel receipt-done"{% if not from_corrections %} data-receipt-done="{{ f.receipt }}"{% endif %}>
   <strong>입고 {{ rows | length }}개 LOT</strong> <span class="muted">{{ rows[0].supplier_name }} · {{ rows[0].received_on | dt }}</span>
-  <span class="item-actions"><a class="btn btn-primary" href="{{ path }}?label={{ f.receipt }}" target="_blank" rel="noopener">라벨 인쇄</a>
+  <span class="item-actions"><a class="btn btn-primary" href="{{ receipt_url(tab, label=f.receipt) }}" target="_blank" rel="noopener">라벨 인쇄</a>
   {% if screen_visible("QC-010") %}<a class="btn" href="{{ nav.path_of('QC-010') }}?receipt={{ f.receipt }}">입고검사 하러 가기</a>{% endif %}
-  <a class="btn" href="{{ path }}">전체 목록</a></span>
+  <a class="btn" href="{{ receipt_url(tab) }}">전체 목록</a></span>
 </section>
 {% endif %}
 
 {% if edit and can_w %}
-{% call ui.form_details("입고 수정 — " ~ edit[0].supplier_name ~ " · " ~ (edit[0].received_on | dt), open=true, icon="✎") %}
+{% call ui.form_details(("마감 후 정정" if edit[0].month_closed else "입고 수정") ~ " · " ~ edit[0].supplier_name ~ " · " ~ (edit[0].received_on | dt), open=true, icon="✎") %}
 <form method="post" action="{{ path }}/{{ edit[0].receipt_id }}" id="receipt-edit">
   <div class="form-grid">
     <label class="field"><span>공급사 <b aria-hidden="true">*</b></span><input name="supplier_name" value="{{ edit[0].supplier_name }}" required></label>
@@ -30,14 +31,18 @@
     <label class="field"><span>비고</span><input name="note" value="{{ edit[0].note or '' }}"></label>
   </div>
   <div class="grid-wrap"><table class="grid plain receipt-lines">
-    <thead><tr><th>LOT · 품목</th><th>수량</th><th>공급사 LOT</th></tr></thead>
+    <thead><tr><th>LOT · 품목</th><th>수량</th><th>입고 단가 (원)</th><th>공급사 LOT</th></tr></thead>
     <tbody>{% for x in edit %}<tr>
       <td class="wo-wrap"><input type="hidden" name="lot_id" value="{{ x.lot_id }}"><code>{{ x.lot_no }}</code> {{ x.item_name }}</td>
       <td><input name="qty" value="{{ u.q(x.qty) | replace(',', '') }}" inputmode="decimal" required aria-label="{{ x.lot_no }} 수량"> {{ x.unit or "" }}</td>
+      <td><input name="unit_price" value="{{ x.unit_price if x.unit_price is not none else '' }}" inputmode="decimal" aria-label="{{ x.lot_no }} 입고 단가"></td>
       <td><input name="supplier_lot_no" value="{{ x.supplier_lot_no or '' }}" aria-label="{{ x.lot_no }} 공급사 LOT"></td>
     </tr>{% endfor %}</tbody>
   </table></div>
-  <div class="actions"><a class="btn" href="{{ path }}">닫기</a><button class="btn btn-primary">저장</button></div>
+  {% if is_admin %}
+  <label class="field"><span>변경 사유{% if not edit[0].month_closed %} (마감 건 정정 시 필수){% endif %}</span><input name="correction_reason" maxlength="500"{% if edit[0].month_closed %} required{% endif %}></label>
+  {% endif %}
+  <div class="actions"><a class="btn" href="{{ receipt_url(tab) }}">닫기</a><button class="btn btn-primary">저장</button></div>
 </form>
 {% endcall %}
 {% elif can_w %}
@@ -53,6 +58,7 @@
 <section class="panel receipt" id="receipt-form">
   <h2>바코드로 입고 <small class="muted">다음 LOT 번호 {% if next_lot %}{{ next_lot }}{% else %}{{ ui.undecided("D-509", "원자재 LOT 채번 형식") }}{% endif %}</small></h2>
   <form class="scanner-bar" method="get" action="{{ path }}" aria-label="입고 바코드 스캔" data-barcode-form data-receipt-scan>
+    {% if tab != "raw" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
     <div class="scanner-bar__icon" aria-hidden="true">▦</div>
     <label class="field field--grow"><span>바코드</span><input name="q" placeholder="품목 · 공급사 LOT · 위치 바코드를 찍으세요" autocomplete="off" autocapitalize="off" spellcheck="false" data-scan data-barcode-input></label>
     <button type="submit" class="btn btn-primary">넣기</button>
@@ -64,13 +70,15 @@
     </div>
   </form>
   <form method="post" action="{{ path }}" data-receipt>
+    <input type="hidden" name="receipt_kind" value="{{ tab }}">
     <div class="grid-wrap"><table class="grid plain receipt-lines">
-      <thead><tr><th>원자재 품목</th><th>수량</th><th>공급사 LOT</th><th>입고 위치</th><th></th></tr></thead>
+      <thead><tr><th>품목</th><th>수량</th><th>입고 단가 (원)</th><th>공급사 LOT</th><th>입고 위치</th><th></th></tr></thead>
       <tbody data-receipt-rows></tbody>
     </table></div>
     <template data-receipt-template><tr>
       <td><select name="item_id" required aria-label="품목"><option value="">품목 선택</option>{% for i in items %}<option value="{{ i.id }}" data-code="{{ i.item_code }}">{{ i.item_code }} · {{ i.item_name }}</option>{% endfor %}</select></td>
       <td><input name="qty" required inputmode="decimal" autocomplete="off" placeholder="수량" aria-label="수량"></td>
+      <td><input name="unit_price" inputmode="decimal" autocomplete="off" placeholder="선택" aria-label="입고 단가"></td>
       <td><input name="supplier_lot_no" autocomplete="off" placeholder="공급사 LOT" aria-label="공급사 LOT"></td>
       <td><select name="location_id" required aria-label="입고 위치">{% if locations | length > 1 %}<option value="">위치 선택</option>{% endif %}{% for l in locations %}<option value="{{ l.id }}" data-code="{{ l.location_code }}">{{ l.location_code }} · {{ l.warehouse_name }}</option>{% endfor %}</select></td>
       <td><button type="button" class="btn btn-sm" data-receipt-del>빼기</button></td>
@@ -92,28 +100,36 @@
   {{ pill("전체", total) }}{% for s in states %}{{ pill(s, counts[s], s) }}{% endfor %}
 </nav>
 <form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  {% if tab != "raw" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
   <label class="field field--grow"><span>입고 찾기</span><input type="search" name="q" value="{{ f.q }}" placeholder="LOT · 품목 · 공급사 · 공급사 LOT 일부만 입력해도 됩니다"></label>
   {% for k in ("state", "supplier", "lot") if f[k] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if keep %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
+  <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if keep %}<a class="btn btn-ghost" href="{{ receipt_url(tab) }}">초기화</a>{% endif %}</div>
 </form>
 
 <section class="panel panel--grid">
   <h2>입고 목록 <small class="muted">{{ rows | length | num }}건{% if rows | length == 500 %}(최대 500건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
   {% if rows %}
   <div class="grid-wrap"><table class="grid item-grid">
-    <thead><tr><th>품목 · LOT</th><th class="num">입고 수량</th><th>공급사 · 입고일</th><th>재고 상태</th><th>관리</th></tr></thead>
+    <thead><tr><th>품목 · LOT</th><th class="num">입고 수량</th><th class="num">입고 단가 (원)</th><th>공급사 · 입고일</th><th>재고 상태</th><th>관리</th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr{% if r.canceled_at %} class="dim"{% endif %}>
       <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small>LOT <code>{{ r.lot_no }}</code></small><small class="muted">{{ r.item_code }}{% if r.supplier_lot_no %} · 공급사 LOT {{ r.supplier_lot_no }}{% endif %}</small></td>
       <td class="num">{{ u.q(r.qty) }} {{ r.unit or "" }}</td>
-      <td class="changed-cell">{{ r.supplier_name }} <small class="muted">{{ r.received_on | dt }}</small></td>
+      <td class="num">{{ u.q(r.unit_price) if r.unit_price is not none else "미입력" }}</td>
+      <td class="changed-cell">{{ r.supplier_name }} <small class="muted">{{ r.received_on | dt }}</small>{% if r.month_closed %} <span class="chip">월마감</span>{% endif %}</td>
       <td class="changed-cell">{% if r.state in ("취소", "소진") %}{{ ui.chip(r.state) }}{% else %}{{ u.stock_chips(r.stock_status) }} <small class="muted">{{ r.locations }}</small>{% endif %}</td>
       <td><span class="item-actions receipt-actions">
         {% if not r.canceled_at and r.state == "검사대기" and screen_visible("QC-010") %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of('QC-010') }}?lot={{ r.lot_no | urlencode }}" aria-label="{{ r.lot_no }} 입고검사">입고검사</a>{% endif %}
-        <a class="btn btn-sm" href="{{ path }}?label={{ r.id }}" target="_blank" rel="noopener" aria-label="{{ r.lot_no }} 라벨">라벨</a>
-        {% if can_w and not r.canceled_at %}<a class="btn btn-sm" href="{{ path }}?edit={{ r.id }}#receipt-edit" aria-label="{{ r.lot_no }} 수정">수정</a>
-        <form method="post" action="{{ path }}/{{ r.id }}" class="inline"><input type="hidden" name="cancel" value="1"><button class="btn btn-sm" data-confirm="{{ r.supplier_name }} {{ r.received_on | dt }} 입고를 취소할까요?{% if r.lot_count > 1 %} 함께 입고한 LOT {{ r.lot_count }}개가 모두 취소됩니다.{% endif %} 기록은 남고 재고에서 빠집니다.">입고 취소</button></form>{% endif %}
+        <a class="btn btn-sm" href="{{ receipt_url(tab, label=r.id) }}" target="_blank" rel="noopener" aria-label="{{ r.lot_no }} 라벨">라벨</a>
+        {% if r.month_closed %}<a class="btn btn-sm" href="{{ receipt_url('corrections', receipt=r.id) }}">변경이력</a>{% endif %}
+        {% if can_w and not r.canceled_at and (is_admin or not r.month_closed) %}
+        <a class="btn btn-sm" href="{{ receipt_url(tab, edit=r.id) }}#receipt-edit" aria-label="{{ r.lot_no }} {{ '마감 후 정정' if r.month_closed else '수정' }}">{{ "마감 후 정정" if r.month_closed else "수정" }}</a>
+        <form method="post" action="{{ path }}/{{ r.id }}" class="inline">
+          <input type="hidden" name="cancel" value="1">
+          {% if r.month_closed %}<input name="correction_reason" aria-label="{{ r.lot_no }} 입고 취소 사유" placeholder="취소 사유" maxlength="500" required>{% endif %}
+          <button class="btn btn-sm" data-confirm="{{ r.supplier_name }} {{ r.received_on | dt }} 입고를 취소할까요?{% if r.lot_count > 1 %} 함께 입고한 LOT {{ r.lot_count }}개가 모두 취소됩니다.{% endif %} 기록은 남고 재고에서 빠집니다.">입고 취소</button>
+        </form>{% endif %}
       </span></td>
     </tr>
     {% endfor %}

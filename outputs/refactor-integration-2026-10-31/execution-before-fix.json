@@ -1,0 +1,11 @@
+{
+  "database": "lcf_verify_1793413975",
+  "source_database": "lcomfine_db",
+  "started_at": "2026-10-31 11:32:55",
+  "source_backup": "backups/lcomfine_db-20261031-113255.dump",
+  "clone_ready": true,
+  "gate_full_rc": 0,
+  "browser_rc": 1,
+  "clone_removed": true,
+  "finished_at": "2026-10-31 11:36:33"
+}

@@ -1,0 +1,122 @@
+[
+  {
+    "width": 1280,
+    "path": "/mgt/targets",
+    "status": 200,
+    "scroll_width": 1280,
+    "inner_width": 1280,
+    "page_errors": [],
+    "screenshot": "1280-mgt-targets.png",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "path": "/mgt/thresholds",
+    "status": 200,
+    "scroll_width": 1280,
+    "inner_width": 1280,
+    "page_errors": [],
+    "screenshot": "1280-mgt-thresholds.png",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "path": "/mgt/issues",
+    "status": 200,
+    "scroll_width": 1280,
+    "inner_width": 1280,
+    "page_errors": [],
+    "screenshot": "1280-mgt-issues.png",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "path": "/mgt/financial-imports",
+    "status": 200,
+    "scroll_width": 1280,
+    "inner_width": 1280,
+    "page_errors": [],
+    "screenshot": "1280-mgt-financial-imports.png",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "path": "/rpt/summary",
+    "status": 200,
+    "scroll_width": 1280,
+    "inner_width": 1280,
+    "page_errors": [],
+    "screenshot": "1280-rpt-summary.png",
+    "ok": true
+  },
+  {
+    "width": 1280,
+    "path": "/rpt/orders",
+    "status": 200,
+    "scroll_width": 1280,
+    "inner_width": 1280,
+    "page_errors": [],
+    "screenshot": "1280-rpt-orders.png",
+    "ok": true
+  },
+  {
+    "width": 390,
+    "path": "/mgt/targets",
+    "status": 200,
+    "scroll_width": 390,
+    "inner_width": 390,
+    "page_errors": [],
+    "screenshot": "390-mgt-targets.png",
+    "ok": true
+  },
+  {
+    "width": 390,
+    "path": "/mgt/thresholds",
+    "status": 200,
+    "scroll_width": 390,
+    "inner_width": 390,
+    "page_errors": [],
+    "screenshot": "390-mgt-thresholds.png",
+    "ok": true
+  },
+  {
+    "width": 390,
+    "path": "/mgt/issues",
+    "status": 200,
+    "scroll_width": 390,
+    "inner_width": 390,
+    "page_errors": [],
+    "screenshot": "390-mgt-issues.png",
+    "ok": true
+  },
+  {
+    "width": 390,
+    "path": "/mgt/financial-imports",
+    "status": 200,
+    "scroll_width": 390,
+    "inner_width": 390,
+    "page_errors": [],
+    "screenshot": "390-mgt-financial-imports.png",
+    "ok": true
+  },
+  {
+    "width": 390,
+    "path": "/rpt/summary",
+    "status": 200,
+    "scroll_width": 390,
+    "inner_width": 390,
+    "page_errors": [],
+    "screenshot": "390-rpt-summary.png",
+    "ok": true
+  },
+  {
+    "width": 390,
+    "path": "/rpt/orders",
+    "status": 200,
+    "scroll_width": 390,
+    "inner_width": 390,
+    "page_errors": [],
+    "screenshot": "390-rpt-orders.png",
+    "ok": true
+  }
+]

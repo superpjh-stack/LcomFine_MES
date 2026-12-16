@@ -16,7 +16,8 @@ EXPECTED_TABLES = {
     "BAS": "item customer warehouse location",
     "STD": "spec_sheet standard plate plate_usage artwork sample_sheet exception_item",
     "WO": "production_request work_order work_sequence",
-    "MAT": "material_receipt material_lot material_issue material_issue_line product_receipt product_lot",
+    "MAT": "material_receipt material_lot material_receipt_close material_receipt_correction "
+           "material_issue material_issue_line product_receipt product_lot",
     "PRD": "production_daily",
     "INS": "inspection_daily",
     "QC": "incoming_inspection product_inspection",
@@ -40,7 +41,7 @@ def _names(kind: str) -> set[str]:
 
 def test_schema_has_expected_tables():
     want = {t for ts in EXPECTED_TABLES.values() for t in ts.split()}
-    assert len(want) == 54
+    assert len(want) == 56
     tables = _names("BASE TABLE")
     assert want <= tables, f"DB 에 없는 테이블 {sorted(want - tables)}"
     assert tables == want, f"계약 밖 테이블 {sorted(tables - want)}"

@@ -5,8 +5,7 @@
 {# 쿼리 유지 — 기간(period 또는 from/to) · 찾기 · 옛 조건 #}
 {% set base = {} %}{% for k in ("period", "from", "to", "q", "item", "supplier") if f[k] %}{% set _ = base.update({k: f[k]}) %}{% endfor %}
 {% macro href(extra={}, drop=()) %}{% set qd = {} %}{% for k, v in base.items() if k not in drop %}{% set _ = qd.update({k: v}) %}{% endfor %}{% for k, v in extra.items() if v %}{% set _ = qd.update({k: v}) %}{% endfor %}{{ path }}{% if qd %}?{{ qd | urlencode }}{% endif %}{% endmacro %}
-{% set SIGN = {"원자재 입고": "+", "불출": "−", "제품 입고": "+"} %}
-{% set TONE = {"원자재 입고": "in", "불출": "out", "제품 입고": "prod"} %}
+{% set TONE = {"불출": "out", "제품 입고": "prod"} %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
 
@@ -18,7 +17,7 @@
 <div class="hist-kinds">
   <a class="hist-kind{{ ' is-active' if not f.kind }}" href="{{ href() }}"><span>전체</span><b class="num">{{ (counts.values() | sum(attribute='n')) | num }}</b><small>건</small></a>
   {% for k in kinds %}
-  <a class="hist-kind hist-kind--{{ TONE[k] }}{{ ' is-active' if f.kind == k }}" href="{{ href({'kind': k}) }}"><span>{{ k }}</span><b class="num">{{ counts[k].n | num }}</b><small>건{% if counts[k].canceled %} · 취소 {{ counts[k].canceled }}{% endif %}</small></a>
+  <a class="hist-kind hist-kind--{{ TONE.get(k, 'in') }}{{ ' is-active' if f.kind == k }}" href="{{ href({'kind': k}) }}"><span>{{ k }}</span><b class="num">{{ counts[k].n | num }}</b><small>건{% if counts[k].canceled %} · 취소 {{ counts[k].canceled }}{% endif %}</small></a>
   {% endfor %}
 </div>
 
@@ -46,13 +45,13 @@
       <tr class="hist-day"><th colspan="6">{{ r.on_date | dt }} <small class="muted">{{ weekdays[r.on_date.weekday()] }}요일</small></th></tr>
       {% endif %}
       <tr{% if r.canceled %} class="dim"{% endif %}>
-        <td><span class="hist-tag hist-tag--{{ TONE[r.kind] }}">{{ r.kind }}</span>{% if r.canceled %} {{ ui.chip("취소") }}{% endif %}</td>
+        <td><span class="hist-tag hist-tag--{{ TONE.get(r.kind, 'in') }}">{{ r.kind }}</span>{% if r.canceled %} {{ ui.chip("취소") }}{% endif %}</td>
         <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small><code>{{ r.lot_no }}</code></small><small class="muted">{{ r.item_code }}</small></td>
-        <td class="num hist-qty hist-qty--{{ TONE[r.kind] }}">{% if r.canceled %}<s>{% endif %}{{ SIGN[r.kind] }}{{ u.q(r.qty) }}{% if r.canceled %}</s>{% endif %} <small>{{ r.unit or "" }}</small></td>
-        <td class="changed-cell">{% if r.kind == "원자재 입고" %}{{ r.supplier_name }}{% else %}{{ r.product_name or "" }} <small class="muted">지시 {{ r.work_order_no }}</small>{% endif %}</td>
+        <td class="num hist-qty hist-qty--{{ TONE.get(r.kind, 'in') }}">{% if r.canceled %}<s>{% endif %}{{ "−" if r.kind == "불출" else "+" }}{{ u.q(r.qty) }}{% if r.canceled %}</s>{% endif %} <small>{{ r.unit or "" }}</small></td>
+        <td class="changed-cell">{% if r.kind in receipt_tabs %}{{ r.supplier_name }}{% else %}{{ r.product_name or "" }} <small class="muted">지시 {{ r.work_order_no }}</small>{% endif %}</td>
         <td class="changed-cell">{{ r.location_code or "-" }} <small class="muted">{{ r.created_by or "" }}</small></td>
         <td><span class="item-actions hist-actions">
-          {% if r.kind == "원자재 입고" and screen_visible("MAT-010") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-010') }}?q={{ r.lot_no | urlencode }}" aria-label="{{ r.lot_no }} 원자재 입고 보기">입고</a>
+          {% if r.kind in receipt_tabs and screen_visible("MAT-010") %}<a class="btn btn-sm" href="{{ receipt_url(receipt_tabs[r.kind], q=r.lot_no) }}" aria-label="{{ r.lot_no }} {{ r.kind }} 보기">입고</a>
           {% elif r.kind == "불출" and screen_visible("MAT-020") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-020') }}?q={{ r.lot_no | urlencode }}" aria-label="{{ r.lot_no }} 불출 보기">불출</a>
           {% elif r.kind == "제품 입고" and screen_visible("MAT-030") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-030') }}?q={{ r.lot_no | urlencode }}" aria-label="{{ r.lot_no }} 제품 입고 보기">입고</a>{% endif %}
           {% if r.kind == "제품 입고" %}{% if screen_visible("LOT-020") %}<a class="btn btn-sm" href="{{ nav.path_of('LOT-020') }}?product_lot_no={{ r.lot_no | urlencode }}" aria-label="{{ r.lot_no }} 추적">추적</a>{% endif %}

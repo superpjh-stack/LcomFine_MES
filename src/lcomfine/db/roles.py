@@ -22,6 +22,7 @@ from psycopg import sql
 APPEND_ONLY: tuple[str, ...] = (
     "stock_adjust", "shipment_adjust",
     "management_target_version", "financial_fact",
+    "material_receipt_close", "material_receipt_correction",
     "sys_change_log", "sys_access_log",
 )
 

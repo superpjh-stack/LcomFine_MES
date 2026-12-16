@@ -906,8 +906,9 @@
     var form = document.querySelector("form[data-receipt]"); if (!form) return;
     var bar = document.querySelector("form[data-receipt-scan]"), input = bar.querySelector("[data-scan]"), msg = bar.querySelector("[data-receipt-msg]");
     var body = form.querySelector("[data-receipt-rows]"), tpl = form.querySelector("[data-receipt-template]");
-    var key = uiPrefix + "receipt:" + uiUser, current = null, place = "";
-    var head = ["supplier_name", "received_on", "note"], cells = ["item_id", "qty", "supplier_lot_no", "location_id"];
+    var kind = form.elements.receipt_kind.value;
+    var key = uiPrefix + "receipt:" + uiUser + (kind === "raw" ? "" : ":" + kind), current = null, place = "";
+    var head = ["supplier_name", "received_on", "note"], cells = ["item_id", "qty", "supplier_lot_no", "location_id", "unit_price"];
     function field(row, name) { return row.querySelector("[name=" + name + "]"); }
     function say(text, kind) { msg.textContent = text; msg.className = "receipt-msg" + (kind ? " is-" + kind : ""); }
     function pick(row) { current = row; Array.prototype.forEach.call(body.children, function (r) { r.classList.toggle("is-current", r === row); }); }

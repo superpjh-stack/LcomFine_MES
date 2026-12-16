@@ -36,6 +36,7 @@ RUN uv sync --frozen --no-dev
 
 RUN useradd --system --home-dir /app --shell /usr/sbin/nologin lcomfine \
  && mkdir -p /app/backups \
+ && chmod -R a+rX /app/src /app/contracts /app/tools \
  && chown -R lcomfine /app/backups
 USER lcomfine
 

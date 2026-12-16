@@ -1,0 +1,14 @@
+{
+  "offline": true,
+  "gate_filters": "24 / 22 / 2 passed",
+  "search": "passed",
+  "capture_dialog": "passed",
+  "embedded_download": "byte match",
+  "mobile_width": {
+    "viewport": 390,
+    "document": 390
+  },
+  "print_all_rows": "passed",
+  "javascript_errors": [],
+  "external_requests": 0
+}

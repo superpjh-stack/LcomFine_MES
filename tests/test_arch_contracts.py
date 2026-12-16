@@ -43,13 +43,14 @@ def test_function_list_covers_every_screen_by_expansion_rule():
     # 예외 문구는 정해진 화면에만
     exc = sorted({f.screen_id for f in contracts.functions() if "수정 없음" in f.contract})
     assert exc == ["COL-010", "INV-030"]
-    # 유형 예외는 정확히 둘 — 반품·정정 (D-515) · 알림 처리 (D-511). 질의 실행은 D-529 로 없앴다
+    # 등록 화면의 월마감, 출하의 반품·정정, 내 업무의 알림 처리.
     kind_exc = sorted(f.id for f in contracts.functions() if "유형 예외" in f.contract)
-    assert kind_exc == ["F-HOME-022", "F-SHP-023"]
+    assert kind_exc == ["F-HOME-022", "F-MAT-014", "F-SHP-023"]
     assert [(f.kind, f.api) for f in map(contracts.function, kind_exc)] == [
-        ("처리", "POST /home/notifications/{id}/handle"), ("처리", "POST /shp/confirm/{id}/adjust")]
+        ("처리", "POST /home/notifications/{id}/handle"), ("처리", "POST /mat/receipts/month-close"),
+        ("처리", "POST /shp/confirm/{id}/adjust")]
     total = sum(len(EXPANSION[s["type"]]) for s in screens) - len(exc) + len(kind_exc)
-    assert len(contracts.functions()) == total == 149
+    assert len(contracts.functions()) == total == 150
 
 
 def test_function_ids_unique_and_api_prefix_matches_nav_path():

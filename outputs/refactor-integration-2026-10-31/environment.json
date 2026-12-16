@@ -1,0 +1,7 @@
+{
+  "python": "3.12.13",
+  "postgresql": "17.10 (Homebrew)",
+  "git_head": "805ede93f0d17fceab0fbd224f9e0bd4670d806f",
+  "docker_server": "29.8.0",
+  "validation_mode": "temporary database clone + isolated Docker project; uncommitted working tree"
+}

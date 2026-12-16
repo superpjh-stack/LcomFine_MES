@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% macro amount(value, unpriced) -%}
+{% if value is none %}미입력{% else %}{{ (value | num(6)).rstrip('0').rstrip('.') }}{% endif %}
+{% if unpriced %}<small class="muted">단가 미입력 {{ unpriced }} LOT</small>{% endif %}
+{%- endmacro %}
+{% block body %}
+{{ ui.screen_head("마감 변경이력") }}
+{% include "mat/_receipt_tabs.html" %}
+
+<section class="panel panel--grid">
+  {% if receipt %}<h2>입고 #{{ receipt }} 변경이력 <a class="btn btn-sm" href="{{ receipt_url('corrections') }}">전체 이력</a></h2>{% endif %}
+  {% if rows %}
+  <div class="grid-wrap"><table class="grid item-grid">
+    <thead><tr><th>입고</th><th>변경자 · 변경일시</th><th>변경 내용</th><th>변경 사유</th><th class="num">변경 전 금액 (원)</th><th class="num">변경 후 금액 (원)</th></tr></thead>
+    <tbody>{% for r in rows %}
+      <tr>
+        <td><a href="{{ receipt_url(r.receipt_kind, receipt=r.receipt_id, from_corrections=1) }}">{{ receipt_kinds[r.receipt_kind] }} #{{ r.receipt_id }}</a></td>
+        <td class="changed-cell">{{ r.changed_by }} <small>{{ r.changed_at | dt("%Y-%m-%d %H:%M:%S %z") }}</small></td>
+        <td><ul>{% for change in r.changes %}<li><strong>{{ change.field }}</strong> {{ change.before if change.before is not none else "미입력" }} → {{ change.after if change.after is not none else "미입력" }}</li>{% endfor %}</ul></td>
+        <td>{{ r.reason }}</td>
+        <td class="num">{{ amount(r.before_amount, r.before_unpriced) }}</td>
+        <td class="num">{{ amount(r.after_amount, r.after_unpriced) }}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% if next_before %}<a class="btn" href="{{ receipt_url('corrections', before=next_before, receipt=receipt) }}">이전 기록 더 보기</a>{% endif %}
+  {% else %}{{ ui.empty("마감 후 변경된 입고가 없습니다.") }}{% endif %}
+</section>
+{% endblock %}
