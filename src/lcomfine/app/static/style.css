@@ -2710,3 +2710,98 @@ html:has(#daily-form) { scroll-padding-top:170px; }
 .plate-return { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 .plate-return input[type="date"] { width: 9.5em; }
 .plate-return input[type="text"] { width: 9em; }
+
+/* 메뉴 즐겨찾기 */
+.side .side-entry { display: grid; grid-template-columns: minmax(0, 1fr) 34px; align-items: center; }
+.side .side-entry a { word-break: keep-all; overflow-wrap: anywhere; }
+.side-pin {
+  width: 34px; height: 34px; border: 0; border-radius: var(--r);
+  background: transparent; color: var(--muted); font-size: 19px; cursor: pointer;
+}
+.side-pin:hover, .side-pin:focus-visible { background: var(--brand-soft); color: var(--brand); }
+.side-pin[aria-pressed="true"] { color: var(--brand); }
+.side-pins { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.side .side-pins ul { margin: 0; padding: 0; border: none; }
+@media (pointer: coarse) {
+  .side .side-entry { grid-template-columns: minmax(0, 1fr) 44px; }
+  .side-pin { width: 44px; height: 44px; }
+  .side li a, .side__menu-title button, .dash-tabs a { min-height: 44px; }
+}
+
+/* 업무 입력과 목록 탐색 */
+.todo__main mark { background: var(--warn-soft); color: var(--warn); border-radius: 3px; }
+.todo:focus-within, .grid tbody tr:focus-within > td { box-shadow: inset 0 -2px var(--brand); }
+main .field:focus-within > span:first-child { color: var(--brand); }
+main .field :is(input,textarea,select):user-invalid { border-color: var(--bad); background: var(--bad-soft); }
+main .field input[readonly] { background: var(--surface-subtle); color: var(--muted); }
+main .field :is(input[inputmode="decimal"],input[type="number"]) { font-variant-numeric: tabular-nums; }
+.field-find {
+  margin-inline-start: 8px; padding: 1px 7px; font: inherit; font-size: 12px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--brand);
+  cursor: pointer; border-radius: 6px;
+}
+.field-find:hover, .field-find:focus-visible { background: var(--brand-soft); }
+.field:has(select:disabled) .field-find { display: none; }
+.option-picker {
+  box-sizing: border-box; width: min(92vw, 500px); max-height: 85dvh; padding: 18px;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg); border-radius: var(--r-xl); margin: auto;
+}
+.option-picker[open] { display: grid; grid-template-rows: auto auto auto minmax(0,1fr); gap: 12px; }
+.option-picker::backdrop { background: rgb(10 16 30 / .48); }
+.option-picker header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.option-picker input { width: 100%; min-width: 0; height: 42px; }
+.option-results { overflow: auto; max-height: 52dvh; overscroll-behavior: contain; }
+.option-results button {
+  display: block; text-align: start; width: 100%; font: inherit; color: var(--ink);
+  cursor: pointer; padding: 11px; border: 0; border-bottom: 1px solid var(--line);
+  background: transparent; overflow-wrap: anywhere;
+}
+.option-results button[aria-current] { color: var(--brand); background: var(--brand-soft); font-weight: 700; }
+.option-results button[aria-current]::before { content: "✓ "; }
+.option-results button:hover, .option-results button:focus-visible { background: var(--hover); outline-offset: -2px; }
+.field-count, .option-picker small, .quantity-hint { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.field-count { display: block; text-align: right; }
+.field-count.at-limit, .quantity-hint.over { color: var(--bad); font-weight: 700; }
+.date-presets { flex-wrap: wrap; }
+.grid thead th[tabindex]:focus-visible { outline: 2px solid var(--brand); outline-offset: -3px; }
+.grid thead th[tabindex]:not([data-sort]):hover::after { content: " ↕"; color: var(--brand); }
+.grid-wrap > .pager { position: sticky; left: 0; flex-wrap: wrap; }
+.grid-shift, .chart-reader { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.grid-shift { justify-content: flex-end; margin-block: 4px; }
+.grid-shift[hidden], .grid-wrap > .pager[hidden] { display: none; }
+.grid-shift button, .chart-reader button {
+  flex: none; border: 1px solid var(--line); border-radius: var(--r);
+  min-width: 36px; min-height: 32px; background: var(--surface); color: var(--ink);
+  cursor: pointer; font-size: 17px; line-height: 1;
+}
+.grid-shift button:disabled { opacity: .4; cursor: default; }
+.grid-shift button:enabled:hover, .chart-reader button:hover { background: var(--brand-soft); color: var(--brand); }
+.chart-reader { justify-content: space-between; padding: 6px; border-radius: var(--r); background: var(--surface-subtle); }
+.chart-reader span { color: var(--ink); text-align: center; font-weight: 500; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.viz-panel svg :is(rect,circle):has(title) { cursor: pointer; }
+.viz-panel rect.chart-current { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.viz-panel .viz__hit.chart-current { fill: var(--brand); fill-opacity: .09; }
+.viz-panel circle.chart-current { filter: drop-shadow(0 0 1px var(--ink)); }
+@media (max-width: 700px) {
+  .grid-wrap > .pager { padding: 8px 4px; gap: 5px; justify-content: center; }
+  .grid-wrap > .pager .pg-info { order: -1; width: 100%; text-align: center; }
+  .grid-shift button, .chart-reader button, .grid-wrap > .pager button, .date-presets .btn { min-height: 40px; min-width: 40px; }
+  main .filters .field :is(input,select), main .form-grid .field :is(input,select), main .judge-form :is(input,select) { min-height: 40px; font-size: 16px; }
+  main .filters__go { flex-wrap: wrap; }
+}
+@media print {
+  .chart-reader, .grid-shift, .field-find, .field-count, .quantity-hint { display: none !important; }
+}
+.stage-bar { grid-template-columns: 30px 90px minmax(44px,auto) minmax(44px,auto); }
+.stage-rate { font-weight: 600; color: var(--muted); }
+.stage-bar.is-done .stage-rate { color: var(--ok); }
+.lr-bars small { display: block; color: var(--muted); font-size: 12px; }
+.lr-grid .lr-bar--loss {
+  background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgb(0 0 0 / .28) 3px 5px);
+}
+.flow__mini [aria-current="step"] { font-weight: 700; }
+.flow__mini [aria-current="step"]::before { content: "현재 "; }
+@media (max-width: 700px) {
+  .stage-bar { grid-template-columns: 30px minmax(32px,1fr) auto auto; }
+}

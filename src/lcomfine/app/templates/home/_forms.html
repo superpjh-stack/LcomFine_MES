@@ -4,7 +4,7 @@
 
 {% macro input(name, label, value="", type="text", required=false, readonly=false, placeholder="", step="") -%}
 <label class="field"><span>{{ label }}{% if required %} <b aria-hidden="true">*</b>{% endif %}</span>
-  <input type="{{ type }}" name="{{ name }}" value="{{ value if value is not none else '' }}"{% if required %} required{% endif %}{% if readonly %} readonly{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if step %} step="{{ step }}"{% endif %}>
+  <input type="{{ type }}" name="{{ name }}"{% if type == "password" %} autocomplete="new-password"{% elif type == "number" and step %} inputmode="{{ 'decimal' if '.' in step or step == 'any' else 'numeric' }}"{% endif %} value="{{ value if value is not none else '' }}"{% if required %} required{% endif %}{% if readonly %} readonly{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if step %} step="{{ step }}"{% endif %}>
 </label>
 {%- endmacro %}
 

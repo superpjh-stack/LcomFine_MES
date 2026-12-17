@@ -47,7 +47,9 @@
         <td class="num"><strong class="{{ 'prd-loss' if r.defect_qty and r.defect_qty > 0 }}">{{ u.q(r.defect_qty) }}</strong></td>
         <td class="changed-cell">{% for t in r.types[:2] %}<span class="chip chip--warn" title="{{ t.code }}">{{ t.name }} {{ u.q(t.qty) }}</span> {% else %}<span class="muted">-</span>{% endfor %}{% if r.types | length > 2 %}<small class="muted">외 {{ r.types | length - 2 }}</small>{% endif %}</td>
         <td class="lr-bars" aria-hidden="true">
+          <small>지시</small>
           <span class="lr-bar"><i class="lr-bar--order" style="flex-grow:{{ r.order_qty or 0 }}"></i><i style="flex-grow:{{ r.scale - (r.order_qty or 0) }}"></i></span>
+          <small>양품·불량</small>
           <span class="lr-bar"><i class="lr-bar--good" style="flex-grow:{{ (r.inspected_qty or 0) - (r.defect_qty or 0) }}"></i><i class="lr-bar--loss" style="flex-grow:{{ r.defect_qty or 0 }}"></i><i style="flex-grow:{{ r.scale - (r.inspected_qty or 0) }}"></i></span>
         </td>
         <td>{{ ui.undecided(decision, "검사 로스율 산식") }}</td>

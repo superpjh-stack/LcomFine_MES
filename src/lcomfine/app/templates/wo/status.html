@@ -11,7 +11,13 @@
 <a class="status-pill{{ ' is-active' if on }}" href="{{ path }}{% if query %}?{{ query | urlencode }}{% endif %}"{% if on %} aria-current="true"{% endif %}>{{ label }} <b class="num">{{ n | num }}</b></a>
 {% endmacro %}
 {% macro bar(label, done, total) %}
-<span class="stage-bar{{ ' is-done' if done >= total }}"><span>{{ label }}</span><progress max="100" value="{{ [(done / total * 100) | int, 100] | min }}" aria-label="{{ label }}"></progress><span class="num">{{ u.q(done) }}</span></span>
+{% set pct = (done / total * 100) | int if total else none %}
+<span class="stage-bar{{ ' is-done' if total and done >= total }}">
+  <span>{{ label }}</span>
+  <progress max="100" value="{{ [pct or 0, 100] | min }}" aria-label="{{ label }}" aria-valuetext="{{ u.q(done) }} / {{ u.q(total) }}"></progress>
+  <span class="num">{{ u.q(done) }}</span>
+  <span class="stage-rate num">{{ (pct ~ '%') if pct is not none else '—' }}</span>
+</span>
 {% endmacro %}
 {% macro go(sid, label, query="") %}{% if screen_visible(sid) %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of(sid) }}{{ query }}">{{ label }}</a>{% endif %}{% endmacro %}
 {% block body %}

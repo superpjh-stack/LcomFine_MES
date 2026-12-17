@@ -46,7 +46,9 @@
         <td class="num">{{ u.q(r.good_qty) }}</td>
         <td class="num"><strong class="{{ 'prd-loss' if r.loss_qty and r.loss_qty > 0 }}">{{ u.q(r.loss_qty) }}</strong></td>
         <td class="lr-bars" aria-hidden="true">
+          <small>지시</small>
           <span class="lr-bar"><i class="lr-bar--order" style="flex-grow:{{ r.order_qty or 0 }}"></i><i style="flex-grow:{{ r.scale - (r.order_qty or 0) }}"></i></span>
+          <small>양품·로스</small>
           <span class="lr-bar"><i class="lr-bar--good" style="flex-grow:{{ r.good_qty or 0 }}"></i><i class="lr-bar--loss" style="flex-grow:{{ r.loss_qty or 0 }}"></i><i style="flex-grow:{{ [r.scale - (r.good_qty or 0) - (r.loss_qty or 0), 0] | max }}"></i></span>
         </td>
         <td>{{ ui.undecided(decision, "생산 로스율 산식") }}</td>

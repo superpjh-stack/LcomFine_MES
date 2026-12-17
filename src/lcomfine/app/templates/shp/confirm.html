@@ -7,7 +7,7 @@
 {{ ui.screen_head(screen.name) }}
 
 <form class="filters" method="get" role="search" aria-label="출하 번호 직접 입력 조회">
-  <label class="field field--grow"><span>출하 번호 입력</span><input type="search" name="no" value="{{ form.no }}" placeholder="출하 번호를 직접 입력하세요" autofocus></label>
+  <label class="field field--grow"><span>출하 번호 입력</span><input type="search" name="no" autocapitalize="off" spellcheck="false" enterkeyhint="search" value="{{ form.no }}" placeholder="출하 번호를 직접 입력하세요" autofocus></label>
   {% if readiness %}<input type="hidden" name="readiness" value="{{ readiness }}">{% endif %}
   <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.no %}<a class="btn btn-ghost" href="{{ nav.path_of('SHP-020') }}">초기화</a>{% endif %}</div>
 </form>

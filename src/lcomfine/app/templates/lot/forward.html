@@ -9,7 +9,7 @@
   <h2>원자재 LOT으로 이후 이력 찾기</h2>
   <p class="muted" id="trace-help">원자재 LOT 번호를 입력하거나 스캔하세요. 불출·작업지시·제품 LOT·출하로 이어지는 연결 이력을 확인합니다.</p>
   <form class="filters" method="get" role="search" aria-label="추적 조건">
-    <label class="field field--grow"><span>원자재 LOT 번호 (필수)</span><input name="lot_no" value="{{ f.lot_no }}" required data-scan autofocus placeholder="원자재 LOT 번호 입력" aria-describedby="trace-help{% if error %} trace-error{% endif %}"{% if error %} aria-invalid="true"{% endif %}></label>
+    <label class="field field--grow"><span>원자재 LOT 번호 (필수)</span><input autocapitalize="off" spellcheck="false" autocomplete="off" enterkeyhint="search" name="lot_no" value="{{ f.lot_no }}" required data-scan autofocus placeholder="원자재 LOT 번호 입력" aria-describedby="trace-help{% if error %} trace-error{% endif %}"{% if error %} aria-invalid="true"{% endif %}></label>
     <div class="filters__go"><button type="submit" class="btn btn-primary">이력 추적</button><a class="btn btn-ghost" href="{{ nav.path_of('LOT-010') }}">초기화</a></div>
   </form>
   {% if error %}<div class="alert alert--bad" role="alert" id="trace-error"><strong>{{ error }}</strong><p>원자재 LOT 번호인지 확인해 주세요. 제품 LOT이나 출하 번호로 찾으려면 {% if screen_visible('LOT-020') %}<a href="{{ nav.path_of('LOT-020') }}">역방향 추적</a>{% else %}역방향 추적 화면{% endif %}을 이용하세요.</p></div>{% endif %}

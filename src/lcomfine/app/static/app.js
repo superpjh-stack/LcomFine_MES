@@ -208,23 +208,48 @@
       return !r.querySelector(".empty") && r.dataset.filtered !== "true";
     });
   }
+  var collator = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
+  function compareCells(x, y) {
+    var number = /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?%?$/;
+    if (number.test(x) && number.test(y)) {
+      return Number(x.replace(/[,%]/g, "")) - Number(y.replace(/[,%]/g, ""));
+    }
+    return collator.compare(x, y);
+  }
   document.querySelectorAll("table.grid:not(.plain) thead th").forEach(function (th) {
+    var table = th.closest("table"), tbody = table.tBodies[0];
+    if (!tbody || table.tHead.rows.length !== 1 || th.colSpan !== 1 ||
+        th.querySelector("input, button, a, select") || !th.textContent.trim()) return;
+    var idx = th.cellIndex;
+    if (/^(작업|관리|선택|수정|삭제)$/.test(th.textContent.trim()) ||
+        (tbody.rows.length && tbody.rows[0].cells[idx] && tbody.rows[0].cells[idx].classList.contains("lr-bars"))) return;
+    th.tabIndex = 0;
+    th.title = th.title || "클릭 또는 Enter로 정렬";
+    th.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        th.click();
+      }
+    });
     th.addEventListener("click", function () {
-      var table = th.closest("table"), tbody = table.tBodies[0];
-      if (!tbody) return;
-      var idx = Array.prototype.indexOf.call(th.parentElement.cells, th);
       var asc = th.dataset.sort !== "asc";
-      table.querySelectorAll("thead th").forEach(function (o) { delete o.dataset.sort; });
-      th.dataset.sort = asc ? "asc" : "desc";
-      var rows = dataRows(table);
-      rows.sort(function (a, b) {
-        var x = (a.cells[idx] ? a.cells[idx].textContent : "").trim();
-        var y = (b.cells[idx] ? b.cells[idx].textContent : "").trim();
-        var nx = parseFloat(x.replace(/[, ]/g, "")), ny = parseFloat(y.replace(/[, ]/g, ""));
-        var cmp = (!isNaN(nx) && !isNaN(ny)) ? nx - ny : x.localeCompare(y, "ko");
-        return asc ? cmp : -cmp;
+      table.querySelectorAll("thead th").forEach(function (o) {
+        delete o.dataset.sort;
+        o.removeAttribute("aria-sort");
       });
-      rows.forEach(function (r) { tbody.appendChild(r); });
+      th.dataset.sort = asc ? "asc" : "desc";
+      th.setAttribute("aria-sort", asc ? "ascending" : "descending");
+      var rows = dataRows(table).map(function (row) {
+        var cell = row.cells[idx];
+        var primary = cell && cell.classList.contains("num") && cell.firstChild;
+        var value = primary && primary.nodeType === 3 && primary.textContent.trim() ?
+          primary.textContent : cell ? cell.textContent : "";
+        return { row: row, value: value.trim() };
+      });
+      rows.sort(function (a, b) {
+        return (asc ? 1 : -1) * compareCells(a.value, b.value);
+      });
+      rows.forEach(function (item) { tbody.appendChild(item.row); });
       table.dataset.page = "1";
       if (!table.closest(".data-table")) applyPage(table);
     });
@@ -242,11 +267,20 @@
     if (!bar || !bar.classList.contains("pager")) {
       bar = document.createElement("div"); bar.className = "pager";
       table.parentNode.insertBefore(bar, table.nextSibling);
-      bar.innerHTML = '<button type="button" class="btn btn-sm" data-pg="prev">이전</button>' +
-        '<span class="pg-info"></span>' +
-        '<button type="button" class="btn btn-sm" data-pg="next">다음</button>';
+      bar.innerHTML = '<button type="button" class="btn btn-sm" data-pg="first" aria-label="첫 페이지">«</button>' +
+        '<button type="button" class="btn btn-sm" data-pg="prev">이전</button>' +
+        '<span class="pg-info" aria-live="polite"></span>' +
+        '<button type="button" class="btn btn-sm" data-pg="next">다음</button>' +
+        '<button type="button" class="btn btn-sm" data-pg="last" aria-label="마지막 페이지">»</button>';
     }
     bar.hidden = total <= PAGE;
+    var first = bar.querySelector('[data-pg="first"]'), last = bar.querySelector('[data-pg="last"]');
+    if (first && last) {
+      first.disabled = cur <= 1;
+      last.disabled = cur >= pages;
+      first.onclick = function () { table.dataset.page = "1"; applyPage(table); };
+      last.onclick = function () { table.dataset.page = String(pages); applyPage(table); };
+    }
     bar.querySelector(".pg-info").textContent = total ? (cur + " / " + pages + " 쪽 · " + total + "행") : "";
     bar.querySelector('[data-pg="prev"]').disabled = cur <= 1;
     bar.querySelector('[data-pg="next"]').disabled = cur >= pages;
@@ -257,6 +291,75 @@
   document.querySelectorAll("table.grid:not(.plain)").forEach(function (t) { if (!t.closest(".data-table")) applyPage(t); });
 
   restoreGridState();
+
+  // 표 바깥에 이동 버튼을 두어 오른쪽 끝에서도 왼쪽으로 돌아올 수 있다.
+  if (window.ResizeObserver) {
+    document.querySelectorAll("main .grid-wrap").forEach(function (wrap) {
+      var table = wrap.querySelector(":scope > table.grid");
+      if (!table) return;
+      var nav = document.createElement("div");
+      nav.className = "grid-shift";
+      nav.hidden = true;
+      nav.innerHTML = '<button type="button" aria-label="표 왼쪽으로 이동">←</button>' +
+        '<span>가로 이동</span><button type="button" aria-label="표 오른쪽으로 이동">→</button>';
+      var left = nav.firstChild, right = nav.lastChild;
+      function update() {
+        var max = wrap.scrollWidth - wrap.clientWidth;
+        nav.hidden = !wrap.clientWidth || max <= 2;
+        left.disabled = wrap.scrollLeft <= 1;
+        right.disabled = wrap.scrollLeft >= max - 1;
+      }
+      left.onclick = function () { wrap.scrollLeft -= wrap.clientWidth * 0.75; };
+      right.onclick = function () { wrap.scrollLeft += wrap.clientWidth * 0.75; };
+      wrap.before(nav);
+      wrap.addEventListener("scroll", update, { passive: true });
+      var observer = new ResizeObserver(update);
+      observer.observe(wrap);
+      observer.observe(table);
+    });
+  }
+
+  // SVG 원본 제목을 그대로 읽어 작은 조각과 0인 값도 키보드로 확인한다.
+  document.querySelectorAll("main .viz-panel").forEach(function (panel) {
+    var titles = Array.from(panel.querySelectorAll("svg title"));
+    if (!titles.length) return;
+    var readout = document.createElement("div");
+    readout.className = "chart-reader";
+    readout.innerHTML = '<button type="button" aria-label="이전 데이터">‹</button>' +
+      '<span role="status"></span><button type="button" aria-label="다음 데이터">›</button>';
+    var index = -1;
+    function show(next) {
+      if (index >= 0) titles[index].parentElement.classList.remove("chart-current");
+      index = (next + titles.length) % titles.length;
+      titles[index].parentElement.classList.add("chart-current");
+      readout.querySelector("span").textContent = (index + 1) + " / " + titles.length + "　" + titles[index].textContent;
+    }
+    titles.forEach(function (title, i) {
+      title.parentElement.addEventListener("click", function () { show(i); });
+    });
+    readout.firstChild.onclick = function () { show(index < 0 ? titles.length - 1 : index - 1); };
+    readout.lastChild.onclick = function () { show(index + 1); };
+    readout.querySelector("span").textContent = titles.length + "개 값 · 차트나 화살표를 눌러 확인";
+    var details = panel.querySelector(":scope > .data-table");
+    panel.insertBefore(readout, details);
+  });
+
+  // 홈 검색 결과에서 일치한 문자열만 강조하고 원래 링크와 마크업은 유지한다.
+  var workQuery = document.querySelector('.work-search input[name="q"]');
+  if (workQuery && workQuery.value.trim()) {
+    var query = workQuery.value.trim();
+    document.querySelectorAll(".todo__main strong, .todo__main .muted").forEach(function (el) {
+      if (el.childElementCount) return;
+      var value = el.textContent;
+      var pos = value.toLowerCase().indexOf(query.toLowerCase());
+      if (pos < 0) return;
+      var mark = document.createElement("mark");
+      mark.textContent = value.slice(pos, pos + query.length);
+      el.replaceChildren(value.slice(0, pos), mark, value.slice(pos + query.length));
+    });
+  }
+
+
 
   /* 홈 수주 진행보드 — 전체 페이지를 흔들지 않고 보드 조각만 30초마다 갱신한다.
      탭이 백그라운드일 때는 요청을 멈추고, 다시 돌아오면 즉시 한 번 확인한다. */
@@ -510,12 +613,106 @@
     } catch (e) { console.warn("알림 파싱 실패", e); }
   }
 
+  // 서버가 내려준 권한별 링크만 사용하고 브라우저에는 화면 코드만 저장한다.
+  var firstBundle = document.querySelector("#side-menu .side__bundle");
+  if (firstBundle && document.body.dataset.uiUser) {
+    var pinKey = "mes-pins:" + document.body.dataset.uiUser;
+    var pins = new Set();
+    try {
+      var storedPins = JSON.parse(localStorage.getItem(pinKey));
+      if (Array.isArray(storedPins)) pins = new Set(storedPins);
+    } catch (err) { console.warn("즐겨찾기 읽기 실패", err); }
+    var pinned = document.createElement("section");
+    pinned.className = "side-pins";
+    pinned.innerHTML = '<h2 class="side__bundle-title">즐겨찾기</h2><ul></ul>';
+    firstBundle.before(pinned);
+    var pinList = pinned.querySelector("ul");
+    var links = document.querySelectorAll("#side-menu a[data-screen]");
+    function renderPins() {
+      pinList.replaceChildren();
+      links.forEach(function (link) {
+        var active = pins.has(link.dataset.screen);
+        var button = link.nextElementSibling;
+        button.setAttribute("aria-pressed", String(active));
+        button.textContent = active ? "★" : "☆";
+        button.title = active ? "즐겨찾기 해제" : "즐겨찾기 추가";
+        if (!active) return;
+        var copy = link.cloneNode(true);
+        copy.removeAttribute("data-screen");
+        var item = document.createElement("li");
+        item.append(copy);
+        pinList.append(item);
+      });
+      pinned.hidden = !pinList.childElementCount;
+    }
+    links.forEach(function (link) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "side-pin";
+      button.setAttribute("aria-label", link.textContent.trim() + " 즐겨찾기");
+      link.parentElement.classList.add("side-entry");
+      link.after(button);
+      button.addEventListener("click", function () {
+        var code = link.dataset.screen;
+        if (pins.has(code)) pins.delete(code);
+        else pins.add(code);
+        var before = button.getBoundingClientRect().top;
+        renderPins();
+        side.scrollTop += button.getBoundingClientRect().top - before;
+        try { localStorage.setItem(pinKey, JSON.stringify(Array.from(pins))); }
+        catch (err) { button.title = "현재 화면에서만 적용됩니다"; }
+      });
+    });
+    renderPins();
+  }
+
+  // 좁은 화면에서 선택한 탭을 보이게 하되 본문 스크롤 위치는 유지한다.
+  function revealCurrentTab() {
+    var tab = document.querySelector('.dash-tabs a[aria-current="page"]');
+    if (!tab) return;
+    var rail = tab.parentElement;
+    var offset = tab.getBoundingClientRect().left - rail.getBoundingClientRect().left;
+    if (offset < 0 || offset + tab.offsetWidth > rail.clientWidth) {
+      rail.scrollLeft += offset - Math.max(0, (rail.clientWidth - tab.offsetWidth) / 2);
+    }
+  }
+  revealCurrentTab();
+  window.addEventListener("resize", revealCurrentTab);
+
   /* 빠른 화면 이동 (Command Palette · Ctrl+K / ⌘K) — 현재 사용자의 좌측 메뉴(#side-menu)와 상단 주 메뉴에서 항목을 읽어 즉시 검색·이동 */
   if (cmdLayer) {
     var cmdInput = document.getElementById("cmd-input");
     var cmdList = document.getElementById("cmd-list");
     var cmdItems = [];
     var cmdIdx = 0;
+
+    // 화면 정식 명칭 외에 작업자가 사용하는 업무 용어도 검색한다.
+    var keywords = {
+      "HOME-010": "할일 업무함 대기", "HOME-020": "미확인 읽지않음", "HOME-030": "알림수신 구독",
+      "BAS-010": "상품 제품 자재코드", "BAS-020": "고객사 공급처 업체", "BAS-030": "보관장소 로케이션",
+      "STD-010": "스펙 규격", "STD-020": "인쇄표준", "STD-030": "인쇄판", "STD-040": "디자인",
+      "STD-050": "샘플 견본출력", "STD-060": "예외품목",
+      "WO-010": "수주 주문접수", "WO-020": "작업지시서 출력", "WO-030": "작업순서 일정", "WO-040": "진척 진행률",
+      "MAT-010": "원료 자재입고", "MAT-020": "자재출고", "MAT-030": "완제품입고", "MAT-040": "수불내역",
+      "PRD-010": "생산실적 입력", "PRD-020": "생산인쇄", "PRD-030": "생산실적 조회", "PRD-040": "생산손실 loss",
+      "INS-010": "검사실적 입력", "INS-020": "검사인쇄", "INS-030": "검사실적 조회", "INS-040": "검사손실 loss",
+      "QC-010": "수입검사", "QC-020": "합격 불합격", "QC-030": "판정내역",
+      "INV-010": "로트 잔량 가용재고", "INV-020": "창고이동 이고", "INV-030": "재고조사 차이",
+      "SHP-010": "출고요청", "SHP-020": "출고처리", "SHP-030": "출고내역",
+      "COL-010": "입금자료 등록", "COL-020": "업로드내역", "COL-030": "고객사연결", "COL-040": "입금조회",
+      "COL-050": "외상 매출채권", "COL-060": "연체 aging", "COL-070": "출하대금",
+      "TRK-010": "수주진척", "TRK-020": "지연 납품일", "TRK-030": "고객사조회",
+      "LOT-010": "로트 원자재부터 출하처", "LOT-020": "로트 제품부터 원자재찾기",
+      "PRP-010": "설비가동", "PRP-020": "설비통계", "PRP-030": "완료실적",
+      "RPT-080": "종합지표 kpi", "RPT-010": "주문통계", "RPT-020": "생산통계", "RPT-030": "불량통계",
+      "RPT-040": "재고통계", "RPT-050": "출고통계", "RPT-060": "입금통계", "RPT-070": "수주진척",
+      "MGT-010": "kpi 목표치", "MGT-020": "임계값", "MGT-030": "리스크 대응", "MGT-040": "재무자료등록",
+      "DOC-010": "sso 문서함 새창", "DOC-020": "계정연결",
+      "SYS-010": "계정관리", "SYS-020": "접근권한", "SYS-030": "코드관리", "SYS-040": "기록 감사"
+    };
+    function searchKey(value) {
+      return value.toLowerCase().replace(/[\s·-]/g, "");
+    }
 
     function collectCmdItems() {
       var list = [];
@@ -541,13 +738,12 @@
 
     function renderCmdList(q) {
       if (!cmdItems.length) cmdItems = collectCmdItems();
-      var term = (q || "").trim().toLowerCase();
+      var terms = (q || "").trim().toLowerCase().split(/\s+/).map(searchKey);
       var filtered = cmdItems.filter(function (it) {
-        if (!term) return true;
-        return it.title.toLowerCase().indexOf(term) !== -1 ||
-               it.group.toLowerCase().indexOf(term) !== -1 ||
-               it.code.toLowerCase().indexOf(term) !== -1;
+        var key = searchKey(it.group + it.title + it.code + (keywords[it.code] || ""));
+        return terms.every(function (term) { return key.includes(term); });
       });
+      cmdList.scrollTop = 0;
       cmdList.innerHTML = "";
       if (!filtered.length) {
         var emptyLi = document.createElement("li");
@@ -563,7 +759,7 @@
         li.setAttribute("role", "option");
         li.setAttribute("aria-selected", idx === cmdIdx ? "true" : "false");
         li.innerHTML = '<span class="cmd-item__group">' + it.group + '</span>' +
-          '<strong class="cmd-item__title">' + it.title + '</strong>' +
+          '<strong class="cmd-item__title">' + it.title + (it.external ? ' ↗ (새 창)' : '') + '</strong>' +
           (it.code ? '<code class="cmd-item__code">' + it.code + '</code>' : "");
         li.addEventListener("mouseenter", function () {
           cmdIdx = idx;
@@ -613,12 +809,13 @@
       });
     }
     document.addEventListener("keydown", function (e) {
+      if (document.querySelector("dialog[open]")) return;
       if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
         e.preventDefault();
         if (cmdLayer.hidden) openCmd(); else closeCmd();
         return;
       }
-      if (cmdLayer.hidden) return;
+      if (cmdLayer.hidden || e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") { e.preventDefault(); closeCmd(); return; }
       var rows = cmdList.querySelectorAll(".cmd-item");
       if (!rows.length) return;
@@ -637,6 +834,115 @@
     });
   }
 
+  // 긴 목록도 기존 select를 단일 입력값으로 유지한다.
+  function openPicker(select, label) {
+    var dialog = document.createElement("dialog");
+    dialog.className = "option-picker";
+    dialog.setAttribute("aria-label", label + " 선택");
+    dialog.innerHTML = '<header><strong></strong><button type="button" class="btn btn-sm">닫기</button></header>' +
+      '<input type="search" aria-label="선택 항목 검색" placeholder="이름이나 코드로 검색" autofocus>' +
+      '<small role="status"></small><div class="option-results"></div>';
+    dialog.querySelector("strong").textContent = label;
+    dialog.querySelector("button").onclick = function () { dialog.close(); };
+    var input = dialog.querySelector("input");
+    var results = dialog.querySelector(".option-results");
+    function filterOptions() {
+      var terms = input.value.trim().toLowerCase().split(/\s+/);
+      results.replaceChildren();
+      var count = 0;
+      Array.from(select.options).forEach(function (option) {
+        if (option.matches(":disabled, [hidden]") || option.closest("optgroup[hidden]")) return;
+        var group = option.closest("optgroup");
+        var name = (group ? group.label + " · " : "") + option.label;
+        if (!terms.every(function (term) { return name.toLowerCase().includes(term); })) return;
+        count++;
+        if (count > 100) return;
+        var choice = document.createElement("button");
+        choice.type = "button";
+        choice.textContent = name || "선택 해제";
+        if (option.selected) choice.setAttribute("aria-current", "true");
+        choice.onclick = function () {
+          dialog.close();
+          if (option.selected || select.disabled || !select.contains(option)) return;
+          select.selectedIndex = option.index;
+          select.dispatchEvent(new Event("input", { bubbles: true }));
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        results.append(choice);
+      });
+      results.scrollTop = 0;
+      dialog.querySelector("small").textContent = count ? count + "건" +
+        (count > 100 ? " · 처음 100건 표시, 검색어를 더 입력하세요" : "") : "일치하는 항목이 없습니다";
+    }
+    input.oninput = filterOptions;
+    input.onkeydown = function (event) {
+      if (event.isComposing || event.keyCode === 229 || !results.firstChild) return;
+      if (event.key === "ArrowDown") results.firstChild.focus();
+      if (event.key === "Enter" && results.childElementCount === 1) {
+        event.preventDefault();
+        results.firstChild.click();
+      }
+    };
+    results.onkeydown = function (event) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        var next = event.key === "ArrowDown" ? event.target.nextElementSibling : event.target.previousElementSibling || input;
+        if (next) next.focus();
+      }
+    };
+    dialog.onclose = function () { dialog.remove(); };
+    document.body.append(dialog);
+    filterOptions();
+    dialog.showModal();
+  }
+  document.querySelectorAll("main label.field > select:not([multiple])").forEach(function (select, index) {
+    var caption = select.parentElement.querySelector(":scope > span");
+    if (!caption || select.options.length < 12 || select.disabled || select.hidden || !window.HTMLDialogElement) return;
+    var label = caption.textContent.replace(/\*/g, "").trim();
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "field-find";
+    button.textContent = "목록 검색";
+    button.setAttribute("aria-label", label + " 목록 검색");
+    button.setAttribute("aria-haspopup", "dialog");
+    button.onclick = function () { if (!select.disabled) openPicker(select, label); };
+    if (!select.id) select.id = "field-options-" + index;
+    select.parentElement.htmlFor = select.id;
+    caption.append(button);
+  });
+
+  document.querySelectorAll("main textarea[maxlength]:not([readonly],[hidden],[data-kv-editor])").forEach(function (area) {
+    var counter = document.createElement("small");
+    counter.className = "field-count";
+    function count() {
+      counter.textContent = area.value.length + " / " + area.maxLength + "자";
+      counter.classList.toggle("at-limit", area.value.length >= area.maxLength);
+    }
+    area.after(counter);
+    area.addEventListener("input", count);
+    if (area.form) area.form.addEventListener("reset", function () { requestAnimationFrame(count); });
+    count();
+  });
+
+  // 일보 수량은 사용자가 작성한 값을 덮어쓰지 않고 차이를 알린다.
+  function quantityHint(total, part, title, remainder) {
+    if (!total || !part) return;
+    var hint = document.createElement("small");
+    hint.className = "quantity-hint";
+    hint.setAttribute("role", "status");
+    part.after(hint);
+    function update() {
+      var a = total.value.trim(), b = part.value.trim();
+      var diff = Math.round((Number(a) - Number(b)) * 1000) / 1000;
+      hint.hidden = !a || !b || !Number.isFinite(diff) || Number(a) < 0 || Number(b) < 0;
+      hint.classList.toggle("over", diff < 0);
+      hint.textContent = hint.hidden ? "" : diff < 0 ? title + "보다 " + (-diff).toLocaleString("ko-KR") + " 많습니다" :
+        remainder + " " + diff.toLocaleString("ko-KR");
+    }
+    total.form.addEventListener("input", update);
+    update();
+  }
+
   /* 현장·실무 사용성 도우미 (Usability Helpers)
      1. 1클릭 전량 입력 (`button[data-fill-qty="120.000"]`) — 자재 불출(MAT-020) 등에서 가용 수량을 한 번에 채운다.
      2. 출하 지시(SHP-010) 제품 LOT 선택 시 수량 칸이 비어 있으면 선택한 LOT의 가용 수량을 자동으로 채운다.
@@ -648,11 +954,12 @@
     var fillBtn = e.target.closest ? e.target.closest("[data-fill-qty]") : null;
     if (!fillBtn) return;
     var val = fillBtn.getAttribute("data-fill-qty");
-    var form = fillBtn.closest("form") || fillBtn.closest("tr");
+    var form = fillBtn.closest("tr") || fillBtn.closest("form");
     if (!form) return;
     var input = form.querySelector('input[name="qty"]');
     if (input) {
       input.value = val;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
       input.focus();
     }
   });
@@ -675,6 +982,7 @@
     var prod = form.querySelector('input[name="produced_qty"]');
     var good = form.querySelector('input[name="good_qty"]');
     var loss = form.querySelector('input[name="loss_qty"]');
+    quantityHint(prod, good, "생산 수량", "예상 로스");
     if (prod && good && loss) {
       function syncLoss() {
         var p = parseFloat(prod.value);
@@ -688,6 +996,7 @@
       good.addEventListener("input", syncLoss);
     }
     var defectTotal = form.querySelector('input[name="defect_qty"]');
+    quantityHint(form.querySelector('input[name="inspected_qty"]'), defectTotal, "검사 수량", "검사 − 불량");
     var defectCodes = form.querySelectorAll('input[name="defect_code_qty"]');
     if (defectTotal && defectCodes.length) {
       defectCodes.forEach(function (inp) {
@@ -711,14 +1020,24 @@
     return y + "-" + m + "-" + day;
   }
   document.querySelectorAll("form.filters").forEach(function (f) {
+    if (f.method !== "get") return;
     var fromEl = f.querySelector('input[type="date"][name="date_from"], input[type="date"][name="due_from"], input[type="date"][name="from"]');
     var toEl = f.querySelector('input[type="date"][name="date_to"], input[type="date"][name="due_to"], input[type="date"][name="to"]');
     if (!fromEl || !toEl) return;
     var box = document.createElement("div");
     box.className = "date-presets";
     box.setAttribute("aria-label", "기간 빠른 선택");
+    function checkRange() {
+      var reversed = fromEl.value && toEl.value && fromEl.value > toEl.value;
+      toEl.setCustomValidity(reversed ? "종료일은 시작일과 같거나 늦어야 합니다." : "");
+    }
+    fromEl.addEventListener("input", checkRange);
+    toEl.addEventListener("input", checkRange);
+    f.addEventListener("reset", function () { requestAnimationFrame(checkRange); });
+    checkRange();
     var presets = [
       { label: "오늘", fn: function () { var t = new Date(); return [fmtDate(t), fmtDate(t)]; } },
+      { label: "지난달", fn: function () { var t = new Date(); return [fmtDate(new Date(t.getFullYear(), t.getMonth() - 1, 1)), fmtDate(new Date(t.getFullYear(), t.getMonth(), 0))]; } },
       { label: "이번 달", fn: function () { var t = new Date(); return [fmtDate(new Date(t.getFullYear(), t.getMonth(), 1)), fmtDate(t)]; } },
       { label: "최근 3개월", fn: function () { var t = new Date(); return [fmtDate(new Date(t.getFullYear(), t.getMonth() - 2, 1)), fmtDate(t)]; } }
     ];
@@ -731,6 +1050,7 @@
         var r = p.fn();
         fromEl.value = r[0];
         toEl.value = r[1];
+        checkRange();
         if (f.requestSubmit) f.requestSubmit(); else f.submit();
       });
       box.appendChild(b);
@@ -1043,7 +1363,6 @@
     bar.addEventListener("submit", function (e) { e.preventDefault(); flush(); });
     input.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.isComposing) setTimeout(flush, 0); });
     form.addEventListener("input", function (e) { if (e.target !== filter) update(); });
-    form.addEventListener("click", function (e) { if (e.target.closest("[data-fill-qty]")) setTimeout(update, 0); });
     filter.addEventListener("input", function () {
       var w = filter.value.trim().toLowerCase();
       rows().forEach(function (r) { r.hidden = !!w && r.textContent.toLowerCase().indexOf(w) < 0 && chosen().indexOf(r) < 0; });
