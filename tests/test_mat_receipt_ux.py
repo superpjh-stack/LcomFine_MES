@@ -63,6 +63,8 @@ def test_state_filter_and_edit(world, pr):  # noqa: F811
 
 
 def test_receipt_tabs_and_item_costs(world, pr):
+    with conn.tx() as cur:
+        cur.execute("update item set item_type='부자재' where id=%s", (world.rm,))
     code = world.p + "RM"
     body = {"supplier_name": "공급사 (예시)", "item_id": [str(world.rm)] * 3, "qty": ["2", "3", "4"],
             "location_id": [str(world.loc1)] * 3, "unit_price": ["100", "200", ""], "receipt_kind": "auxiliary"}
@@ -142,3 +144,49 @@ def test_month_close_requires_admin_correction_and_preserves_amounts(world, pr):
     finally:
         conn.x("delete from material_receipt_correction where receipt_id = %s", (rid,))
         conn.x("delete from material_receipt_close where month_start = %s", (f"{month}-01",))
+
+
+@pytest.mark.parametrize(("kind", "title"), [
+    ("auxiliary", "부자재 입고"),
+    ("consumables", "소모품 입고"),
+    ("outsourcing", "외주가공"),
+])
+@pytest.mark.fn("F-MAT-011")
+def test_manual_receipt_tabs(world, pr, kind, title):  # noqa: F811
+    typ = {"auxiliary": "부자재", "consumables": "소모품", "outsourcing": "외주가공"}[kind]
+    with conn.tx() as cur:
+        cur.execute("update item set item_type=%s where id=%s", (typ, world.rm))
+    page = _get(pr, tab=kind)
+    assert page.status_code == 200
+    assert f"{title} 등록" in page.text and "data-manual-receipt" in page.text
+    assert "data-receipt-scan" not in page.text and "바코드표 인쇄" not in page.text
+    assert "data-copy-line" in page.text and "data-find-item" in page.text
+    assert f'name="receipt_kind" value="{kind}"' in page.text
+    assert ("가공 단가" in page.text) == (kind == "outsourcing")
+    result = pr.post(URL, data={
+        "receipt_kind": kind, "supplier_name": "수기 테스트", "note": "두 줄 입력",
+        "item_id": [str(world.rm)] * 2, "qty": ["1.25", "2"],
+        "location_id": [str(world.loc1), str(world.loc2)],
+        "supplier_lot_no": ["A1", ""], "unit_price": ["1,200", ""],
+    })
+    assert result.status_code == 200, result.text
+    rid = result.json()["receipt_id"]
+    assert len(result.json()["lot_nos"]) == 2
+    assert "입고 2개 LOT" in _get(pr, tab=kind, receipt=rid).text
+    assert "입고 2개 LOT" not in _get(pr, receipt=rid).text
+
+
+def test_skip_and_duplicate(world, pr):
+    from uuid import uuid4
+    data = {"item_id": str(world.rm), "location_id": str(world.loc1), "supplier_name": "업체",
+            "receipt_kind": "consumables", "qty": "1", "submission_id": str(uuid4())}
+    assert pr.post(URL, data=data).status_code == 422
+    with conn.tx() as cur:
+        cur.execute("update item set item_type='소모품', inspection_required=false where id=%s", (world.rm,))
+    result = pr.post(URL, data=data)
+    assert result.status_code == 200, result.text
+    lot = result.json()["lot_nos"][0]
+    assert pr.post(URL, data=data).status_code == 422
+    assert conn.q1("""select s.status from lot_stock s join material_lot m on m.id=s.lot_id
+                      where s.lot_kind='원자재' and m.lot_no=%s""", (lot,))["status"] == "가용"
+    assert lot not in pr.get("/qc/incoming", params={"receipt": result.json()["receipt_id"]}, headers=HTML).text

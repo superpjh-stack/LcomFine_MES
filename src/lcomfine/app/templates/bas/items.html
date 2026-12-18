@@ -3,9 +3,10 @@
 {% import "home/_forms.html" as f with context %}
 {# help 블록을 채우지 않는다 — 기본 목록(기능 이름 · 내 권한)의 본보기 화면 (tests/test_arch_layout.py) #}
 {% block body %}
-{% set TYPES = [("제품", "제품"), ("원자재", "원자재")] %}
+{% set TYPES = types %}
 {% set path = nav.path_of('BAS-010') %}
 {% set keep = {} %}{% for k, v in form.items() if v %}{% set _ = keep.update({k: v}) %}{% endfor %}
+{% if page > 1 %}{% set _ = keep.update({"page": page}) %}{% endif %}
 {% set back = path ~ ("?" ~ (keep | urlencode) if keep else "") %}
 {% macro pill(label, n, cond) %}
 {% set on = cond.get("item_type", "") == form.item_type and cond.get("use", "") == form.use and cond.get("missing", "") == form.missing %}
@@ -30,6 +31,7 @@
   {{ f.input("item_code", "품목 코드 (바꿀 수 없음)", edit.item_code, readonly=true) }}
   {{ f.input("item_name", "품목명", edit.item_name, required=true) }}
   {{ f.select("item_type", "구분", TYPES, edit.item_type, required=true, blank=none) }}
+  {{ f.select("inspection", "입고검사", [("required","검사 필수"),("skip","생략 · 즉시 가용")], "skip" if edit and not edit.inspection_required else "required", blank=none) }}
   {{ f.input("spec", "규격", edit.spec) }}
   {{ unit_input(edit.unit) }}
   {{ f.input("note", "비고", edit.note) }}
@@ -42,6 +44,7 @@
   {{ f.input("item_code", "품목 코드", required=true, placeholder="등록 후에는 바꿀 수 없습니다") }}
   {{ f.input("item_name", "품목명", required=true) }}
   {{ f.select("item_type", "구분", TYPES, form.item_type, required=true) }}
+  {{ f.select("inspection", "입고검사", [("required","검사 필수"),("skip","생략 · 즉시 가용")], "skip" if edit and not edit.inspection_required else "required", blank=none) }}
   {{ f.input("spec", "규격") }}
   {{ unit_input() }}
   {{ f.input("note", "비고") }}
@@ -51,7 +54,7 @@
 
 <nav class="status-pills" aria-label="품목 빠른 필터">
   {{ pill("전체", counts.total, {}) }}
-  {% for val, label in TYPES %}{{ pill(label, counts.product if val == "제품" else counts.material, {"item_type": val}) }}{% endfor %}
+  {% for val, label in TYPES %}{{ pill(label, type_counts.get(val, 0), {"item_type": val}) }}{% endfor %}
   {% if counts.stopped or form.use == "N" %}{{ pill("사용 중지", counts.stopped, {"use": "N"}) }}{% endif %}
   {% if counts.no_unit or form.missing %}{{ pill("단위 미입력", counts.no_unit, {"missing": "unit"}) }}{% endif %}
 </nav>
@@ -63,15 +66,15 @@
 </form>
 
 <section class="panel panel--grid">
-  <h2>품목 목록 <small class="muted">{{ rows | length | num }}건{% if rows | length == 1000 %}(최대 1,000건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
+  <h2>품목 목록 <small class="muted">{{ matched | num }}건{% if pages > 1 %} · {{ page }} / {{ pages }}쪽{% endif %}</small></h2>
   {% if rows %}
-  <div class="grid-wrap"><table class="grid item-grid">
+  <div class="grid-wrap"><table class="grid item-grid{% if pages > 1 %} plain{% endif %}"{% if pages == 1 %} data-server-page{% endif %}>
     <thead><tr><th>품목</th><th>구분</th><th>단위</th><th>생산 준비</th><th>사용</th>{% if fn_allowed.get("F-BAS-012") or fn_allowed.get("F-BAS-013") %}<th>관리</th>{% endif %}</tr></thead>
     <tbody>
     {% for r in rows %}
     <tr class="{{ 'is-selected' if edit and edit.id == r.id }}{{ ' dim' if r.use_yn != 'Y' }}">
       <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }}{% if r.spec %} · {{ r.spec }}{% endif %}</small>{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}{% for n in r.customer_names %}<small class="customer-name" title="{{ n.customer_name }} 발주명">{{ n.code }} 발주명 · {{ n.name }}</small>{% endfor %}</td>
-      <td>{{ r.item_type }}</td>
+      <td>{{ r.item_type }}{% if not r.inspection_required %}<small class="chip chip--warn">검사 생략</small>{% endif %}</td>
       <td>{% if r.unit and r.unit.strip() %}{{ r.unit }}{% else %}<span class="chip chip--warn">단위 미입력</span>{% endif %}</td>
       <td>{% if r.item_type == "제품" %}<span class="item-ready">{{ ready("사양", r.spec_n, "STD-010", r.id) }}{{ ready("시안", r.artwork_n, "STD-040", r.id) }}{{ ready("판", r.plate_n, "STD-030", r.id) }}</span>{% else %}<span class="muted">-</span>{% endif %}</td>
       <td>{{ f.use_chip(r.use_yn) }}</td>
@@ -87,6 +90,15 @@
     {% endfor %}
     </tbody>
   </table></div>
+  {% if pages > 1 %}
+  <form class="pager" method="get" role="navigation" aria-label="품목 목록 페이지">
+    {% for key, value in keep.items() if key != "page" %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+    {% if page > 1 %}<a class="btn btn-sm" href="?{{ dict(keep,page=1) | urlencode }}">처음</a><a class="btn btn-sm" href="?{{ dict(keep,page=page-1) | urlencode }}">이전</a>{% endif %}
+    <input type="number" name="page" aria-label="이동할 페이지" min="1" max="{{ pages }}" value="{{ page }}" required>
+    <span>/ {{ pages }}쪽</span><button class="btn btn-sm">이동</button>
+    {% if page < pages %}<a class="btn btn-sm" href="?{{ dict(keep,page=page+1) | urlencode }}">다음</a><a class="btn btn-sm" href="?{{ dict(keep,page=pages) | urlencode }}">마지막</a>{% endif %}
+  </form>
+  {% endif %}
   {% elif keep %}{{ ui.empty("미수집 — 조건에 맞는 품목이 없습니다. 검색어를 줄이거나 「초기화」를 눌러 주세요.") }}
   {% else %}{{ ui.empty("미수집 — 등록된 품목이 없습니다.") }}{% endif %}
 </section>

@@ -1,0 +1,12 @@
+begin;
+set local lock_timeout = '4s';
+alter table item drop constraint if exists item_type_chk;
+alter table item add constraint item_type_chk check (item_type in ('제품','원자재','부자재','소모품','외주가공'));
+alter table item add column if not exists inspection_required boolean not null default true;
+alter table material_lot add column if not exists inspection_required boolean not null default true;
+alter table material_receipt add column if not exists submission_id uuid;
+create unique index if not exists receipt_submission_uq on material_receipt(submission_id);
+alter table material_receipt add column if not exists outsource_process text;
+alter table material_receipt add column if not exists outsource_ref text;
+alter table material_lot add column if not exists requested_qty numeric(14,3);
+commit;

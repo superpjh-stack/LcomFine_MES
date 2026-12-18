@@ -10,7 +10,7 @@
 {% endmacro %}
 {% block body %}
 {% call ui.screen_head(receipt_kinds[tab]) %}
-  {% if items or locations %}<a class="btn" href="{{ receipt_url(tab, codes=1) }}" target="_blank" rel="noopener">바코드표 인쇄</a>{% endif %}
+  {% if tab == "raw" and (items or locations) %}<a class="btn" href="{{ receipt_url(tab, codes=1) }}" target="_blank" rel="noopener">바코드표 인쇄</a>{% endif %}
 {% endcall %}
 {% include "mat/_receipt_tabs.html" %}
 
@@ -18,7 +18,7 @@
 <section class="panel receipt-done"{% if not from_corrections %} data-receipt-done="{{ f.receipt }}"{% endif %}>
   <strong>입고 {{ rows | length }}개 LOT</strong> <span class="muted">{{ rows[0].supplier_name }} · {{ rows[0].received_on | dt }}</span>
   <span class="item-actions"><a class="btn btn-primary" href="{{ receipt_url(tab, label=f.receipt) }}" target="_blank" rel="noopener">라벨 인쇄</a>
-  {% if screen_visible("QC-010") %}<a class="btn" href="{{ nav.path_of('QC-010') }}?receipt={{ f.receipt }}">입고검사 하러 가기</a>{% endif %}
+  {% if screen_visible("QC-010") and rows | selectattr("inspection_required") | list %}<a class="btn" href="{{ nav.path_of('QC-010') }}?receipt={{ f.receipt }}">입고검사 하러 가기</a>{% endif %}
   <a class="btn" href="{{ receipt_url(tab) }}">전체 목록</a></span>
 </section>
 {% endif %}
@@ -51,10 +51,12 @@
 <section class="panel">
   <h2>입고를 시작하려면 먼저 등록해 주세요</h2>
   <ul class="receipt-setup">
-    <li>{% if items %}{{ ui.chip("완료") }}{% else %}{{ ui.chip("대기") }}{% endif %} 원자재 품목{% if not items %} — 사용 중인 원자재가 없습니다{% if screen_visible("BAS-010") %} <a class="btn btn-sm" href="{{ nav.path_of('BAS-010') }}">품목 관리로</a>{% endif %}{% endif %}</li>
-    <li>{% if locations %}{{ ui.chip("완료") }}{% else %}{{ ui.chip("대기") }}{% endif %} 입고 위치{% if not locations %} — 사용 중인 창고 · 위치가 없습니다{% if screen_visible("BAS-030") %} <a class="btn btn-sm" href="{{ nav.path_of('BAS-030') }}">창고·위치 관리로</a>{% endif %}{% endif %}</li>
+    <li>{% if items %}{{ ui.chip("완료") }}{% else %}{{ ui.chip("대기") }}{% endif %} {{ item_type }} 품목{% if not items %} — 사용 중인 {{ item_type }} 품목이 없습니다{% if screen_visible("BAS-010") %} <a class="btn btn-sm" href="{{ nav.path_of('BAS-010') }}?item_type={{ item_type | urlencode }}#item-form">품목 관리로</a>{% endif %}{% endif %}</li>
+    <li>{% if locations %}{{ ui.chip("완료") }}{% else %}{{ ui.chip("대기") }}{% endif %} 입고 위치{% if not locations %} — 사용 중인 창고 · 위치가 없습니다{% if screen_visible("BAS-030") %} <a class="btn btn-sm" href="{{ nav.path_of('BAS-030') }}#wh-form">창고·위치 관리로</a>{% endif %}{% endif %}</li>
   </ul>
 </section>
+{% elif tab != "raw" %}
+{% include "mat/_manual_receipt.html" %}
 {% else %}
 <section class="panel receipt" id="receipt-form">
   <div class="receipt-form__head">
@@ -75,7 +77,6 @@
   <fieldset class="receipt-step">
     <legend>입고 품목</legend>
     <form class="scanner-bar" method="get" action="{{ path }}" aria-label="입고 바코드 스캔" data-barcode-form data-receipt-scan>
-      {% if tab != "raw" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
       <div class="scanner-bar__icon" aria-hidden="true">▦</div>
       <label class="field field--grow"><span>바코드</span><input name="q" placeholder="품목 · 공급사 LOT · 위치 바코드를 찍으세요" autocomplete="off" autocapitalize="off" spellcheck="false" data-scan data-barcode-input></label>
       <button type="submit" class="btn btn-primary">넣기</button>
@@ -87,6 +88,7 @@
       </div>
     </form>
     <form method="post" action="{{ path }}" id="receipt-new" data-receipt>
+      <input type="hidden" name="submission_id" value="{{ submission_id }}">
       <input type="hidden" name="receipt_kind" value="{{ tab }}">
       <div class="grid-wrap"><table class="grid plain receipt-lines">
         <thead><tr><th>품목</th><th>수량</th><th>입고 단가 (원)</th><th>공급사 LOT</th><th>입고 위치</th><th><span class="sr-only">빼기</span></th></tr></thead>
@@ -117,7 +119,7 @@
     <h2>입고 목록 <small class="muted">{{ rows | length | num }}건{% if rows | length == 500 %}(최대 500건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
     <form class="receipt-search" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
       {% if tab != "raw" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
-      <label class="field field--grow"><span class="sr-only">입고 찾기</span><input type="search" name="q" value="{{ f.q }}" placeholder="LOT · 품목 · 공급사 · 공급사 LOT" aria-label="입고 찾기"></label>
+      <label class="field field--grow"><span class="sr-only">입고 찾기</span><input type="search" name="q" value="{{ f.q }}" placeholder="{{ '품목 · 외주업체 · 의뢰번호 · 공정 · LOT' if tab == 'outsourcing' else 'LOT · 품목 · 공급사 · 공급사 LOT' }}" aria-label="입고 찾기"></label>
       {% for k in ("state", "supplier", "lot", "price") if f[k] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
       <button type="submit" class="btn btn-primary">찾기</button>{% if keep %}<a class="btn btn-ghost" href="{{ receipt_url(tab) }}">초기화</a>{% endif %}
     </form>
@@ -136,7 +138,7 @@
     <tbody>
     {% for r in rows %}
     <tr{% if r.canceled_at %} class="dim"{% endif %}>
-      <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small>LOT <code>{{ r.lot_no }}</code></small><small class="muted">{{ r.item_code }}{% if r.supplier_lot_no %} · 공급사 LOT {{ r.supplier_lot_no }}{% endif %}</small></td>
+      <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong>{% if tab == "outsourcing" %}<small>{{ r.outsource_process or "" }} {{ r.outsource_ref or "" }}{% if r.requested_qty %} · 의뢰 {{ u.q(r.requested_qty) }} / 회수 {{ u.q(r.qty) }}{% endif %}</small>{% elif not r.inspection_required %}<small>검사 생략</small>{% endif %}<small>LOT <code>{{ r.lot_no }}</code></small><small class="muted">{{ r.item_code }}{% if r.supplier_lot_no %} · 공급사 LOT {{ r.supplier_lot_no }}{% endif %}</small></td>
       <td class="num">{{ u.q(r.qty) }} {{ r.unit or "" }}</td>
       <td class="num">{% if r.unit_price is not none %}{{ u.q(r.unit_price) }}{% else %}<span class="muted">미입력</span>{% endif %}</td>
       <td class="changed-cell">{{ r.supplier_name }} <small class="muted">{{ r.received_on | dt }}</small>{% if r.month_closed %} <span class="chip">월마감</span>{% endif %}</td>

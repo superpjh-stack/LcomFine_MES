@@ -2805,3 +2805,5 @@ main .field :is(input[inputmode="decimal"],input[type="number"]) { font-variant-
 @media (max-width: 700px) {
   .stage-bar { grid-template-columns: 30px minmax(32px,1fr) auto auto; }
 }
+form.pager[aria-label="품목 목록 페이지"] { flex-wrap: wrap; gap: 6px; }
+form.pager input[name="page"] { width: 6em; text-align: center; }

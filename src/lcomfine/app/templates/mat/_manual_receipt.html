@@ -1,0 +1,73 @@
+{% set outsourced = tab == "outsourcing" %}
+{% set vendor = "외주업체" if outsourced else "공급사" %}
+{% set price_label = "가공 단가" if outsourced else "입고 단가" %}
+{% set note_hint = {"auxiliary": "예: 사용 공정, 발주번호", "consumables": "예: 사용 부서, 용도", "outsourcing": "예: 가공 내용, 의뢰번호"}[tab] %}
+<section class="panel manual-receipt" id="receipt-form">
+  <div class="receipt-form__head">
+    <h2>{{ receipt_kinds[tab] }} 등록</h2>
+    <span class="muted"><b>*</b> 필수 입력 · LOT 번호는 등록할 때 자동으로 부여됩니다.</span>
+  </div>
+  <form method="post" action="{{ path }}" id="receipt-new" data-manual-receipt>
+    <input type="hidden" name="submission_id" value="{{ submission_id }}">
+    <input type="hidden" name="receipt_kind" value="{{ tab }}">
+    <div class="manual-head">
+      <label class="field"><span>{{ vendor }} <b>*</b></span>
+        <input name="supplier_name" required autocomplete="off" list="receipt-suppliers" placeholder="{{ vendor }}명 입력 또는 최근 거래처 선택">
+      </label>
+      <datalist id="receipt-suppliers">{% for x in suppliers %}<option value="{{ x.supplier_name }}"></option>{% endfor %}</datalist>
+      <label class="field"><span>입고일</span><input type="date" name="received_on" value="{{ today }}"></label>
+      <label class="field"><span>비고</span><input name="note" placeholder="{{ note_hint }}"></label>
+      {% if outsourced %}
+      <label class="field"><span>가공 공정</span><input name="outsource_process" placeholder="예: 코팅, 재단"></label>
+      <label class="field"><span>의뢰번호</span><input name="outsource_ref"></label>
+      {% endif %}
+    </div>
+    <div data-manual-lines>
+      <fieldset class="manual-line">
+        <legend>품목 <span data-line-no>1</span></legend>
+        <div class="manual-fields">
+          <div class="manual-item">
+            <label class="field"><span>{{ "가공 품목" if outsourced else "품목" }} <b>*</b></span>
+              <select name="item_id" required>
+                <option value="">품목 선택</option>
+                {% for i in items %}<option value="{{ i.id }}" data-unit="{{ i.unit or '' }}" data-policy="{{ '검사대기' if i.inspection_required else '검사 생략 · 즉시 가용' }}">{{ i.item_code }} · {{ i.item_name }}{% if i.spec %} · {{ i.spec }}{% endif %}</option>{% endfor %}
+              </select>
+            </label>
+            <button type="button" class="btn" data-find-item>품목 검색</button>
+          </div>
+          {% if outsourced %}<label class="field"><span>의뢰 수량</span><input name="requested_qty" inputmode="decimal" placeholder="선택"></label>{% endif %}
+          <label class="field"><span>{{ "회수 수량" if outsourced else "수량" }} <b>*</b> <small data-unit-label></small></span>
+            <input name="qty" required inputmode="decimal" autocomplete="off" placeholder="0">
+          </label>
+          <label class="field"><span>{{ price_label }} (원)</span>
+            <input name="unit_price" inputmode="decimal" autocomplete="off" placeholder="선택">
+          </label>
+          <label class="field"><span>입고 위치 <b>*</b></span>
+            <select name="location_id" required>
+              {% if locations | length > 1 %}<option value="">위치 선택</option>{% endif %}
+              {% for l in locations %}<option value="{{ l.id }}">{{ l.warehouse_name }} · {{ l.location_code }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="field"><span>{{ vendor }} LOT</span><input name="supplier_lot_no" placeholder="선택" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div class="manual-line-foot">
+          <strong data-policy-label></strong><span data-line-amount></span>
+          <button type="button" class="btn btn-sm" data-default-place>기본 위치로 지정</button>
+          <button type="button" class="btn btn-sm" data-copy-line>품목·단가·위치 복사</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-remove-line>줄 삭제</button>
+        </div>
+      </fieldset>
+    </div>
+    <div class="manual-tools">
+      <button type="button" class="btn" data-add-line>＋ 품목 추가</button>
+      <small class="muted" role="status" data-draft-status></small>
+    </div>
+    <div class="receipt-submit">
+      <p class="receipt-sum" aria-live="polite" data-manual-total></p>
+      <div class="actions">
+        <button type="button" class="btn" data-reset-lines>입력 초기화</button>
+        <button type="submit" class="btn btn-primary">{{ receipt_kinds[tab] }} 등록</button>
+      </div>
+    </div>
+  </form>
+</section>

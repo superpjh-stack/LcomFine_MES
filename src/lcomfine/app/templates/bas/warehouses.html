@@ -27,6 +27,7 @@
   <input type="hidden" name="target" value="warehouse">
   {{ f.input("warehouse_code", "창고 코드", required=true) }}
   {{ f.input("warehouse_name", "창고명", required=true) }}
+  {{ f.textarea("initial_locations", "위치 일괄 등록 (선택)", rows=4, placeholder="한 줄에 위치코드=위치명 또는 엑셀 두 열 붙여넣기") }}
   {{ f.input("note", "비고") }}
 {% endcall %}
 {% call f.form_box("위치 등록", "/bas/warehouses", "F-BAS-031", open=err_back, id="loc-form") %}

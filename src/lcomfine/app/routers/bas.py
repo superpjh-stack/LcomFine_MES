@@ -79,7 +79,7 @@ def remove_or_disable(cur, table: str, id_: int, user, *, extra_refs: list[str] 
 
 
 # ── BAS-010 품목 관리 ───────────────────────────────────────────────────
-ITEM_TYPES = ("제품", "원자재")
+ITEM_TYPES = ("제품", "원자재", "부자재", "소모품", "외주가공")
 CUSTOMER_NAMES = "고객사 발주명"
 
 
@@ -125,24 +125,30 @@ def customer_names_of(item_ids: list[int]) -> dict[int, list[dict]]:
 
 
 @router.get(nav.path_of("BAS-010"), response_class=HTMLResponse)
-def items(request: Request, q: str | None = None, item_type: str | None = None, use: str | None = None,
+def items(request: Request, page: int = 1, q: str | None = None, item_type: str | None = None, use: str | None = None,
           missing: str | None = None, edit: str | None = None, user: rbac.User = rbac.require_screen("BAS-010")):
     """F-BAS-014 품목 조회 — 코드·이름·규격·사용 여부로 검색. `missing=unit` 은 단위가 빈 품목만. 사용 중지는 맨 뒤."""
     miss = choice(missing, "빠진 정보", ("unit",), required=False)
     search = ("(%(q)s::text is null or item_code ilike %(q)s or item_name ilike %(q)s or spec ilike %(q)s"
               " or exists (select 1 from customer_item_name n where n.item_id = item.id and n.customer_item_name ilike %(q)s))")
     params = {"q": like(q), "t": s(item_type, "구분"), "u": s(use, "사용 여부"), "m": miss}
+    conditions = f"""{search.replace("item.id", "i.id")}
+               and (%(t)s::text is null or item_type = %(t)s)
+               and (%(u)s::text is null or use_yn = %(u)s)
+               and (%(m)s::text is null or coalesce(trim(unit), '') = '')"""
+    size = 50
+    matched = conn.q1(f"select count(*) as n from item i where {conditions}", params)["n"]
+    pages = max(1, (matched + size - 1) // size)
+    page = min(max(1, page), pages)
+    params.update(limit=size, offset=(page - 1) * size)
     rows = conn.q(
-        f"""select i.id, i.item_code, i.item_name, i.item_type, i.spec, i.unit, i.note, i.use_yn, i.updated_at,
+        f"""select i.id, i.item_code, i.item_name, i.item_type, i.inspection_required, i.spec, i.unit, i.note, i.use_yn, i.updated_at,
                    (select count(*) from spec_sheet x where x.item_id = i.id and x.use_yn = 'Y') as spec_n,
                    (select count(*) from artwork x where x.item_id = i.id and x.use_yn = 'Y') as artwork_n,
                    (select count(*) from plate x where x.item_id = i.id and x.use_yn = 'Y') as plate_n
               from item i
-             where {search.replace("item.id", "i.id")}
-               and (%(t)s::text is null or item_type = %(t)s)
-               and (%(u)s::text is null or use_yn = %(u)s)
-               and (%(m)s::text is null or coalesce(trim(unit), '') = '')
-             order by use_yn desc, item_code limit 1000""", params)
+             where {conditions}
+             order by use_yn desc, item_code limit %(limit)s offset %(offset)s""", params)
     used = referenced_ids("item", [r["id"] for r in rows])
     names = customer_names_of([r["id"] for r in rows])
     for r in rows:
@@ -153,19 +159,20 @@ def items(request: Request, q: str | None = None, item_type: str | None = None, 
                                 count(*) filter (where use_yn = 'N') as stopped,
                                 count(*) filter (where coalesce(trim(unit), '') = '') as no_unit
                            from item where {search}""", params)
+    type_counts = {x["item_type"]: x["n"] for x in conn.q(f"select item_type, count(*) n from item where {search} group by item_type", params)}
     units = [r["unit"] for r in conn.q("select distinct unit from item where coalesce(trim(unit), '') <> '' order by unit")]
     row = edit_row("item", edit)
     if row:
         row["customer_names"] = kv_lines({n["code"]: n["name"] for n in customer_names_of([row["id"]]).get(row["id"], [])})
     return templating.render(request, "bas/items.html",
-                             {"rows": rows, "edit": row, "types": ITEM_TYPES, "counts": counts, "units": units,
+                             {"rows": rows, "edit": row, "types": [(t, t) for t in ITEM_TYPES], "type_counts": type_counts, "matched": matched, "page": page, "pages": pages, "counts": counts, "units": units,
                               "form": {"q": q or "", "item_type": item_type or "", "use": use or "", "missing": miss or ""}},
                              screen_id="BAS-010")
 
 
 @router.post("/bas/items")
 def item_create(request: Request, item_code: str | None = Form(None), item_name: str | None = Form(None),
-                item_type: str | None = Form(None), spec: str | None = Form(None), unit: str | None = Form(None),
+                item_type: str | None = Form(None), inspection: str | None = Form(None), spec: str | None = Form(None), unit: str | None = Form(None),
                 note: str | None = Form(None), customer_names: str | None = Form(None),
                 user: rbac.User = rbac.require_fn("F-BAS-011")):
     code = need(item_code, "품목 코드")
@@ -175,9 +182,10 @@ def item_create(request: Request, item_code: str | None = Form(None), item_name:
         cur.execute("select 1 from item where item_code = %s", (code,))
         if cur.fetchone():
             raise bad("품목 코드", code, "이미 있는 품목 코드입니다")
-        cur.execute("""insert into item (item_code, item_name, item_type, spec, unit, note, created_by)
-                       values (%s, %s, %s, %s, %s, %s, %s) returning id""",
-                    (code, name, typ, s(spec, "규격"), s(unit, "단위"), s(note, "비고"), user.login_id))
+        cur.execute("""insert into item (item_code, item_name, item_type, spec, unit, note, created_by, inspection_required)
+                       values (%s, %s, %s, %s, %s, %s, %s, %s) returning id""",
+                    (code, name, typ, s(spec, "규격"), s(unit, "단위"), s(note, "비고"), user.login_id,
+                     not (typ in ("부자재", "소모품") and inspection == "skip")))
         new_id = cur.fetchone()["id"]
         save_customer_names(cur, new_id, customer_names_in(cur, customer_names), user)
     resp = http.saved(request, "품목을 등록했습니다", back=nav.path_of("BAS-010"), data={"id": new_id})
@@ -187,7 +195,7 @@ def item_create(request: Request, item_code: str | None = Form(None), item_name:
 
 @router.post("/bas/items/{id}")
 def item_update(request: Request, id: str, item_code: str | None = Form(None), item_name: str | None = Form(None),
-                item_type: str | None = Form(None), spec: str | None = Form(None), unit: str | None = Form(None),
+                item_type: str | None = Form(None), inspection: str | None = Form(None), spec: str | None = Form(None), unit: str | None = Form(None),
                 note: str | None = Form(None), use_yn: str | None = Form(None), customer_names: str | None = Form(None),
                 customer_names_sent: str | None = Form(None),
                 user: rbac.User = rbac.require_fn("F-BAS-012")):
@@ -196,12 +204,15 @@ def item_update(request: Request, id: str, item_code: str | None = Form(None), i
     typ = choice(item_type, "구분", ITEM_TYPES)
     use = yn(use_yn)
     with conn.tx() as cur:
-        row = exists_or_404(cur, "item", iid, "id, item_code")
+        row = exists_or_404(cur, "item", iid, "id, item_code, item_type, inspection_required")
         if s(item_code, "품목 코드") is not None and s(item_code, "품목 코드") != row["item_code"]:
             raise bad("품목 코드", "품목 코드는 바꾸지 않습니다", "품목 코드는 바꿀 수 없습니다")
-        cur.execute("""update item set item_name = %s, item_type = %s, spec = %s, unit = %s, note = %s, use_yn = %s,
+        if typ != row["item_type"] and referencing(cur, "item", iid):
+            raise bad("구분", "사용 이력이 있는 품목은 구분을 변경할 수 없습니다.")
+        required = typ not in ("부자재", "소모품") or (row["inspection_required"] if inspection is None else inspection != "skip")
+        cur.execute("""update item set inspection_required = %s, item_name = %s, item_type = %s, spec = %s, unit = %s, note = %s, use_yn = %s,
                               updated_at = now(), updated_by = %s where id = %s""",
-                    (name, typ, s(spec, "규격"), s(unit, "단위"), s(note, "비고"), use, user.login_id, iid))
+                    (required, name, typ, s(spec, "규격"), s(unit, "단위"), s(note, "비고"), use, user.login_id, iid))
         if customer_names_sent or customer_names is not None:   # 칸이 있는 폼만(빈 칸 = 모두 지움) — 「다시 사용」 단추는 건드리지 않는다
             save_customer_names(cur, iid, customer_names_in(cur, customer_names), user)
     resp = http.saved(request, "품목을 수정했습니다", back=nav.path_of("BAS-010"), data={"id": iid})
@@ -213,7 +224,7 @@ def item_update(request: Request, id: str, item_code: str | None = Form(None), i
 def item_delete(request: Request, id: str, user: rbac.User = rbac.require_fn("F-BAS-013")):
     iid = pk(id)
     with conn.tx() as cur:
-        row = exists_or_404(cur, "item", iid, "id, item_code")
+        row = exists_or_404(cur, "item", iid, "id, item_code, item_type, inspection_required")
         done = remove_or_disable(cur, "item", iid, user)
     msg = "참조가 있어 지우지 않고 사용 중지로 바꿨습니다" if done == "사용 중지" else "품목을 삭제했습니다"
     resp = http.saved(request, msg, back=nav.path_of("BAS-010"), data={"id": iid, "result": done})
@@ -375,6 +386,7 @@ def warehouses(request: Request, edit: str | None = None, edit_location: str | N
 def warehouse_create(request: Request, target: str | None = Form(None), warehouse_code: str | None = Form(None),
                      warehouse_name: str | None = Form(None), note: str | None = Form(None),
                      warehouse_id: str | None = Form(None), location_code: str | None = Form(None),
+                     initial_locations: str = Form(""),
                      location_name: str | None = Form(None), user: rbac.User = rbac.require_fn("F-BAS-031")):
     tgt = choice(target or "warehouse", "대상", TARGETS)
     with conn.tx() as cur:
@@ -404,6 +416,19 @@ def warehouse_create(request: Request, target: str | None = Form(None), warehous
                         "values (%s, %s, %s, %s) returning id", (wid, code, name, user.login_id))
             target_txt, msg = f"location:{wh['warehouse_code']}/{code}", "위치를 등록했습니다"
         new_id = cur.fetchone()["id"]
+        if tgt == "warehouse" and initial_locations.strip():
+            seen = set()
+            for n, line in enumerate(initial_locations.splitlines(), 1):
+                if not line.strip():
+                    continue
+                key, _, label = line.replace("\t", "=", 1).partition("=")
+                key, label = key.strip(), label.strip()
+                if not key or not label or key in seen:
+                    raise bad("위치", f"{n}행의 위치 코드와 이름 또는 중복 여부를 확인하세요.")
+                seen.add(key)
+                cur.execute("insert into location (warehouse_id,location_code,location_name,created_by) values (%s,%s,%s,%s)",
+                            (new_id, key, label, user.login_id))
+            msg = f"창고와 위치 {len(seen)}곳을 등록했습니다"
     resp = http.saved(request, msg, back=nav.path_of("BAS-030"), data={"id": new_id, "target": tgt})
     audit.log_change(request, user, "F-BAS-031", target_txt, msg)
     return resp

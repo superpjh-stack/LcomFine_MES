@@ -258,6 +258,7 @@
   /* 목록 쪽 넘김 — 서버는 상한만 걸고 화면이 한 쪽씩 보인다 */
   var PAGE = parseInt(document.body.dataset.gridPageSize || "10", 10) || 10;
   function applyPage(table) {
+    if (table.hasAttribute("data-server-page")) return;
     var rows = dataRows(table), total = rows.length;
     var pages = Math.max(1, Math.ceil(total / PAGE));
     var cur = Math.min(Math.max(1, parseInt(table.dataset.page || "1", 10) || 1), pages);
@@ -896,6 +897,7 @@
     dialog.showModal();
   }
   document.querySelectorAll("main label.field > select:not([multiple])").forEach(function (select, index) {
+    if (select.closest("[data-manual-receipt]")) return;
     var caption = select.parentElement.querySelector(":scope > span");
     if (!caption || select.options.length < 12 || select.disabled || select.hidden || !window.HTMLDialogElement) return;
     var label = caption.textContent.replace(/\*/g, "").trim();
@@ -1220,6 +1222,180 @@
       return c >= 0x3131 && c <= 0x3163 ? JAMO[c - 0x3131] : ch;
     }).join("");
   }
+  // 부자재·소모품·외주가공은 스캔 없이 거래명세서 순서대로 입력한다.
+  var itemType = document.querySelector('#item-form select[name="item_type"]');
+  if (itemType) {
+    var policySelect = itemType.form.elements.inspection;
+    function showPolicy() {
+      if (!policySelect) return;
+      var optional = ["부자재", "소모품"].includes(itemType.value);
+      policySelect.closest("label").hidden = !optional;
+      policySelect.disabled = !optional;
+      if (!optional) policySelect.value = "required";
+    }
+    itemType.addEventListener("change", showPolicy);
+    showPolicy();
+  }
+  var receiptForm = document.getElementById("receipt-new");
+  if (receiptForm) {
+    var submitReceipt = receiptForm.querySelector('button[type="submit"], [data-receipt-save]');
+    receiptForm.addEventListener("submit", function (event) {
+      if (submitReceipt.disabled) event.preventDefault();
+      queueMicrotask(function () { if (!event.defaultPrevented) submitReceipt.disabled = true; });
+    });
+    window.addEventListener("pageshow", function () { submitReceipt.disabled = false; });
+  }
+
+  (function manualReceipt() {
+    var form = document.querySelector("form[data-manual-receipt]");
+    if (!form) return;
+    var lines = form.querySelector("[data-manual-lines]");
+    var template = lines.firstElementChild.cloneNode(true);
+    var header = ["supplier_name", "received_on", "note"];
+    // 이전 스캔 화면의 임시 저장 순서를 유지한다.
+    var columns = ["item_id", "qty", "supplier_lot_no", "location_id", "unit_price"];
+    var key = uiPrefix + "receipt:" + uiUser + ":" + form.elements.receipt_kind.value;
+    if (form.elements.outsource_ref) {
+      header.push("outsource_ref", "outsource_process");
+      columns.push("requested_qty");
+    }
+    var defaultKey = key + ":location";
+    function defaultPlace(row) {
+      var select = field(row, "location_id");
+      try {
+        var id = localStorage.getItem(defaultKey);
+        if (id && Array.from(select.options).some(function (o) { return o.value === id; })) select.value = id;
+      } catch (error) { console.warn("기본 위치 확인 실패", error); }
+    }
+    defaultPlace(lines.firstElementChild);
+    var status = form.querySelector("[data-draft-status]");
+    var total = form.querySelector("[data-manual-total]");
+    function field(row, name) { return row.querySelector('[name="' + name + '"]'); }
+    function add(values) {
+      var row = template.cloneNode(true);
+      if (values) columns.forEach(function (name, i) { field(row, name).value = values[i] || ""; });
+      if (!values) defaultPlace(row);
+      lines.append(row);
+      return row;
+    }
+    function decimal(input) {
+      var text = input.value.trim();
+      var value = Number(text.replace(/,/g, ""));
+      var error = "";
+      if (text && (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,3})?$/.test(text) || value > 99999999999)) {
+        error = "숫자를 99,999,999,999 이하, 소수점 셋째 자리까지 입력하세요.";
+      } else if (text && input.name !== "unit_price" && !value) error = "수량은 0보다 커야 합니다.";
+      input.setCustomValidity(error);
+      return text && !error ? value : null;
+    }
+    function won(value) { return Math.round(value).toLocaleString("ko-KR") + "원"; }
+    function refresh() {
+      var amount = 0, priced = 0;
+      form.elements.supplier_name.setCustomValidity(form.elements.supplier_name.value.trim() ? "" : "업체명을 입력하세요.");
+      Array.from(lines.children).forEach(function (row, index) {
+        var selected = field(row, "item_id").selectedOptions[0];
+        row.querySelector("[data-line-no]").textContent = index + 1;
+        row.querySelector("[data-unit-label]").textContent = selected && selected.dataset.unit || "";
+        row.querySelector("[data-remove-line]").hidden = lines.children.length === 1;
+        var q = decimal(field(row, "qty")), p = decimal(field(row, "unit_price"));
+        row.querySelector("[data-policy-label]").textContent = selected && selected.dataset.policy || "";
+        var requested = field(row, "requested_qty");
+        var ordered = requested && decimal(requested);
+        if (ordered && q !== null) {
+          var diff = Math.round((ordered - q) * 1000) / 1000;
+          row.querySelector("[data-policy-label]").textContent += diff < 0 ? " · 초과 회수 " + (-diff) : " · 미회수 " + diff;
+        }
+        var ready = q !== null && p !== null;
+        if (ready) { amount += q * p; priced++; }
+        row.querySelector("[data-line-amount]").textContent = ready ? "예상 금액 " + won(q * p) : "수량과 단가를 입력하면 금액이 표시됩니다.";
+      });
+      total.textContent = "품목 " + lines.children.length + "줄" + (priced ?
+        " · 예상 합계 " + won(amount) + (priced < lines.children.length ? " (금액 계산 " + priced + "줄)" : "") : "");
+    }
+    function save() {
+      refresh();
+      var draft = {
+        head: header.map(function (name) { return form.elements[name].value; }),
+        rows: Array.from(lines.children, function (row) {
+          return columns.map(function (name) { return field(row, name).value; });
+        })
+      };
+      try {
+        sessionStorage.setItem(key, JSON.stringify(draft));
+        status.textContent = "이 탭에 임시 저장됨";
+      } catch (error) { status.textContent = "임시 저장을 사용할 수 없습니다."; }
+    }
+    form.addEventListener("input", save);
+    form.addEventListener("change", save);
+    form.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || event.target.tagName !== "INPUT") return;
+      event.preventDefault();
+      if (!event.target.reportValidity()) return;
+      var inputs = Array.from(form.querySelectorAll("input:not([type=hidden]),select,[data-add-line]"));
+      var next = inputs[inputs.indexOf(event.target) + 1];
+      if (next) next.focus();
+    });
+    form.addEventListener("click", function (event) {
+      var btn = event.target.closest("button[type=button]");
+      if (!btn) return;
+      var row = btn.closest(".manual-line");
+      if (btn.hasAttribute("data-find-item")) {
+        openPicker(field(row, "item_id"), "품목");
+        return;
+      }
+      if (btn.hasAttribute("data-default-place")) {
+        var select = field(row, "location_id");
+        if (!select.reportValidity()) return;
+        try {
+          localStorage.setItem(defaultKey, select.value);
+          status.textContent = "다음 품목부터 기본 위치 적용 · " + select.selectedOptions[0].textContent;
+        } catch (error) { status.textContent = "기본 위치를 저장할 수 없습니다."; }
+        return;
+      }
+      if (btn.hasAttribute("data-add-line")) {
+        field(add(), "item_id").focus();
+      } else if (btn.hasAttribute("data-copy-line")) {
+        var copy = add();
+        ["item_id", "unit_price", "location_id"].forEach(function (name) {
+          field(copy, name).value = field(row, name).value;
+        });
+        row.after(copy);
+        field(copy, "qty").focus();
+      } else if (btn.hasAttribute("data-remove-line")) {
+        if (lines.children.length === 1 || !window.confirm("이 품목 줄을 삭제할까요?")) return;
+        var sibling = row.nextElementSibling || row.previousElementSibling;
+        row.remove();
+        field(sibling, "item_id").focus();
+      } else if (btn.hasAttribute("data-reset-lines")) {
+        if (!window.confirm("이 입고 화면의 거래 정보와 입력한 품목을 모두 지울까요?")) return;
+        form.reset();
+        lines.replaceChildren();
+        add();
+        refresh();
+        try { sessionStorage.removeItem(key); status.textContent = ""; }
+        catch (error) { status.textContent = "임시 저장 내용을 지울 수 없습니다."; }
+        form.elements.supplier_name.focus();
+        return;
+      } else return;
+      save();
+    });
+    try {
+      var done = document.querySelector("[data-receipt-done]");
+      if (done && sessionStorage.getItem(key + ":done") !== done.dataset.receiptDone) {
+        sessionStorage.removeItem(key);
+        sessionStorage.setItem(key + ":done", done.dataset.receiptDone);
+      }
+      var draft = JSON.parse(sessionStorage.getItem(key) || "null");
+      if (draft && Array.isArray(draft.head) && Array.isArray(draft.rows) && draft.rows.length) {
+        header.forEach(function (name, i) { form.elements[name].value = draft.head[i] || ""; });
+        lines.replaceChildren();
+        draft.rows.forEach(add);
+        status.textContent = "등록 전 입력 내용을 불러왔습니다.";
+      }
+    } catch (error) { status.textContent = "임시 저장 내용을 불러올 수 없습니다."; }
+    refresh();
+  }());
+
   /* 바코드 입고(MAT-010) — `form[data-receipt]` 의 줄을 스캔으로 만든다. 저장은 사람이 「입고 등록」을 눌러야 한다.
      찍은 값 = 품목 코드 → 새 줄 · 위치 코드 → 그 줄(과 다음 줄)의 위치 · 그 밖 → 그 줄의 공급사 LOT(비어 있을 때만). */
   (function () {

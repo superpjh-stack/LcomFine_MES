@@ -88,7 +88,7 @@ create table item (
     id          bigserial primary key,                               -- 내부 키
     item_code   text not null,                                       -- 품목 코드 (중복 금지 · 수정 불가)
     item_name   text not null,                                       -- 품목명
-    item_type   text not null,                                       -- 구분: 제품 | 원자재
+    item_type   text not null,                                       -- 구분: 제품 | 원자재 | 부자재 | 소모품 | 외주가공
     spec        text,                                                -- 규격 (글자 그대로 — 값은 받은 적 없다)
     unit        text,                                                -- 단위
     note        text,                                                -- 비고
@@ -98,7 +98,8 @@ create table item (
     updated_at  timestamptz,                                         -- 수정 일시
     updated_by  text,                                                -- 수정자 login_id
     constraint item_code_uq unique (item_code),
-    constraint item_type_chk check (item_type in ('제품', '원자재')),
+    inspection_required boolean not null default true, -- 입고검사 대상
+    constraint item_type_chk check (item_type in ('제품','원자재','부자재','소모품','외주가공')),
     constraint item_use_chk check (use_yn in ('Y', 'N'))
 );
 
@@ -388,11 +389,17 @@ create table material_receipt (
     updated_at     timestamptz,                                      -- 수정 일시
     updated_by     text,                                             -- 수정자 login_id
     receipt_kind   text not null default 'raw',                      -- 입고 구분 (원자재 · 부재료 · 소모품 · 외주가공)
+    submission_id uuid, -- 입고 중복 제출 방지
+    outsource_process text, -- 외주 공정
+    outsource_ref text, -- 외주 의뢰번호
     constraint material_receipt_kind_chk check (receipt_kind in ('raw', 'auxiliary', 'consumables', 'outsourcing'))
 );
+create unique index receipt_submission_uq on material_receipt(submission_id);
 
 -- @table material_lot | MAT | 원자재 입고 LOT — 추적 척추의 맨 앞. 입고 직후 lot_stock 에 검사대기로 잡힌다
 create table material_lot (
+    inspection_required boolean not null default true, -- 입고 시 검사 정책
+    requested_qty numeric(14,3), -- 외주 의뢰 수량
     id               bigserial primary key,                          -- 내부 키
     lot_no           text not null,                                  -- 입고 LOT 번호 numbering.next("MLOT") · 분할 LOT 는 원 번호 + -01 (D-509 · 수정 불가)
     receipt_id       bigint not null references material_receipt (id), -- 입고 헤더

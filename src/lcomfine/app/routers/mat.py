@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from uuid import UUID, uuid4
 import csv
 import io
 from urllib.parse import urlencode
@@ -38,9 +39,12 @@ def _rows(*cols: list[str]) -> list[tuple]:
     return [tuple((c[i] if c else "") for c in cols) for i in range(n)]
 
 
-def _raw_items() -> list[dict]:
-    return conn.q("""select id, item_code, item_name, spec, unit from item
-                      where item_type = '원자재' and use_yn = 'Y' order by item_code""")
+RECEIPT_TYPES = {"raw": "원자재", "auxiliary": "부자재", "consumables": "소모품", "outsourcing": "외주가공"}
+
+
+def _receipt_items(kind: str) -> list[dict]:
+    return conn.q("""select id, item_code, item_name, spec, unit, inspection_required from item
+                      where item_type = %s and use_yn = 'Y' order by item_code""", (RECEIPT_TYPES[kind],))
 
 
 def _item_in(value: str, name: str = "품목", *, item_type: str = "원자재") -> dict:
@@ -58,7 +62,7 @@ def _item_in(value: str, name: str = "품목", *, item_type: str = "원자재") 
 # ── MAT-010 원자재 입고 ────────────────────────────────────────────────────
 RECEIPT_KINDS = {
     "raw": "원자재 입고",
-    "auxiliary": "부재료 입고",
+    "auxiliary": "부자재 입고",
     "consumables": "소모품 입고",
     "outsourcing": "외주가공",
 }
@@ -79,7 +83,7 @@ def _receipt_kind(kind: str) -> str:
 
 
 _RECEIPT_BASE = """with base as (
-    select r.id, r.supplier_name, r.received_on, r.note, r.canceled_at, r.created_by, m.id as lot_id, m.lot_no, m.qty, m.unit_price,
+    select r.id, r.supplier_name, r.received_on, r.note, r.canceled_at, r.created_by, m.id as lot_id, m.lot_no, m.qty, m.unit_price, m.inspection_required, m.requested_qty, r.outsource_process, r.outsource_ref,
            mc.month_start is not null as month_closed,
            m.supplier_lot_no, i.item_code, i.item_name, i.unit, st.status as stock_status, st.locations,
            count(*) over (partition by r.id) as lot_count,
@@ -96,7 +100,7 @@ _RECEIPT_BASE = """with base as (
 ), found as (
     select * from base
      where (%(q)s::text is null or supplier_name ilike %(q)s or lot_no ilike %(q)s or supplier_lot_no ilike %(q)s
-            or item_code ilike %(q)s or item_name ilike %(q)s)
+            or item_code ilike %(q)s or item_name ilike %(q)s or outsource_ref ilike %(q)s or outsource_process ilike %(q)s)
        and (%(supplier)s::text is null or supplier_name ilike %(supplier)s)
        and (%(lot)s::text is null or lot_no ilike %(lot)s)
        and (%(receipt)s::bigint is null or id = %(receipt)s)
@@ -196,7 +200,7 @@ def receipts(request: Request, user: rbac.User = rbac.require_screen("MAT-010"))
                 f"{x['item_code']} · {x['qty'].normalize():f} {x['unit'] or ''}".strip(),
                 f"{x['supplier_name']} · {x['received_on']}" + (f" · 공급사 LOT {x['supplier_lot_no']}" if x["supplier_lot_no"] else ""),
                 *(["취소된 입고입니다"] if x["canceled_at"] else [])]} for x in lots], receipt_kind=lots[0]["receipt_kind"])
-    items, locs = _raw_items(), locations()
+    items, locs = _receipt_items(kind), locations()
     if qs(request, "codes"):
         return _labels(request, "바코드표", [
             *({"code": i["item_code"], "name": i["item_name"], "lines": ["원자재 품목" + (f" · {i['spec']}" if i["spec"] else "")]} for i in items),
@@ -223,14 +227,16 @@ def receipts(request: Request, user: rbac.User = rbac.require_screen("MAT-010"))
     return templating.render(request, "mat/receipts.html", {
         "rows": rows, "f": f, "items": items, "locations": locs, "edit": edit, "suppliers": suppliers,
         "states": RECEIPT_STATES, "counts": {k: counts.get(k, 0) for k in RECEIPT_STATES}, "total": sum(counts.values()),
-        "today": date.today().isoformat(), "tab": kind, "receipt_kinds": RECEIPT_KINDS, "receipt_url": _receipt_url,
+        "submission_id": str(uuid4()), "item_type": RECEIPT_TYPES[kind], "today": date.today().isoformat(), "tab": kind, "receipt_kinds": RECEIPT_KINDS, "receipt_url": _receipt_url,
         "is_admin": user.role_code == "ADM", "from_corrections": qs(request, "from_corrections") == "1",
         "next_lot": numbering.peek(numbering.MLOT) if numbering.rule(numbering.MLOT) else None,
         "can_w": rbac.can(user, "MAT-010", "W")}, screen_id="MAT-010")
 
 
 @router.post("/mat/receipts")
-def create_receipt(request: Request, supplier_name: str = Form(""), received_on: str = Form(""), note: str = Form(""),
+def create_receipt(request: Request, submission_id: UUID | None = Form(None),
+                   outsource_process: str = Form(""), outsource_ref: str = Form(""), requested_qty: list[str] = Form([]),
+                   supplier_name: str = Form(""), received_on: str = Form(""), note: str = Form(""),
                    item_id: list[str] = Form([]), qty: list[str] = Form([]), location_id: list[str] = Form([]),
                    supplier_lot_no: list[str] = Form([]), unit_price: list[str] = Form([]), receipt_kind: str = Form("raw"),
                    user: rbac.User = rbac.require_fn("F-MAT-011")):
@@ -239,10 +245,11 @@ def create_receipt(request: Request, supplier_name: str = Form(""), received_on:
     on = date_in(received_on, "입고일")
     memo = text_in(note, "비고")
     lines = []
-    for n, (it, q, loc, slot, price) in enumerate(_rows(item_id, qty, location_id, supplier_lot_no, unit_price), start=1):
+    for n, (it, q, loc, slot, price, requested) in enumerate(_rows(item_id, qty, location_id, supplier_lot_no, unit_price, requested_qty), start=1):
         if not (it.strip() or q.strip() or price.strip()):
             continue                                    # 빈 행
-        lines.append({"item": _item_in(it, f"{n}행 품목"), "qty": num_in(q, f"{n}행 수량"),
+        lines.append({"item": _item_in(it, f"{n}행 품목", item_type=RECEIPT_TYPES[kind]),
+                      "requested": num_in(requested, f"{n}행 의뢰 수량", required=False) if kind == "outsourcing" else None, "qty": num_in(q, f"{n}행 수량"),
                       "loc": location_in(loc, f"{n}행 위치"), "slot": text_in(slot, f"{n}행 공급사 LOT"),
                       "price": num_in(price, f"{n}행 입고 단가", required=False, allow_zero=True)})
     if not lines:
@@ -255,23 +262,39 @@ def create_receipt(request: Request, supplier_name: str = Form(""), received_on:
         closed = receipt_close.closed_month(cur, on)
         if closed:
             raise _bad("입고일", f"{closed:%Y-%m} 월마감이 완료되어 입고를 등록할 수 없습니다")
-        cur.execute("""insert into material_receipt (supplier_name, received_on, note, created_by, receipt_kind)
-                       values (%s, %s, %s, %s, %s) returning id""",
-                    (supplier, on, memo, user.login_id, kind))
-        rid = cur.fetchone()["id"]
-        lot_nos = []
+        cur.execute("""insert into material_receipt (supplier_name, received_on, note, created_by, receipt_kind,
+                                                    submission_id, outsource_process, outsource_ref)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s) on conflict (submission_id) do nothing returning id""",
+                    (supplier, on, memo, user.login_id, kind, submission_id,
+                     text_in(outsource_process, "가공 공정") if kind == "outsourcing" else None,
+                     text_in(outsource_ref, "의뢰번호") if kind == "outsourcing" else None))
+        saved = cur.fetchone()
+        if not saved:
+            raise _bad("입고", "이미 등록된 요청입니다. 입고 목록을 확인하세요.")
+        rid = saved["id"]
+        lot_nos, pending = [], []
         for ln in lines:
+            cur.execute("select item_type, inspection_required, use_yn from item where id=%s for share", (ln["item"]["id"],))
+            policy = cur.fetchone()
+            if not policy or policy["use_yn"] != "Y" or policy["item_type"] != RECEIPT_TYPES[kind]:
+                raise _bad("품목", "품목 정보가 변경되었습니다. 다시 조회하세요.")
+            inspect = kind not in ("auxiliary", "consumables") or policy["inspection_required"]
             no = numbering.next(numbering.MLOT, cur)
-            cur.execute("""insert into material_lot (lot_no, receipt_id, item_id, qty, supplier_lot_no, created_by, unit_price)
-                           values (%s, %s, %s, %s, %s, %s, %s) returning id""",
-                        (no, rid, ln["item"]["id"], ln["qty"], ln["slot"], user.login_id, ln["price"]))
+            cur.execute("""insert into material_lot (lot_no, receipt_id, item_id, qty, supplier_lot_no, created_by, unit_price,
+                                                     inspection_required, requested_qty)
+                           values (%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id""",
+                        (no, rid, ln["item"]["id"], ln["qty"], ln["slot"], user.login_id, ln["price"], inspect, ln["requested"]))
             lot_id = cur.fetchone()["id"]
             cur.execute("""insert into lot_stock (lot_kind, lot_id, location_id, qty, status, created_by)
-                           values ('원자재', %s, %s, %s, '검사대기', %s)""", (lot_id, ln["loc"]["id"], ln["qty"], user.login_id))
+                           values ('원자재', %s, %s, %s, %s, %s)""",
+                        (lot_id, ln["loc"]["id"], ln["qty"], "검사대기" if inspect else "가용", user.login_id))
             lot_nos.append(no)
-        notify.emit(cur, "material_received", link=f"{nav.path_of('QC-010')}?receipt={rid}",
-                    dedupe_key=f"material_received:{lot_nos[0]}",
-                    text=f"{RECEIPT_KINDS[kind]} {len(lot_nos)} LOT ({lot_nos[0]}{' 외' if len(lot_nos) > 1 else ''}) — 입고검사 대기")
+            if inspect:
+                pending.append(no)
+        if pending:
+            notify.emit(cur, "material_received", link=f"{nav.path_of('QC-010')}?receipt={rid}",
+                        dedupe_key=f"material_received:{pending[0]}",
+                        text=f"{RECEIPT_KINDS[kind]} {len(pending)} LOT ({pending[0]}) — 입고검사 대기")
     resp = http.saved(request, f"{RECEIPT_KINDS[kind]} 등록을 완료했습니다 — LOT {', '.join(lot_nos)}", back=_receipt_url(kind, receipt=rid),
                       data={"receipt_id": rid, "lot_nos": lot_nos})
     audit.log_change(request, user, "F-MAT-011", f"material_receipt:{rid}", f"입고 {supplier} LOT {', '.join(lot_nos)}")

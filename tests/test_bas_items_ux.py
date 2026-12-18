@@ -38,3 +38,29 @@ def test_filters_are_kept_and_missing_unit(p):
     assert f"edit={it['id']}" not in c.get("/bas/items", params={"q": it["item_code"], "missing": "unit"}).text
     assert c.get("/bas/items", params={"missing": "x"}).status_code == 422
     assert "다시 사용" not in client("sl").get("/bas/items").text and "수정</a>" not in client("sl").get("/bas/items").text
+
+
+def test_receipt_policy_and_location_batch(p):
+    c = client("pr")
+    data = {"item_code": p + "S", "item_name": "포장재", "item_type": "부자재", "inspection": "skip"}
+    assert c.post("/bas/items", data=data).status_code == 200
+    item = conn.q1("select inspection_required from item where item_code=%s", (p + "S",))
+    assert item["inspection_required"] is False
+    assert "검사 생략" in c.get("/bas/items", params={"q": p}).text
+    wh = {"warehouse_code": p + "W", "warehouse_name": "보관", "initial_locations": "A=첫째\nA=둘째"}
+    assert c.post("/bas/warehouses", data=wh).status_code == 422
+    wh["initial_locations"] = "A=첫째\nB\t둘째"
+    result = c.post("/bas/warehouses", data=wh)
+    assert result.status_code == 200, result.text
+    assert conn.q1("select count(*) n from location where warehouse_id=%s", (result.json()["id"],))["n"] == 2
+
+
+def test_item_page_boundaries(p):
+    with conn.tx() as cur:
+        cur.execute("""insert into item(item_code,item_name,item_type)
+                       select %s || lpad(n::text,3,'0'), '소모품', '소모품' from generate_series(1,51) n""", (p,))
+    c = client("pr")
+    first = c.get("/bas/items", params={"q": p, "item_type": "소모품"}).text
+    last = c.get("/bas/items", params={"q": p, "item_type": "소모품", "page": 2}).text
+    assert p + "001" in first and p + "051" not in first
+    assert p + "001" not in last and p + "051" in last

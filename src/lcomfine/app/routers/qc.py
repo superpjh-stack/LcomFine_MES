@@ -123,7 +123,7 @@ def incoming(request: Request, user: rbac.User = rbac.require_screen("QC-010")):
                join item i on i.id = m.item_id
                left join lateral (select seq, result, inspected_at, inspector from incoming_inspection
                                    where material_lot_id = m.id order by seq desc limit 1) q on true
-              where m.canceled_at is null"""
+              where m.canceled_at is null and m.inspection_required"""
     params: list = []
     if f["receipt"]:
         sql += " and r.id = %s"
@@ -155,7 +155,7 @@ def _incoming_write(request, user, fn_id: str, lot_id: int | None, lot_no: str |
         lot = _lot_for(cur, "원자재", lot_id, lot_no)
         out = _judge(cur, "원자재", lot, result, items, note, user, rejudge=rejudge)
         # 입고 알림을 눌러 연 화면 — 그 입고의 LOT 이 모두 판정되면 닫힌다
-        cur.execute("""select count(*) as n from material_lot m where m.receipt_id = %s and m.canceled_at is null
+        cur.execute("""select count(*) as n from material_lot m where m.receipt_id = %s and m.canceled_at is null and m.inspection_required
                           and not exists (select 1 from incoming_inspection q where q.material_lot_id = m.id)""",
                     (lot["receipt_id"],))
         if cur.fetchone()["n"] == 0:

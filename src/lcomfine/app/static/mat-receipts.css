@@ -80,3 +80,52 @@ tr.is-unpriced > td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
   .receipt-tabs__group + .receipt-tabs__group { padding-left: 0; border-left: 0; }
   .receipt-search { max-width: none; }
 }
+
+/* 수기 입고는 거래명세서 한 줄을 한 묶음으로 보여 준다. */
+.manual-receipt { container-type: inline-size; }
+.manual-receipt .receipt-form__head b { color: var(--brand); }
+.manual-head, .manual-fields { display: grid; gap: 12px; align-items: end; }
+.manual-head { grid-template-columns: minmax(0, 1fr) 180px minmax(0, 1fr); margin-bottom: 16px; }
+.manual-receipt .field { min-width: 0; margin: 0; }
+.manual-receipt :is(input, select) { min-width: 0; width: 100%; height: 40px; }
+.manual-line { min-width: 0; margin: 0 0 12px; padding: 12px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface-subtle); }
+.manual-line:focus-within { border-color: var(--brand); }
+.manual-line legend { font-size: 14px; font-weight: 700; padding: 0 6px; color: var(--brand); }
+.manual-fields { grid-template-columns: minmax(260px, 2fr) minmax(96px, .7fr) minmax(110px, .8fr) minmax(150px, 1.2fr) minmax(120px, 1fr); }
+.manual-item { min-width: 0; display: flex; gap: 6px; align-items: end; }
+.manual-item .field { flex: 1; }
+.manual-item button { flex: none; min-height: 40px; }
+.manual-receipt [inputmode="decimal"] { text-align: right; font-variant-numeric: tabular-nums; }
+.manual-line-foot, .manual-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.manual-line-foot { margin-top: 12px; }
+.manual-line-foot [data-line-amount] { margin-right: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.manual-line-foot [data-remove-line] { color: var(--bad); }
+.manual-line-foot [hidden] { display: none; }
+.manual-tools { justify-content: space-between; }
+.manual-receipt .actions { display: flex; flex-wrap: wrap; }
+@container (max-width: 900px) {
+  .manual-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .manual-item, .manual-head > :last-child { grid-column: 1 / -1; }
+  .manual-head { grid-template-columns: minmax(0, 1fr) 165px; }
+}
+@container (max-width: 490px) {
+  .manual-head { grid-template-columns: minmax(0, 1fr); }
+  .manual-line { padding: 10px; }
+  .manual-fields > .field:nth-last-child(-n+2) { grid-column: 1 / -1; }
+  .manual-line-foot [data-line-amount] { width: 100%; }
+  .manual-receipt :is(input,select) { font-size: 16px; }
+  .manual-receipt :is(input,select,button) { min-height: 44px; }
+  .manual-receipt .actions { width: 100%; }
+  .manual-receipt .actions button { flex: 1 1 auto; }
+}
+.main:has(.manual-receipt) { grid-template-columns: minmax(0, 1fr); }
+.main:has(.manual-receipt) .receipt-search,
+.main:has(.manual-receipt) .receipt-search .field { min-width: 0; }
+@media (max-width: 490px) {
+  .main:has(.manual-receipt) .receipt-tabs__group:first-child { flex-wrap: wrap; overflow: visible; }
+  .main:has(.manual-receipt) .receipt-tabs__label { width: 100%; }
+}
+.manual-line-foot [data-policy-label] { font-size: 13px; color: var(--brand); }
+@container (min-width: 901px) {
+  .manual-fields:has([name="requested_qty"]) { grid-template-columns: minmax(260px, 2fr) repeat(3, minmax(95px, 1fr)) minmax(140px, 1.2fr) minmax(100px, 1fr); }
+}
