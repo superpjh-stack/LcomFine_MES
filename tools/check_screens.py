@@ -1823,7 +1823,7 @@ def check_rpt_contract(w: World, rep: Report) -> list[dict]:
     r = c.get("/", headers=HTML)
     side = re.search(r'<nav class="side".*?</nav>', r.text, re.S)
     side_t = side.group(0) if side else ""
-    label = re.search(r'data-menu="RPT">\s*<h3[^>]*>([^<]*)<', side_t)
+    label = re.search(r'data-menu="RPT">\s*<h3[^>]*>\s*(?:<button[^>]*>)?([^<]*)<', side_t)
     menu_name = next((m.name for m in nav.MENUS if m.code == "RPT"), None)
     chk("좌측 메뉴 — RPT 대메뉴 이름 「대시보드」(nav · 메뉴 글자) · 옛 이름 「AI 리포트」 가 메뉴(툴팁 포함)에 0 (D-505)",
         menu_name == "대시보드" and label is not None and label.group(1).strip() == "대시보드" and "AI 리포트" not in side_t,

@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
+{% import "std/_rel.html" as rel %}
 {% set path = nav.path_of('STD-030') %}
 {% set keep = {"view": view} %}{% for k, v in form.items() if v %}{% set _ = keep.update({k: v}) %}{% endfor %}
+{% if context_no %}{% set _ = keep.update(wo=context_no) %}{% endif %}
 {% set back = path ~ "?" ~ (keep | urlencode) %}
 {% set can_new, can_edit, can_del = fn_allowed.get("F-STD-031"), fn_allowed.get("F-STD-032"), fn_allowed.get("F-STD-033") %}
 {% macro pill(label, n, cond, on) %}
-{% set query = dict(cond) %}{% if form.q %}{% set _ = query.update(q=form.q) %}{% endif %}{% if form.item %}{% set _ = query.update(item=form.item) %}{% endif %}
+{% set query = dict(cond) %}{% if context_no %}{% set _ = query.update(wo=context_no) %}{% endif %}{% if form.q %}{% set _ = query.update(q=form.q) %}{% endif %}{% if form.item %}{% set _ = query.update(item=form.item) %}{% endif %}
 <a class="status-pill{{ ' is-active' if on }}" href="{{ path }}?{{ query | urlencode }}"{% if on %} aria-current="true"{% endif %}>{{ label }} <b class="num">{{ n | num }}</b></a>
 {% endmacro %}
 {% macro act(label, edit, name, cls="") %}<a class="btn btn-sm {{ cls }}" href="{{ path }}?{{ dict(keep, edit=edit) | urlencode }}#plate-form" aria-label="{{ name }} {{ label }}">{{ label }}</a>{% endmacro %}
@@ -31,7 +33,7 @@
 {% call f.form_box("사용 기록 — " ~ using.plate_name ~ " (" ~ using.plate_code ~ ")", "/std/plates/" ~ using.id, "F-STD-032", open=true, cancel=back, icon="✎", id="plate-form") %}
   {% for k in ("plate_name", "item_code", "made_on", "storage", "note", "use_yn") %}<input type="hidden" name="{{ k }}" value="{{ using[k] if using[k] is not none else '' }}">{% endfor %}
   {{ f.input("used_on", "사용일", today, type="date", required=true) }}
-  {{ listed("work_order_no", "지시번호", orders[0].work_order_no if using.item_id and orders | length == 1 else "", "plate-orders", "진행 중 지시에서 고르기") }}
+  {{ listed("work_order_no", "지시번호", context_no or (orders[0].work_order_no if using.item_id and orders | length == 1 else ""), "plate-orders", "진행 중 지시에서 고르기") }}
   <datalist id="plate-orders">{% for o in orders %}<option value="{{ o.work_order_no }}">{{ o.equipment_code or "" }}</option>{% endfor %}</datalist>
   {{ f.input("handed_to", "현장 전달 — 받은 사람", placeholder="적으면 회수할 때까지 「현장에 나감」으로 보입니다") }}
   {{ f.input("usage_note", "사용 비고") }}
@@ -58,6 +60,7 @@
 </nav>
 
 <form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  {% if context_no %}<strong>지시 {{ context_no }}</strong><input type="hidden" name="item" value="{{ form.item }}"><input type="hidden" name="wo" value="{{ context_no }}">{% endif %}
   <label class="field field--grow"><span>판·제품 찾기</span><input type="search" name="q" value="{{ form.q }}" placeholder="판 이름 · 판 코드 · 제품 · 보관 위치 일부만 입력해도 됩니다"></label>
   <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if form.q or form.item or form.use or form.missing %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
 </form>
@@ -67,12 +70,13 @@
   <h2>등록할 제품 <small class="muted">{% if form.q or form.item %}판이 없는 제품{% else %}진행 중인 지시가 있는데 판이 없는 제품 · 납기 빠른 순{% endif %} {{ counts.todo | num }}건{% if counts.todo > todo | length %} (앞 {{ todo | length }}건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
   {% if todo %}
   <div class="grid-wrap"><table class="grid item-grid">
-    <thead><tr><th>제품</th><th>납기</th><th class="num">진행 중 지시</th>{% if can_new %}<th>등록</th>{% endif %}</tr></thead>
+    <thead><tr><th>제품</th><th>납기</th><th class="num">진행 중 지시</th><th>같은 제품</th>{% if can_new %}<th>등록</th>{% endif %}</tr></thead>
     <tbody>
     {% for r in todo %}
     <tr class="{{ 'is-selected' if new and new.item_code == r.item_code }}">
       <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }}{% if r.spec %} · {{ r.spec }}{% endif %}</small></td>
       <td>{{ r.due | dt if r.due else "-" }}</td><td class="num">{{ r.order_n | num }}건</td>
+      <td><span class="item-actions">{{ rel.item_links(r.id, "STD-030", r.item_name) }}</span></td>
       {% if can_new %}<td><span class="item-actions">{{ act("판 등록", "new:" ~ r.id, r.item_name, "btn-primary") }}</span></td>{% endif %}
     </tr>
     {% endfor %}
@@ -91,7 +95,7 @@
     {% for r in rows %}
     <tr class="{{ 'is-selected' if plate_id == r.id or (edit and edit.id == r.id) }}{{ ' dim' if r.use_yn != 'Y' }}">
       <td class="item-cell"><strong>{{ r.plate_name }}</strong><small class="muted">{{ r.plate_code }}{% if r.made_on %} · 제작 {{ r.made_on | dt }}{% endif %}</small>
-        <small>{% if r.item_code %}{{ r.item_code }}{% if r.item_name != r.plate_name %} {{ r.item_name }}{% endif %}{% else %}제품 지정 없음{% endif %}</small>{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}</td>
+        <small>{% if r.item_code %}{{ r.item_code }}{% if r.item_name != r.plate_name %} {{ r.item_name }}{% endif %}{% else %}제품 지정 없음{% endif %}</small>{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}{% if r.item_id %}<span class="item-actions">{{ rel.item_links(r.item_id, "STD-030", r.plate_name) }}</span>{% endif %}</td>
       <td class="item-cell">{% if r.storage and r.storage.strip() %}{{ r.storage }}{% else %}<span class="chip chip--warn">미입력</span>{% endif %}</td>
       <td>{% if r.usage_count %}<a href="{{ path }}?{{ dict(keep, plate=r.id) | urlencode }}#plate-usage">{{ r.usage_count | num }}회 · 최근 {{ r.last_used_on | dt }}</a>{% else %}<span class="muted">아직 없음</span>{% endif %}{% if r.out_count %} <a class="chip chip--warn" href="{{ path }}?{{ dict(keep, plate=r.id) | urlencode }}#plate-usage">현장에 나감 · 회수 전</a>{% endif %}</td>
       <td>{{ f.use_chip(r.use_yn) }}</td>
@@ -124,7 +128,7 @@
     <tr{% if u.handed_to and not u.returned_on %} class="is-out"{% endif %}>
       <td>{{ u.used_on | dt }}</td>
       <td class="item-cell"><strong>{{ u.plate_name }}</strong><small class="muted">{{ u.plate_code }}</small></td>
-      <td>{{ u.work_order_no | txt }}</td>
+      <td>{% if u.work_order_no and screen_visible("WO-020") %}<a href="{{ nav.path_of('WO-020') }}?q={{ u.work_order_no | urlencode }}">{{ u.work_order_no }}</a>{% else %}{{ u.work_order_no | txt }}{% endif %}</td>
       <td>{{ u.handed_to | txt }}</td>
       <td>{% if u.returned_on %}{{ u.returned_on | dt }}<small class="muted"> · {{ u.returned_by }}</small>{% if u.return_note %}<small class="muted"> · {{ u.return_note }}</small>{% endif %}
         {% elif u.handed_to %}<span class="chip chip--warn">현장에 나감</span>

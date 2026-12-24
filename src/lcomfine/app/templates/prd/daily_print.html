@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set has_workflow = true %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
 {% set path = nav.path_of('PRD-020') %}
@@ -8,9 +9,11 @@
 {% block body %}
 <div class="prd-print-bar">
   {% call ui.screen_head(screen.name) %}
+    {% if screen_visible("PRD-040") %}<a class="btn" href="{{ nav.path_of('PRD-040') }}?from={{ f.date }}&amp;to={{ f.date }}">당일 로스 · 전체 설비</a>{% endif %}
     <button type="button" class="btn btn-primary" data-print{% if not rows %} disabled{% endif %}>인쇄하기</button>
     {% if screen_visible("PRD-010") %}<a class="btn" href="{{ nav.path_of('PRD-010') }}?date={{ f.date }}">일보 입력으로</a>{% endif %}
   {% endcall %}
+{% include "prd/_steps.html" %}
   <nav class="prd-day" aria-label="일자">
     <a class="btn btn-sm" href="{{ href(prev_day) }}" aria-label="전날">◀</a>
     <form method="get" action="{{ path }}" class="prd-day__pick"><input type="date" name="date" value="{{ f.date }}" aria-label="일자" data-autosubmit>{% for k, v in keep.items() if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<noscript><button class="btn btn-sm">보기</button></noscript></form>
@@ -18,8 +21,15 @@
     <a class="btn btn-sm" href="{{ href(next_day) }}" aria-label="다음 날">▶</a>
     {% if f.date != today %}<a class="btn btn-sm btn-ghost" href="{{ href(today) }}">오늘로</a>{% endif %}
   </nav>
+  {% if rows %}
+  <div class="prd-check"><strong>인쇄 대상 · {{ f.date }}</strong>
+    <span>{{ eq_names.get(f.equipment, f.equipment) if f.equipment else "전체 설비" }} · 일보 {{ rows | length }}건</span>
+    <span>{{ "설비별 분리" if f.split and not f.equipment else "한 문서로 출력" }} · 양품 {{ u.q(totals.good_qty) }} · 로스 {{ u.q(totals.loss_qty) }}</span>
+  </div>
+  {% elif counts %}<p class="prd-check">선택한 설비에 일보가 없습니다. <a href="{{ href(equipment='') }}">다른 설비 일보 {{ counts.values() | sum }}건 보기</a></p>{% endif %}
   {% if counts %}
   <nav class="status-pills" aria-label="설비">
+    {% if f.equipment and f.equipment not in counts %}<span class="chip chip--warn">{{ eq_names.get(f.equipment, f.equipment) }} · 0건</span>{% endif %}
     <a class="status-pill{{ ' is-active' if not f.equipment }}" href="{{ href(equipment='') }}">전체 설비 <b class="num">{{ counts.values() | sum }}</b></a>
     {% for code, n in counts.items() %}<a class="status-pill{{ ' is-active' if f.equipment == code }}" href="{{ href(equipment=code) }}">{{ eq_names.get(code, code) }} <b class="num">{{ n }}</b></a>{% endfor %}
     {% if not f.equipment and counts | length > 1 %}<a class="status-pill{{ ' is-active' if f.split }}" href="{{ href(split=not f.split) }}" aria-pressed="{{ 'true' if f.split else 'false' }}">설비마다 한 장</a>{% endif %}
@@ -28,7 +38,8 @@
 </div>
 
 {% if not rows %}
-<section class="panel">{{ ui.empty("미수집 — " ~ f.date ~ " 에 입력한 생산일보가 없습니다.") }}
+<section class="panel">
+  {% if not counts %}{{ ui.empty("미수집 — " ~ f.date ~ " 에 입력한 생산일보가 없습니다.") }}{% endif %}
   {% if near and (near.before or near.after) %}<p class="prd-near">일보가 있는 가까운 날:
     {% if near.before %}<a class="btn btn-sm" href="{{ href(near.before.isoformat(), '') }}">◀ {{ near.before | dt }}</a>{% endif %}
     {% if near.after %}<a class="btn btn-sm" href="{{ href(near.after.isoformat(), '') }}">{{ near.after | dt }} ▶</a>{% endif %}</p>{% endif %}

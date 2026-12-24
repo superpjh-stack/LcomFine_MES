@@ -312,6 +312,8 @@ def close_receipt_month(request: Request, month: str = Form(""), user: rbac.User
     with conn.tx() as cur:
         created = receipt_close.close(cur, start, user.login_id)
     message = f"{month} 자재 입고를 마감했습니다" if created else f"{month} 자재 입고는 이미 마감되었습니다"
+    if created:
+        audit.log_change(request, user, "F-MAT-014", f"material_receipt_close:{month}", message)
     return http.saved(request, message, back=_receipt_url("cost"))
 
 
@@ -405,16 +407,18 @@ def update_receipt(request: Request, id: str, supplier_name: str = Form(""), rec
 
 
 # ── MAT-020 불출 ──────────────────────────────────────────────────────────
-def _issuable() -> list[dict]:
+def _issuable(source_id: int | None = None) -> list[dict]:
     """불출 화면의 LOT 목록 — 원자재 재고 행 전부(상태 함께). 가용이 먼저, 같은 품목 안에서는 먼저 들어온 LOT 부터(`first` = 그 품목의 가장 오래된 가용 LOT)."""
-    return conn.q("""select s.id as stock_id, m.lot_no, m.supplier_lot_no, i.item_code, i.item_name, i.unit, l.id as location_id,
+    return conn.q("""select * from (select s.id as stock_id, m.lot_no, m.supplier_lot_no, i.item_code, i.item_name, i.unit, l.id as location_id,
                             l.location_code, r.received_on, s.qty, s.allocated_qty, s.qty - s.allocated_qty as available_qty, s.status,
-                            s.status = '가용' and row_number() over (partition by m.item_id, s.status = '가용'
+                            s.status = '가용' and s.qty > s.allocated_qty as issuable,
+                            s.status = '가용' and s.qty > s.allocated_qty and row_number() over (partition by m.item_id, (s.status = '가용' and s.qty > s.allocated_qty)
                                                                       order by r.received_on, m.lot_no, l.location_code) = 1 as first
                        from lot_stock s join material_lot m on m.id = s.lot_id join material_receipt r on r.id = m.receipt_id
                        join item i on i.id = m.item_id join location l on l.id = s.location_id
                       where s.lot_kind = '원자재' and s.qty > 0 and m.canceled_at is null
-                      order by s.status <> '가용', i.item_name, r.received_on, m.lot_no, l.location_code""")
+                    ) stock where (%(source)s::bigint is null or stock_id = %(source)s)
+                    order by status <> '가용', item_name, received_on, lot_no, location_code""", {"source": source_id})
 
 
 #: 불출할 지시 고르기 — 한 번에 보이는 수
@@ -430,7 +434,7 @@ _ISSUE_ORDERS = """select w.id, w.work_order_no, w.qty, w.status, w.equipment_co
 @router.get(nav.path_of("MAT-020"), response_class=HTMLResponse)
 def issues(request: Request, user: rbac.User = rbac.require_screen("MAT-020")):
     """F-MAT-023 — 불출 목록. `wo=<지시번호>` 그 지시로 불출(목록도 그 지시만) · `pq` 지시 찾기 · `done=<불출 id>` 방금 한 불출."""
-    f = {k: qs(request, k) for k in ("wo", "lot", "q", "pq", "done")}
+    f = {k: qs(request, k) for k in ("wo", "lot", "q", "pq", "done", "pending")}
     picked = conn.q1(_ISSUE_ORDERS + " where w.work_order_no = %s", (f["wo"],)) if f["wo"] else None
     params = {"wo": (f["wo"] if picked else f"%{f['wo']}%") if f["wo"] else None,
               "lot": f"%{f['lot']}%" if f["lot"] else None, "q": f"%{f['q']}%" if f["q"] else None}
@@ -449,15 +453,27 @@ def issues(request: Request, user: rbac.User = rbac.require_screen("MAT-020")):
                              or i.item_code ilike %(q)s or wi.item_name ilike %(q)s)
                       order by h.issued_on desc, h.id desc, l.id limit 500""", params)
     found = []
-    if not picked:          # 찾지 않았으면 아직 불출하지 않은 지시를 납기 순으로
-        found = conn.q(_ISSUE_ORDERS + """ where w.status in ('발행', '진행')
+    if picked and f["done"]:
+        f["done"] = bool(conn.q1("""select 1 from material_issue h join material_issue_line l on l.issue_id = h.id
+                                    where h.id::text = %s and h.canceled_at is null and l.work_order_id = %s limit 1""",
+                                 (f["done"], picked["id"])))
+    if not picked:
+        found = conn.q("select * from (" + _ISSUE_ORDERS + """ where w.status in ('발행', '진행')
                           and (%(q)s::text is null or w.work_order_no ilike %(q)s or r.request_no ilike %(q)s or i.item_code ilike %(q)s
                                or i.item_name ilike %(q)s or c.customer_name ilike %(q)s)
-                        order by (select count(*) from material_issue_line l where l.work_order_id = w.id) > 0, r.due_date, w.id
-                        limit %(lim)s""", {"q": f"%{f['pq']}%" if f["pq"] else None, "lim": ISSUE_PICK})
+                        ) candidates where not %(pending)s or issued_lines = 0
+                        order by (issued_lines > 0), due_date, id
+                        limit %(lim)s""", {"pending": f["pending"] == "1", "q": f"%{f['pq']}%" if f["pq"] else None, "lim": ISSUE_PICK})
+    source_id = path_id(qs(request, "source")) if qs(request, "source") else None
+    if source_id == 0:
+        raise http.not_found()
+    source = _issuable(source_id) if source_id else []
+    active = picked and picked["status"] in ("발행", "진행")
+    stock = (source if source_id else _issuable()) if active else []
     return templating.render(request, "mat/issues.html", {
+        "source_id": source_id, "source": source[0] if source else None,
         "rows": rows, "f": f, "picked": picked, "found": found, "pick_limit": ISSUE_PICK,
-        "stock": _issuable() if picked and picked["status"] in ("발행", "진행") else [],
+        "stock": stock,
         "today": date.today().isoformat(), "can_w": rbac.can(user, "MAT-020", "W")}, screen_id="MAT-020")
 
 
@@ -619,7 +635,7 @@ def product_receipts(request: Request, user: rbac.User = rbac.require_screen("MA
     """F-MAT-033 — 제품 입고 목록. `wo=<지시번호>` 그 지시로 입고 · `pq` 지시 찾기(지시번호를 그대로 찍으면 바로 연다)
     · `done=<입고 id>` 방금 한 입고 · `label=<입고 id>` 제품 LOT 라벨 · `edit=<입고 id>` 수정 · `state` · `q` 목록 찾기."""
     path = nav.path_of("MAT-030")
-    f = {k: qs(request, k) for k in ("wo", "lot", "q", "pq", "state", "done")}
+    f = {k: qs(request, k) for k in ("wo", "lot", "q", "pq", "state", "done", "ready")}
     if qs(request, "label"):
         x = _product_receipt(path_id(qs(request, "label")))
         if x is None:
@@ -628,7 +644,7 @@ def product_receipts(request: Request, user: rbac.User = rbac.require_screen("MA
             f"{x['item_code']} · {x['qty'].normalize():f} {x['unit'] or ''}".strip(),
             f"{x['customer_name']} · 지시 {x['work_order_no']}", f"입고 {x['received_on']} · {x['location_code']}",
             *(["취소된 입고입니다"] if x["canceled_at"] else [])]}], screen_id="MAT-030")
-    if f["pq"] and conn.q1("select 1 from work_order where work_order_no = %s", (f["pq"].strip(),)):
+    if f["ready"] != "1" and f["pq"] and conn.q1("select 1 from work_order where work_order_no = %s", (f["pq"].strip(),)):
         return RedirectResponse(f"{path}?{urlencode({'wo': f['pq'].strip()})}", status_code=303)
     if f["state"] and f["state"] not in PRODUCT_STATES:
         raise _bad("상태", f"{' · '.join(PRODUCT_STATES)} 중 하나여야 합니다")
@@ -650,16 +666,24 @@ def product_receipts(request: Request, user: rbac.User = rbac.require_screen("MA
         found = conn.q(_RECEIVE_ORDERS + """ where status in ('발행', '진행')
                           and (%(q)s::text is null or work_order_no ilike %(q)s or request_no ilike %(q)s or item_code ilike %(q)s
                                or item_name ilike %(q)s or customer_name ilike %(q)s)
+                          and (not %(ready)s or good_qty > received_qty)
                         order by good_qty - received_qty <= 0, due_date, id limit %(lim)s""",
-                       {"q": f"%{f['pq']}%" if f["pq"] else None, "lim": PRODUCT_PICK})
+                       {"q": f"%{f['pq']}%" if f["pq"] else None, "lim": PRODUCT_PICK, "ready": f["ready"] == "1"})
     edit = None
     if qs(request, "edit"):
         edit = _product_receipt(path_id(qs(request, "edit")))
         if edit is None or edit["canceled_at"]:
             raise http.not_found()
+    done = _product_receipt(path_id(f["done"])) if picked and f["done"] and not edit else None
+    if done and (done["canceled_at"] or done["work_order_no"] != picked["work_order_no"]):
+        done = None
+    daily = None
+    if picked and qs(request, "daily") and rbac.can(user, "PRD-010"):
+        daily = conn.q1("""select id, work_date, equipment_code from production_daily
+                          where id = %s and work_order_id = %s""", (path_id(qs(request, "daily")), picked["id"]))
     return templating.render(request, "mat/product_receipts.html", {
         "rows": rows, "f": f, "picked": picked, "found": found, "pick_limit": PRODUCT_PICK, "locations": locations(),
-        "done": _product_receipt(path_id(f["done"])) if f["done"] else None, "edit": edit,
+        "done": done, "daily": daily, "edit": edit,
         "states": PRODUCT_STATES, "counts": {k: counts.get(k, 0) for k in PRODUCT_STATES}, "total": sum(counts.values()),
         "today": date.today().isoformat(), "can_w": rbac.can(user, "MAT-030", "W")}, screen_id="MAT-030")
 
@@ -794,7 +818,9 @@ def _history_period(period: str, d_from, d_to) -> tuple:
 def history(request: Request, user: rbac.User = rbac.require_screen("MAT-040")):
     """F-MAT-041 — 원자재 입고 · 불출 · 제품 입고를 한 줄씩 날짜순으로. `period` 빠른 기간(기본 최근 30일) 또는 `from`/`to`
     · `kind` 구분 · `q` LOT · 품목 · 공급사 · 지시번호 · `item`/`supplier`(옛 조건) · `format=csv` 같은 조건의 엑셀."""
-    f = {k: qs(request, k) for k in ("from", "to", "item", "supplier", "kind", "format", "q", "period")}
+    f = {k: qs(request, k) for k in ("from", "to", "item", "supplier", "kind", "format", "q", "period", "completion", "product", "record")}
+    if f["record"] not in ("", "active", "canceled"):
+        raise _bad("처리 상태", "정상 또는 취소를 선택해 주세요")
     if f["kind"] and f["kind"] not in HISTORY_KINDS:
         raise _bad("구분", f"{' · '.join(HISTORY_KINDS)} 중 하나여야 합니다")
     d_from, d_to = date_in(f["from"], "시작일"), date_in(f["to"], "종료일")
@@ -803,10 +829,25 @@ def history(request: Request, user: rbac.User = rbac.require_screen("MAT-040")):
     d_from, d_to, f["period"] = _history_period(f["period"] or "30d", d_from, d_to)
     params = {"from": d_from, "to": d_to, "receipt_kinds": Jsonb(RECEIPT_KINDS),
               **{k: f"%{f[k]}%" if f[k] else None for k in ("item", "supplier", "q")}}
+    history_sql = HISTORY_SQL
+    completion = None
+    if f["completion"]:
+        cid = path_id(f["completion"])
+        completion = conn.q1("select customer_name from customer where id = %s", (cid,))
+        if not completion or not f["product"]:
+            raise http.not_found()
+        f["kind"] = "제품 입고"
+        params.update(customer=cid, product=f["product"])
+        history_sql += """ and h.kind = '제품 입고' and not h.canceled and h.item_code = %(product)s
+                          and exists (select 1 from work_order w join production_request r on r.id = w.request_id
+                                      where w.work_order_no = h.work_order_no and r.customer_id = %(customer)s)"""
+    if f["record"] and not completion:
+        history_sql += " and h.canceled = %(canceled)s"
+        params["canceled"] = f["record"] == "canceled"
     counts = {r["kind"]: r for r in conn.q(f"""select kind, count(*) filter (where not canceled) as n,
                                                     count(*) filter (where canceled) as canceled
-                                               from ({HISTORY_SQL}) x group by kind""", params)}
-    rows = conn.q(f"select * from ({HISTORY_SQL}) x where (%(kind)s::text is null or kind = %(kind)s) "
+                                               from ({history_sql}) x group by kind""", params)}
+    rows = conn.q(f"select * from ({history_sql}) x where (%(kind)s::text is null or kind = %(kind)s) "
                   "order by on_date desc, ref_id desc, kind, lot_no limit %(lim)s",
                   {**params, "kind": f["kind"] or None, "lim": HISTORY_LIMIT})
     if f["format"] == "csv":                       # 엑셀 — 같은 조건의 CSV (엑셀이 연다 · UTF-8 BOM)
@@ -825,5 +866,5 @@ def history(request: Request, user: rbac.User = rbac.require_screen("MAT-040")):
         raise _bad("형식", f"모르는 형식입니다: {f['format'][:20]}")
     return templating.render(request, "mat/history.html", {
         "rows": rows, "f": f, "d_from": d_from, "d_to": d_to, "kinds": HISTORY_KINDS, "periods": HISTORY_PERIODS,
-        "counts": {k: counts.get(k, {"n": 0, "canceled": 0}) for k in HISTORY_KINDS}, "limit": HISTORY_LIMIT,
+        "completion": completion, "counts": {k: counts.get(k, {"n": 0, "canceled": 0}) for k in HISTORY_KINDS}, "limit": HISTORY_LIMIT,
         "weekdays": "월화수목금토일", "receipt_tabs": HISTORY_RECEIPT_TABS, "receipt_url": _receipt_url}, screen_id="MAT-040")

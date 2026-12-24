@@ -117,9 +117,12 @@ def test_month_close_requires_admin_correction_and_preserves_amounts(world, pr):
     assert open_receipt.status_code == 200, open_receipt.text
 
     try:
+        last_log = conn.q1("select coalesce(max(id),0) as n from sys_change_log")["n"]
         assert pr.post(f"{URL}/month-close", data={"month": month}).status_code == 403
         assert admin.post(f"{URL}/month-close", data={"month": month}).status_code == 200
         assert admin.post(f"{URL}/month-close", data={"month": month}).status_code == 200
+        assert conn.q1("select count(*) as n from sys_change_log where function_id = 'F-MAT-014' and target = %s and id > %s",
+                       (f"material_receipt_close:{month}", last_log))["n"] == 1
         assert admin.post(URL, data=body).status_code == 422
         assert pr.post(url, data={**change, "correction_reason": "단가 정정"}).status_code == 403
         assert pr.post(url, data={"received_on": "2001-07-01"}).status_code == 403

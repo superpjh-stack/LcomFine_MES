@@ -14,3 +14,7 @@
  .confirm-workspace .shipment-review__identity h3 { overflow-wrap:anywhere; }
  .confirm-workspace .incoming-save button { width:100%; }
 }
+
+.shipment-review .pick-check { display:inline-flex; align-items:center; gap:8px; padding:10px; border:1px solid var(--line); border-radius:8px; cursor:pointer; }
+.shipment-review .pick-check input { width:22px; height:22px; }
+.shipment-review .pick-check:has(:checked) { background:var(--ok-soft); border-color:var(--ok); }

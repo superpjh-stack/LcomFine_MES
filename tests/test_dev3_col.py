@@ -370,9 +370,13 @@ def test_collections_screen_and_xlsx(c, w):
     w.upload(c["ac"], *P2, [row(w.code, "1991-06-03", "100", "0", None, "PM01"), row(w.code, "1991-06-10", "0", "70", "30", "PM02", "1991-07-01"),
                              row(w.code, "1991-06-20", "0", "10", "20", "PM02", far), row(w.code, "1991-07-01", "999", "0")])
     r = c["ac"].get("/col/collections", params={"date_from": "1991-06-01", "date_to": "1991-06-30", "customer": str(w.customer_id)})
-    assert r.status_code == 200 and "999" not in r.text.split("data-erp-code")[1] if "data-erp-code" in r.text else False
+    assert r.status_code == 200
     rows = [seg for seg in r.text.split('<tr data-erp-code="')[1:]]
     assert len(rows) == 3 and "도래" in rows[1] and "예정" in rows[2]
+    # 거래처 코드·업로드 번호에 포함될 수 있는 숫자 대신 실제 거래일과 매출액을 대조한다.
+    assert [row_html.split('<td>', 1)[1].split('</td>', 1)[0] for row_html in rows] == [
+        '1991-06-03', '1991-06-10', '1991-06-20']
+    assert [row_html.split('<td class="num">', 1)[1].split('</td>', 1)[0] for row_html in rows] == ['100', '0', '0']
     r = c["ac"].get("/col/collections", params={"date_from": "1991-06-01", "date_to": "1991-06-30", "customer": str(w.customer_id), "method": "PM02"})
     assert len(r.text.split('<tr data-erp-code="')) - 1 == 2
     x = c["ex"].get("/col/collections", params={"date_from": "1991-06-01", "date_to": "1991-06-30", "customer": str(w.customer_id), "format": "xlsx"})

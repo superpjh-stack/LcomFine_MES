@@ -47,11 +47,13 @@
     <tbody>
     {% for r in rows %}
     <tr>
-      <td><code>{{ r.login_id }}</code></td><td>{{ r.user_name }}</td><td>{{ r.role_name }} <code>{{ r.role_code }}</code></td>
+      <td><code>{{ r.login_id }}</code></td><td>{{ r.user_name }}</td><td>{% if screen_visible('SYS-020') %}<a href="{{ nav.path_of('SYS-020') }}#role-{{ r.role_code }}" title="이 부서의 권한 보기">{{ r.role_name }}</a>{% else %}{{ r.role_name }}{% endif %} <code>{{ r.role_code }}</code></td>
       <td><span class="chip chip--{{ 'ok' if r.status == '정상' else 'bad' }}">{{ r.status }}</span></td>
       <td class="num">{{ r.fail_count }}</td><td>{{ r.last_login_at | dt }}</td><td>{{ r.updated_at | dt }} {{ r.updated_by | txt('') }}</td>
       <td>{% if fn_allowed.get("F-SYS-012") %}<a class="btn btn-sm" href="{{ request.url.include_query_params(edit=r.user_id).replace(fragment='user-form') }}">수정</a>{% endif %}
-          {% if r.status != "중지" and r.login_id != user.login_id %}{{ f.del_btn("/sys/users/" ~ r.user_id ~ "/delete", "F-SYS-013", label="비활성", confirm="비활성(중지)으로 바꿀까요? 다음 요청부터 로그인이 끊깁니다.") }}{% endif %}</td>
+          {% if r.status != "중지" and r.login_id != user.login_id %}{{ f.del_btn("/sys/users/" ~ r.user_id ~ "/delete", "F-SYS-013", label="비활성", confirm="비활성(중지)으로 바꿀까요? 다음 요청부터 로그인이 끊깁니다.") }}{% endif %}
+          {% if screen_visible('DOC-020') %}<a class="btn btn-sm btn-ghost" href="{{ nav.path_of('DOC-020') }}?q={{ r.login_id | urlencode }}" aria-label="{{ r.user_name }} 문서관리 계정">문서 계정</a>{% endif %}
+          {% if screen_visible('SYS-040') %}<a class="btn btn-sm btn-ghost" href="{{ nav.path_of('SYS-040') }}?tab=change&amp;login={{ r.login_id | urlencode }}" aria-label="{{ r.user_name }} 변경 기록">기록</a>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>

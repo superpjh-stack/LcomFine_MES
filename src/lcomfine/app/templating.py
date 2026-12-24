@@ -31,6 +31,7 @@ from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from . import contracts, nav, notify, rbac, usecases
+from .screen_guidance import GUIDANCE, related_filters
 from .settings import get_settings
 from .util import audit, http, screen, viz
 
@@ -114,6 +115,7 @@ def screen_context(request: Request, screen_id: str | None) -> dict[str, Any]:
         "nav": nav,
         "screen_id": screen_id,
         "screen": sc,
+        "work_hint": GUIDANCE.get(screen_id),
         "page_title": sc.name if sc else "",
         "functions": fns,
         "fn_allowed": {f.id: rbac.can_do(user, f.id) for f in fns},
@@ -127,6 +129,8 @@ def render(request: Request, template: str, ctx: dict | None = None, *, screen_i
     base = screen_context(request, screen_id)
     if ctx:
         base.update(ctx)
+    if screen_id and status_code == 200 and "tab_queries" not in base:
+        base["tab_queries"] = related_filters(screen_id, request.query_params, base)
     user = base.get("user")
     if screen_id and screen_id not in NO_VIEW_LOG and user is not None:
         audit.write_log(log_type=audit.VIEW, login_id=user.login_id, role_code=user.role_code, method=request.method,

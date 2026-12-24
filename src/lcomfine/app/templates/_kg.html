@@ -1,0 +1,63 @@
+{# 업무 온톨로지 지식그래프 — 좌표는 `app/ontology.py graph()` 가 계산한다. 이 매크로는 그리기만 한다(스크립트 없음 · 색은 CSS 토큰).
+   /guide/ontology 화면과 부서별 변경 보고서(독립 HTML · tools/dept_report.py)가 같이 쓴다.
+   마디: 부서(왼쪽) · 화면(가운데 — 처리 W 진한 테두리 · 조회 R 옅은 테두리) · 업무 객체(오른쪽).
+   선: 부서→화면 접근 · 화면→객체(쓴다 실선 · 본다 점선) · 화면 사이 「다음 화면」(왼쪽 고리 · 화살표) · 객체 사이 관계(오른쪽 고리).
+   link=true 이면 화면 마디가 그 화면으로, 객체 마디가 객체 보기로 이어진다(독립 HTML 은 link=false). #}
+{% macro graph(g, id="kg", link=true, entity_href="", focus="", new=[]) -%}
+{% set z = g.sizes %}
+<svg class="kg" viewBox="0 0 {{ g.width }} {{ g.height }}" style="max-width: {{ g.width }}px; min-width: {{ (g.width * 0.72) | round | int }}px" role="img" aria-labelledby="{{ id }}-t" data-kg="{{ g.role.code }}">
+  <title id="{{ id }}-t">{{ g.role.name }} 지식그래프 — 화면 {{ g.screens | length }}개 · 업무 객체 {{ g.entities | length }}개 · 다음 화면 {{ g.next | length }}개</title>
+  <defs>
+    <marker id="{{ id }}-nx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="kg__head kg__head--next"/></marker>
+    <marker id="{{ id }}-nw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="kg__head kg__head--new"/></marker>
+    <marker id="{{ id }}-rl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="kg__head kg__head--rel"/></marker>
+  </defs>
+  <text x="{{ g.role.x }}" y="20" class="kg__col">부서</text>
+  <text x="{{ g.screens[0].x if g.screens else 300 }}" y="20" class="kg__col">화면 — 처리(W) · 조회(R)</text>
+  <text x="{{ g.entities[0].x if g.entities else 770 }}" y="20" class="kg__col">업무 객체</text>
+
+  {% for e in g.access %}<path d="{{ e.d }}" class="kg__edge kg__edge--access kg__edge--{{ e.level | lower }}"/>{% endfor %}
+  {% for e in g.touch %}<path d="{{ e.d }}" class="kg__edge kg__edge--touch kg__edge--{{ e.level | lower }}{% if focus and focus == e.entity %} is-focus{% endif %}" data-touch="{{ e.screen }}:{{ e.entity }}"/>{% endfor %}
+  {% for e in g.relations %}<path d="{{ e.d }}" class="kg__edge kg__edge--rel" marker-end="url(#{{ id }}-rl)"><title>{{ e.rel.verb }}</title></path>{% endfor %}
+  {% for e in g.next %}<path d="{{ e.d }}" class="kg__edge kg__edge--next{% if (e.src ~ '>' ~ e.dst) in new %} is-new{% endif %}" marker-end="url(#{{ id }}-{{ 'nw' if (e.src ~ '>' ~ e.dst) in new else 'nx' }})" data-next="{{ e.src }}>{{ e.dst }}"><title>{{ e.src }} → {{ e.dst }} · {{ e.label }}</title></path>{% endfor %}
+
+  <g class="kg__node kg__node--role">
+    <rect x="{{ g.role.x }}" y="{{ g.role.y }}" width="{{ z.role_w }}" height="{{ g.role.h }}" rx="10"/>
+    <text x="{{ g.role.x + z.role_w / 2 }}" y="{{ g.role.cy - 3 }}" class="kg__t kg__t--c kg__t--b">{{ g.role.name }}</text>
+    <text x="{{ g.role.x + z.role_w / 2 }}" y="{{ g.role.cy + 13 }}" class="kg__t kg__t--c kg__t--s">{{ g.role.code }} · 화면 {{ g.opened }}개</text>
+  </g>
+
+  {% for s in g.screens %}
+  {% if link and s.link %}<a href="{{ s.path }}" data-screen-link="{{ s.id }}">{% endif %}
+  <g class="kg__node kg__node--screen kg__node--{{ s.level | lower }}" data-node="{{ s.id }}">
+    <title>{{ s.menu }} › {{ s.name }} ({{ s.id }} · {{ "처리" if s.level == "W" else "조회" }})</title>
+    <rect x="{{ s.x }}" y="{{ s.y }}" width="{{ z.screen_w }}" height="{{ z.node_h }}" rx="6"/>
+    <text x="{{ s.x + 8 }}" y="{{ s.y + 17 }}" class="kg__t"><tspan class="kg__t--s">{{ s.id }}</tspan> <tspan class="kg__t--b">{{ s.name }}</tspan></text>
+    <text x="{{ s.x + z.screen_w - 8 }}" y="{{ s.y + 17 }}" class="kg__t kg__t--e kg__lv">{{ s.level }}</text>
+  </g>
+  {% if link and s.link %}</a>{% endif %}
+  {% endfor %}
+
+  {% for e in g.entities %}
+  {% if link and entity_href %}<a href="{{ entity_href }}{{ e.key }}#kg-entity" data-entity-link="{{ e.key }}">{% endif %}
+  <g class="kg__node kg__node--entity{% if focus == e.key %} is-focus{% endif %}" data-entity="{{ e.key }}">
+    <title>{{ e.name }} — {{ e.desc }}</title>
+    <rect x="{{ e.x }}" y="{{ e.y }}" width="{{ z.ent_w }}" height="{{ z.node_h }}" rx="{{ z.node_h / 2 }}"/>
+    <text x="{{ e.x + z.ent_w / 2 }}" y="{{ e.y + 17 }}" class="kg__t kg__t--c kg__t--b">{{ e.name }}</text>
+  </g>
+  {% if link and entity_href %}</a>{% endif %}
+  {% endfor %}
+</svg>
+{%- endmacro %}
+
+{% macro legend(new=[]) -%}
+<ul class="kg-legend" aria-label="그림 읽는 법">
+  <li><span class="kg-key kg-key--w"></span>처리(W) 화면 — 등록 · 수정 · 확정</li>
+  <li><span class="kg-key kg-key--r"></span>조회(R) 화면</li>
+  <li><span class="kg-key kg-key--write"></span>화면이 쓰는 객체</li>
+  <li><span class="kg-key kg-key--read"></span>화면이 보는 객체</li>
+  <li><span class="kg-key kg-key--next"></span>다음 화면 바로가기</li>
+  <li><span class="kg-key kg-key--rel"></span>객체 사이 관계 (FK)</li>
+  {% if new %}<li><span class="kg-key kg-key--new"></span>이번 점검에서 새로 이은 바로가기</li>{% endif %}
+</ul>
+{%- endmacro %}

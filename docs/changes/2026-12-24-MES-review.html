@@ -1,0 +1,121 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>엘컴화인 MES · 전체 화면 검수</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1024px;padding:24px clamp(12px,4vw,42px);font:15px/1.55 system-ui,sans-serif;background:#f5f6f8;color:#1b2333;word-break:keep-all;overflow-wrap:anywhere}h1{margin:5px 0;font-size:28px}h2{margin:0;font-size:19px}p{margin:6px 0 16px}small,code{color:#596376}header{border-top:4px solid #b3122e;padding:18px 0}section{background:white;border:1px solid #dce1e8;border-radius:14px;margin:16px 0;padding:20px}section p{color:#595f70}article{display:grid;grid-template-columns:minmax(180px,1fr) 2fr 84px;align-items:center;gap:15px;border-top:1px solid #eee;padding:12px 0}a{color:#a20e29;font-weight:650;text-decoration:none}a:hover{text-decoration:underline}nav{display:flex;gap:8px;flex-wrap:wrap}nav a{border-radius:7px;background:white;padding:5px 10px;font-size:14px}input{width:18px;height:18px;vertical-align:middle;accent-color:#197448}label{cursor:pointer}article:has(:checked){background:#eef8f2}aside{padding:11px 0;position:sticky;top:0;background:#f5f6f8;display:flex;gap:14px;align-items:center}progress{flex:1;min-width:35px;accent-color:#197448}section{scroll-margin-top:60px}article span{font-size:14px}code{display:block;font-size:12px}@media(max-width:680px){article{grid-template-columns:1fr auto;gap:6px}article span{grid-area:2/1/3/3}section{padding:14px}}@media print{aside,nav{display:none}article{break-inside:avoid}body{background:white}section{border:none}}
+</style><body id="top"><header><small>엘컴화인 MES · 개발 서버 · 2026.12.24</small><h1>18개 메뉴 화면 검수</h1>
+<p>검사일보부터 살펴보세요. 화면 이름을 누르면 로컬 개발 서버가 새 탭으로 열립니다. 계정 권한에 따라 보이는 기능이 다릅니다.</p>
+<strong>각 화면에서 세 가지를 확인하세요.</strong><p>예상한 정보가 먼저 보이는지, 다음 작업을 찾기 쉬운지, 잘못된 입력을 저장 전에 알아차릴 수 있는지 확인하세요. 저장·확정·실제 반영 없이 검수할 수 있습니다.</p>
+<small>확인 표시는 이 브라우저에만 보관됩니다. 업무 데이터는 변경되지 않습니다.</small></header>
+<aside><a href="#top">목록으로 ↑</a><progress max="70" value="0"></progress><b id="total">0 / 70</b></aside>
+<nav><a href="#INS">검사일보</a><a href="#QC">품질 검사</a><a href="#INV">재고</a><a href="#SHP">출하</a><a href="#COL">수금리포트</a><a href="#TRK">통합 조회</a><a href="#LOT">LOT 추적</a><a href="#PRP">생산 보고서</a><a href="#RPT">대시보드</a><a href="#MGT">경영관리</a><a href="#DOC">문서관리</a><a href="#SYS">시스템</a><a href="#HOME">내 업무</a><a href="#BAS">기준정보</a><a href="#STD">인쇄 기준</a><a href="#WO">작업지시</a><a href="#MAT">자재·입고</a><a href="#PRD">생산일보</a></nav>
+<section id="INS"><h2>검사일보 <small>4개 화면</small></h2><p>같은 작업일로 출력·현황을 열고, 검사보다 큰 불량 수량을 넣었을 때 경고를 확인하세요.</p>
+<article><a href="http://localhost:8020/ins/daily" target="_blank" rel="noopener noreferrer"><code>INS-010</code>검사일보 ↗</a><span>작업일과 지시번호를 맞춘 뒤 검사 수량과 불량유형별 수량을 확인하세요.</span><label><input type="checkbox" id="INS-010"> 확인</label></article>
+<article><a href="http://localhost:8020/ins/daily/print" target="_blank" rel="noopener noreferrer"><code>INS-020</code>검사일보출력 ↗</a><span>출력할 날짜와 검사 건수를 확인하세요. 다른 날은 날짜 옆 화살표로 이동합니다.</span><label><input type="checkbox" id="INS-020"> 확인</label></article>
+<article><a href="http://localhost:8020/ins/status" target="_blank" rel="noopener noreferrer"><code>INS-030</code>검사일보현황 ↗</a><span>기간과 불량유형을 좁히고 해당 일보에서 수량과 비고를 확인하세요.</span><label><input type="checkbox" id="INS-030"> 확인</label></article>
+<article><a href="http://localhost:8020/ins/loss-rate" target="_blank" rel="noopener noreferrer"><code>INS-040</code>생산지시서 대비 검사 로스율 ↗</a><span>불량이 많은 지시부터 일보를 열어 날짜별 불량유형을 확인하세요.</span><label><input type="checkbox" id="INS-040"> 확인</label></article>
+</section>
+<section id="QC"><h2>품질 검사 <small>3개 화면</small></h2><p>합격과 불합격을 번갈아 선택해 LOT 번호와 가용·보류 표시가 함께 바뀌는지 확인하세요.</p>
+<article><a href="http://localhost:8020/qc/incoming" target="_blank" rel="noopener noreferrer"><code>QC-010</code>입고검사 ↗</a><span>공급사 LOT와 입고 LOT를 구분하세요. 판정 결과에 따라 재고 상태가 바뀝니다.</span><label><input type="checkbox" id="QC-010"> 확인</label></article>
+<article><a href="http://localhost:8020/qc/product" target="_blank" rel="noopener noreferrer"><code>QC-020</code>제품검사 판정 ↗</a><span>제품 LOT와 최종검수 수량을 확인하세요. 불합격 재고는 보류됩니다.</span><label><input type="checkbox" id="QC-020"> 확인</label></article>
+<article><a href="http://localhost:8020/qc/history" target="_blank" rel="noopener noreferrer"><code>QC-030</code>검사 이력 ↗</a><span>LOT를 검색한 뒤 판정 차수와 일시를 비교해 최신 결과를 확인하세요.</span><label><input type="checkbox" id="QC-030"> 확인</label></article>
+</section>
+<section id="INV"><h2>재고 <small>3개 화면</small></h2><p>정확한 LOT를 찾은 뒤 이동·조정 화면에서 같은 번호가 검색 조건에 남는지 확인하세요.</p>
+<article><a href="http://localhost:8020/inv/stock" target="_blank" rel="noopener noreferrer"><code>INV-010</code>LOT별 재고 조회 ↗</a><span>LOT와 위치를 먼저 확인하세요. 할당된 수량은 가용 수량에서 제외됩니다.</span><label><input type="checkbox" id="INV-010"> 확인</label></article>
+<article><a href="http://localhost:8020/inv/moves" target="_blank" rel="noopener noreferrer"><code>INV-020</code>재고 이동 ↗</a><span>출발 위치와 도착 위치를 비교하고 이동할 수량과 분할 여부를 확인하세요.</span><label><input type="checkbox" id="INV-020"> 확인</label></article>
+<article><a href="http://localhost:8020/inv/adjustments" target="_blank" rel="noopener noreferrer"><code>INV-030</code>재고 조정·실사 ↗</a><span>실사 수량은 현장에서 센 전체 수량입니다. 장부와의 차이와 조정 사유를 확인하세요.</span><label><input type="checkbox" id="INV-030"> 확인</label></article>
+</section>
+<section id="SHP"><h2>출하 <small>3개 화면</small></h2><p>재고가 없는 경우 제품 입고·판정으로 이동할 수 있는지 확인하고, 출하번호로 확정과 이력을 대조하세요.</p>
+<article><a href="http://localhost:8020/shp/orders" target="_blank" rel="noopener noreferrer"><code>SHP-010</code>출하 지시 ↗</a><span>의뢰의 남은 수량과 배송지를 확인한 뒤 제품 LOT별 할당 수량을 비교하세요.</span><label><input type="checkbox" id="SHP-010"> 확인</label></article>
+<article><a href="http://localhost:8020/shp/confirm" target="_blank" rel="noopener noreferrer"><code>SHP-020</code>출하 확정 ↗</a><span>출하번호로 대상을 찾고 실제 포장한 LOT와 수량을 대조하세요.</span><label><input type="checkbox" id="SHP-020"> 확인</label></article>
+<article><a href="http://localhost:8020/shp/history" target="_blank" rel="noopener noreferrer"><code>SHP-030</code>출하 이력 ↗</a><span>출하번호로 확정 기록을 찾고 반품·정정 내역까지 확인하세요.</span><label><input type="checkbox" id="SHP-030"> 확인</label></article>
+</section>
+<section id="COL"><h2>수금리포트 <small>7개 화면</small></h2><p>거래처와 미수 기준일이 이어지는지 확인하고, 시작 월보다 이른 끝 월을 선택해 보세요.</p>
+<article><a href="http://localhost:8020/col/uploads" target="_blank" rel="noopener noreferrer"><code>COL-010</code>ERP 수금현황 업로드 ↗</a><span>엑셀 검증 결과에서 오류 행과 미연결 거래처를 확인한 뒤 실제 반영하세요.</span><label><input type="checkbox" id="COL-010"> 확인</label></article>
+<article><a href="http://localhost:8020/col/upload-history" target="_blank" rel="noopener noreferrer"><code>COL-020</code>업로드 이력 ↗</a><span>업로드 회차와 반영 상태를 확인하고 오류 행에서 원본을 대조하세요.</span><label><input type="checkbox" id="COL-020"> 확인</label></article>
+<article><a href="http://localhost:8020/col/customer-map" target="_blank" rel="noopener noreferrer"><code>COL-030</code>거래처 코드 매핑 ↗</a><span>이름이 같은 거래처는 ERP 코드와 내부 거래처 코드를 함께 비교하세요.</span><label><input type="checkbox" id="COL-030"> 확인</label></article>
+<article><a href="http://localhost:8020/col/collections" target="_blank" rel="noopener noreferrer"><code>COL-040</code>수금 현황 조회 ↗</a><span>ERP 자료 기준일과 조회 기간을 맞춘 뒤 거래처별 수금액을 확인하세요.</span><label><input type="checkbox" id="COL-040"> 확인</label></article>
+<article><a href="http://localhost:8020/col/receivables" target="_blank" rel="noopener noreferrer"><code>COL-050</code>거래처별 미수 조회 ↗</a><span>미수 잔액이 남은 거래처부터 확인하고 미수 연령 조회에서 경과 기간을 살펴보세요.</span><label><input type="checkbox" id="COL-050"> 확인</label></article>
+<article><a href="http://localhost:8020/col/aging" target="_blank" rel="noopener noreferrer"><code>COL-060</code>미수 연령 조회 ↗</a><span>기준일을 확인한 뒤 오래된 미수부터 거래처별 잔액과 대조하세요.</span><label><input type="checkbox" id="COL-060"> 확인</label></article>
+<article><a href="http://localhost:8020/col/shipment-vs-collection" target="_blank" rel="noopener noreferrer"><code>COL-070</code>출하 대비 수금 조회 ↗</a><span>출하와 수금의 집계 기간을 맞추고 차이가 큰 거래처의 코드 연결을 확인하세요.</span><label><input type="checkbox" id="COL-070"> 확인</label></article>
+</section>
+<section id="TRK"><h2>통합 조회 <small>3개 화면</small></h2><p>거래처를 선택한 뒤 주문과 납기 화면에서 같은 거래처가 유지되는지 확인하세요.</p>
+<article><a href="http://localhost:8020/trk/orders" target="_blank" rel="noopener noreferrer"><code>TRK-010</code>주문 진행 조회 ↗</a><span>의뢰번호나 제품을 찾고 진행 단계에서 다음 작업이 남은 지시를 확인하세요.</span><label><input type="checkbox" id="TRK-010"> 확인</label></article>
+<article><a href="http://localhost:8020/trk/due" target="_blank" rel="noopener noreferrer"><code>TRK-020</code>납기 현황 ↗</a><span>납기가 지났거나 임박한 의뢰에서 출하 잔량과 현재 단계를 확인하세요.</span><label><input type="checkbox" id="TRK-020"> 확인</label></article>
+<article><a href="http://localhost:8020/trk/customers" target="_blank" rel="noopener noreferrer"><code>TRK-030</code>거래처 종합 조회 ↗</a><span>거래처를 선택한 뒤 주문과 출하 기록을 같은 기간으로 비교하세요.</span><label><input type="checkbox" id="TRK-030"> 확인</label></article>
+</section>
+<section id="LOT"><h2>LOT 추적 <small>2개 화면</small></h2><p>추적 방향별로 필요한 번호를 확인하고, 검색 결과에서 원 입고와 분할 LOT를 구분해 보세요.</p>
+<article><a href="http://localhost:8020/lot/forward" target="_blank" rel="noopener noreferrer"><code>LOT-010</code>정방향 추적 ↗</a><span>원자재 LOT를 입력해 불출된 작업과 연결된 제품·출하를 확인하세요.</span><label><input type="checkbox" id="LOT-010"> 확인</label></article>
+<article><a href="http://localhost:8020/lot/backward" target="_blank" rel="noopener noreferrer"><code>LOT-020</code>역방향 추적 ↗</a><span>출하번호와 제품 LOT 중 하나를 입력하고 실제 불출 LOT와 원 입고 LOT를 대조하세요.</span><label><input type="checkbox" id="LOT-020"> 확인</label></article>
+</section>
+<section id="PRP"><h2>생산 보고서 <small>3개 화면</small></h2><p>설비별 시간과 완료 수량의 기준 기간을 확인하고 화면 안에서 원하는 표로 이동하세요.</p>
+<article><a href="http://localhost:8020/prp/utilization" target="_blank" rel="noopener noreferrer"><code>PRP-010</code>월별 가동률 ↗</a><span>연도와 월을 고른 뒤 설비별 가동 시간과 정지 시간을 비교하세요.</span><label><input type="checkbox" id="PRP-010"> 확인</label></article>
+<article><a href="http://localhost:8020/prp/machines" target="_blank" rel="noopener noreferrer"><code>PRP-020</code>기계별통계 ↗</a><span>기간을 정하고 설비별 실적 차이를 생산일보에서 확인하세요.</span><label><input type="checkbox" id="PRP-020"> 확인</label></article>
+<article><a href="http://localhost:8020/prp/completion" target="_blank" rel="noopener noreferrer"><code>PRP-030</code>생산완료집계 ↗</a><span>거래처와 기간을 확인한 뒤 제품별 완료 수량을 입고 내역과 대조하세요.</span><label><input type="checkbox" id="PRP-030"> 확인</label></article>
+</section>
+<section id="RPT"><h2>대시보드 <small>8개 화면</small></h2><p>기간을 바꿔 다른 리포트로 이동하고 수치표를 펼쳐 차트와 원자료를 비교하세요.</p>
+<article><a href="http://localhost:8020/rpt/summary" target="_blank" rel="noopener noreferrer"><code>RPT-080</code>경영 요약 ↗</a><span>조회 기간과 지표별 기준일을 확인하고 차이가 큰 항목의 상세 리포트를 여세요.</span><label><input type="checkbox" id="RPT-080"> 확인</label></article>
+<article><a href="http://localhost:8020/rpt/orders" target="_blank" rel="noopener noreferrer"><code>RPT-010</code>수주 리포트 ↗</a><span>수주 추이를 확인하고 수주별 진행현황에서 남은 작업을 찾으세요.</span><label><input type="checkbox" id="RPT-010"> 확인</label></article>
+<article><a href="http://localhost:8020/rpt/production" target="_blank" rel="noopener noreferrer"><code>RPT-020</code>생산 리포트 ↗</a><span>기간별 생산과 양품 수량을 비교하고 설비별 실적을 확인하세요.</span><label><input type="checkbox" id="RPT-020"> 확인</label></article>
+<article><a href="http://localhost:8020/rpt/quality" target="_blank" rel="noopener noreferrer"><code>RPT-030</code>품질 리포트 ↗</a><span>검사 수량과 불량 수량을 함께 비교하세요. 미수집 값은 0과 다릅니다.</span><label><input type="checkbox" id="RPT-030"> 확인</label></article>
+<article><a href="http://localhost:8020/rpt/inventory" target="_blank" rel="noopener noreferrer"><code>RPT-040</code>재고·창고 리포트 ↗</a><span>재고 기준일을 확인하고 창고별 재고와 실제 가용 수량을 구분하세요.</span><label><input type="checkbox" id="RPT-040"> 확인</label></article>
+<article><a href="http://localhost:8020/rpt/shipment" target="_blank" rel="noopener noreferrer"><code>RPT-050</code>출하 리포트 ↗</a><span>출하 추이에서 변동이 큰 기간을 찾고 출하 이력과 대조하세요.</span><label><input type="checkbox" id="RPT-050"> 확인</label></article>
+<article><a href="http://localhost:8020/rpt/collection" target="_blank" rel="noopener noreferrer"><code>RPT-060</code>수금 리포트 ↗</a><span>ERP 반영 기준일을 확인한 뒤 수금액과 미수 잔액을 비교하세요.</span><label><input type="checkbox" id="RPT-060"> 확인</label></article>
+<article><a href="http://localhost:8020/rpt/order-flow" target="_blank" rel="noopener noreferrer"><code>RPT-070</code>수주별 진행현황 ↗</a><span>의뢰별 진행 단계를 확인하고 지연된 작업의 상세 내역을 여세요.</span><label><input type="checkbox" id="RPT-070"> 확인</label></article>
+</section>
+<section id="MGT"><h2>경영관리 <small>4개 화면</small></h2><p>기간이나 상·하한이 뒤바뀌었을 때 입력 오류를 쉽게 찾을 수 있는지 확인하세요.</p>
+<article><a href="http://localhost:8020/mgt/targets" target="_blank" rel="noopener noreferrer"><code>MGT-010</code>경영목표 ↗</a><span>지표의 단위와 적용 기간을 확인하고 같은 기간 목표가 이미 있는지 살펴보세요.</span><label><input type="checkbox" id="MGT-010"> 확인</label></article>
+<article><a href="http://localhost:8020/mgt/thresholds" target="_blank" rel="noopener noreferrer"><code>MGT-020</code>경보기준 ↗</a><span>지표별 경보 조건과 단위를 확인하세요. 기준을 바꾸면 경보 대상이 달라질 수 있습니다.</span><label><input type="checkbox" id="MGT-020"> 확인</label></article>
+<article><a href="http://localhost:8020/mgt/issues" target="_blank" rel="noopener noreferrer"><code>MGT-030</code>위험·조치 ↗</a><span>담당자와 진행 상태를 확인한 뒤 조치 내용이나 인계 사유를 남기세요.</span><label><input type="checkbox" id="MGT-030"> 확인</label></article>
+<article><a href="http://localhost:8020/mgt/financial-imports" target="_blank" rel="noopener noreferrer"><code>MGT-040</code>재무자료 업로드 ↗</a><span>파일 검증 후 회차와 오류 행을 확인하세요. 정상 행 반영은 별도 작업입니다.</span><label><input type="checkbox" id="MGT-040"> 확인</label></article>
+</section>
+<section id="DOC"><h2>문서관리 <small>2개 화면</small></h2><p>계정 매핑 폼에서 MES 사용자와 연결 계정을 대조하세요. 문서관리 바로가기는 외부 시스템에 연결됩니다.</p>
+<article><a href="http://localhost:8020/doc/go" target="_blank" rel="noopener noreferrer"><code>DOC-010</code>문서관리 바로가기 ↗</a><span>문서관리 연결이 안 되면 로그인 계정과 연결 상태를 확인하세요.</span><label><input type="checkbox" id="DOC-010"> 확인</label></article>
+<article><a href="http://localhost:8020/doc/account-map" target="_blank" rel="noopener noreferrer"><code>DOC-020</code>문서관리 계정 매핑 ↗</a><span>MES 로그인 ID와 문서관리 계정 ID가 같은 사용자의 계정인지 대조하세요.</span><label><input type="checkbox" id="DOC-020"> 확인</label></article>
+</section>
+<section id="SYS"><h2>시스템 <small>4개 화면</small></h2><p>사용자 수정 시 대상과 역할을 확인하고, 권한 화면의 변경 필터와 로그의 날짜 범위를 점검하세요.</p>
+<article><a href="http://localhost:8020/sys/users" target="_blank" rel="noopener noreferrer"><code>SYS-010</code>사용자 관리 ↗</a><span>로그인 ID로 기존 사용자를 찾고 소속 역할과 사용 여부를 확인하세요.</span><label><input type="checkbox" id="SYS-010"> 확인</label></article>
+<article><a href="http://localhost:8020/sys/roles" target="_blank" rel="noopener noreferrer"><code>SYS-020</code>역할·권한 ↗</a><span>변경한 화면만 모아 권한을 검토하세요. 검색으로 가려진 변경도 함께 저장됩니다.</span><label><input type="checkbox" id="SYS-020"> 확인</label></article>
+<article><a href="http://localhost:8020/sys/codes" target="_blank" rel="noopener noreferrer"><code>SYS-030</code>공통코드 ↗</a><span>코드 그룹 안에서 중복을 확인하세요. 사용 여부를 바꾸면 선택 목록이 달라집니다.</span><label><input type="checkbox" id="SYS-030"> 확인</label></article>
+<article><a href="http://localhost:8020/sys/logs" target="_blank" rel="noopener noreferrer"><code>SYS-040</code>로그 ↗</a><span>기록 종류와 기간을 좁힌 뒤 사용자와 발생 시각을 대조하세요.</span><label><input type="checkbox" id="SYS-040"> 확인</label></article>
+</section>
+<section id="HOME"><h2>내 업무 <small>3개 화면</small></h2><p>마감이 가까운 작업을 찾고 알림 처리 시 부서 전체에 미치는 영향을 확인하세요.</p>
+<article><a href="http://localhost:8020/" target="_blank" rel="noopener noreferrer"><code>HOME-010</code>내 할 일 ↗</a><span>납기가 지났거나 임박한 업무부터 확인하세요. 각 항목의 버튼으로 작업을 이어갑니다.</span><label><input type="checkbox" id="HOME-010"> 확인</label></article>
+<article><a href="http://localhost:8020/home/notifications" target="_blank" rel="noopener noreferrer"><code>HOME-020</code>알림함 ↗</a><span>미처리 알림에서 관련 업무를 확인한 뒤 처리 상태를 정리하세요.</span><label><input type="checkbox" id="HOME-020"> 확인</label></article>
+<article><a href="http://localhost:8020/home/notification-settings" target="_blank" rel="noopener noreferrer"><code>HOME-030</code>알림 설정 ↗</a><span>부서에서 항상 받는 알림을 확인하세요. 새 알림은 알림함에서 볼 수 있습니다.</span><label><input type="checkbox" id="HOME-030"> 확인</label></article>
+</section>
+<section id="BAS"><h2>기준정보 <small>3개 화면</small></h2><p>품목과 거래처를 입력해 저장 대상이 맞는지 살펴보고 창고와 위치를 구분하세요.</p>
+<article><a href="http://localhost:8020/bas/items" target="_blank" rel="noopener noreferrer"><code>BAS-010</code>품목 관리 ↗</a><span>품목명이나 코드로 기존 품목을 찾고 품목 구분과 단위를 확인하세요.</span><label><input type="checkbox" id="BAS-010"> 확인</label></article>
+<article><a href="http://localhost:8020/bas/customers" target="_blank" rel="noopener noreferrer"><code>BAS-020</code>거래처 관리 ↗</a><span>거래처 코드로 중복을 확인하고 출하에 사용할 배송지를 점검하세요.</span><label><input type="checkbox" id="BAS-020"> 확인</label></article>
+<article><a href="http://localhost:8020/bas/warehouses" target="_blank" rel="noopener noreferrer"><code>BAS-030</code>창고·위치 관리 ↗</a><span>창고를 먼저 선택하고 해당 창고의 위치 코드와 사용 여부를 확인하세요.</span><label><input type="checkbox" id="BAS-030"> 확인</label></article>
+</section>
+<section id="STD"><h2>인쇄 기준 <small>6개 화면</small></h2><p>제품을 고른 뒤 사양·판·시안·견본서에서 선택한 제품이 이어지는지 확인하세요.</p>
+<article><a href="http://localhost:8020/std/spec-sheets" target="_blank" rel="noopener noreferrer"><code>STD-010</code>제조사양기준서 ↗</a><span>제품을 선택하고 현재 사양과 이전 개정 내용을 비교하세요.</span><label><input type="checkbox" id="STD-010"> 확인</label></article>
+<article><a href="http://localhost:8020/std/standards" target="_blank" rel="noopener noreferrer"><code>STD-020</code>표준관리 ↗</a><span>표준명과 사용 여부로 기존 기준을 찾은 뒤 적용할 내용을 확인하세요.</span><label><input type="checkbox" id="STD-020"> 확인</label></article>
+<article><a href="http://localhost:8020/std/plates" target="_blank" rel="noopener noreferrer"><code>STD-030</code>판관리 ↗</a><span>제품과 지시번호를 확인하고 사용 중인 판의 반납 여부를 살펴보세요.</span><label><input type="checkbox" id="STD-030"> 확인</label></article>
+<article><a href="http://localhost:8020/std/artworks" target="_blank" rel="noopener noreferrer"><code>STD-040</code>시안등록 ↗</a><span>제품 코드와 시안 차수를 확인한 뒤 이전 이미지와 비교하세요.</span><label><input type="checkbox" id="STD-040"> 확인</label></article>
+<article><a href="http://localhost:8020/std/sample-sheets" target="_blank" rel="noopener noreferrer"><code>STD-050</code>표준견본서 ↗</a><span>제품과 견본 내용을 확인하고 인쇄 전 대상 제품을 다시 대조하세요.</span><label><input type="checkbox" id="STD-050"> 확인</label></article>
+<article><a href="http://localhost:8020/std/exception-items" target="_blank" rel="noopener noreferrer"><code>STD-060</code>예외제품관리 ↗</a><span>제품별 예외 사유와 사용 여부를 확인해 중복 적용을 피하세요.</span><label><input type="checkbox" id="STD-060"> 확인</label></article>
+</section>
+<section id="WO"><h2>작업지시 <small>4개 화면</small></h2><p>WOS26을 검색해 같은 의뢰와 지시의 납기·수량·순서를 비교하세요.</p>
+<article><a href="http://localhost:8020/wo/requests" target="_blank" rel="noopener noreferrer"><code>WO-010</code>생산의뢰서 ↗</a><span>거래처와 납기를 확인하고 이미 지시한 수량을 제외한 잔량을 확인하세요.</span><label><input type="checkbox" id="WO-010"> 확인</label></article>
+<article><a href="http://localhost:8020/wo/orders" target="_blank" rel="noopener noreferrer"><code>WO-020</code>생산지시서 ↗</a><span>의뢰 잔량과 제품 사양을 확인한 뒤 설비와 예정일을 정하세요.</span><label><input type="checkbox" id="WO-020"> 확인</label></article>
+<article><a href="http://localhost:8020/wo/sequence" target="_blank" rel="noopener noreferrer"><code>WO-030</code>생산순서관리 ↗</a><span>설비별 진행 중인 작업과 납기를 확인하세요. 순서를 바꾸면 즉시 반영됩니다.</span><label><input type="checkbox" id="WO-030"> 확인</label></article>
+<article><a href="http://localhost:8020/wo/status" target="_blank" rel="noopener noreferrer"><code>WO-040</code>공정상태 ↗</a><span>현재 단계와 잔량을 확인한 뒤 다음 할 일에서 해당 지시를 이어가세요.</span><label><input type="checkbox" id="WO-040"> 확인</label></article>
+</section>
+<section id="MAT"><h2>자재·입고 <small>4개 화면</small></h2><p>불출 전과 입고 잔량 필터를 바꾸고, 내역에서 정상과 취소 건을 구분해 확인하세요.</p>
+<article><a href="http://localhost:8020/mat/receipts" target="_blank" rel="noopener noreferrer"><code>MAT-010</code>원자재 입고 ↗</a><span>입고 구분을 먼저 고르고 공급사 LOT와 입고 위치를 대조하세요.</span><label><input type="checkbox" id="MAT-010"> 확인</label></article>
+<article><a href="http://localhost:8020/mat/issues" target="_blank" rel="noopener noreferrer"><code>MAT-020</code>불출 ↗</a><span>작업지시를 선택한 뒤 불출할 LOT의 위치와 가용 수량을 확인하세요.</span><label><input type="checkbox" id="MAT-020"> 확인</label></article>
+<article><a href="http://localhost:8020/mat/product-receipts" target="_blank" rel="noopener noreferrer"><code>MAT-030</code>제품 입고 ↗</a><span>양품 누계에서 이미 입고한 수량을 뺀 잔량과 입고 위치를 확인하세요.</span><label><input type="checkbox" id="MAT-030"> 확인</label></article>
+<article><a href="http://localhost:8020/mat/history" target="_blank" rel="noopener noreferrer"><code>MAT-040</code>입고·불출 내역 ↗</a><span>기간과 처리 상태를 고르고 LOT별 입고·불출 및 취소 내역을 대조하세요.</span><label><input type="checkbox" id="MAT-040"> 확인</label></article>
+</section>
+<section id="PRD"><h2>생산일보 <small>4개 화면</small></h2><p>생산 1,200과 양품 1,100을 입력해 로스 100을 확인하고, 양품이 더 많을 때 경고가 뜨는지 보세요.</p>
+<article><a href="http://localhost:8020/prd/daily" target="_blank" rel="noopener noreferrer"><code>PRD-010</code>생산일보 ↗</a><span>작업일과 설비를 확인하세요. 기존 일보를 수정할 때는 그날의 전체 수량을 입력합니다.</span><label><input type="checkbox" id="PRD-010"> 확인</label></article>
+<article><a href="http://localhost:8020/prd/daily/print" target="_blank" rel="noopener noreferrer"><code>PRD-020</code>생산일보출력 ↗</a><span>출력할 날짜와 설비를 확인하세요. 설비별로 나누려면 전체 설비를 선택하세요.</span><label><input type="checkbox" id="PRD-020"> 확인</label></article>
+<article><a href="http://localhost:8020/prd/status" target="_blank" rel="noopener noreferrer"><code>PRD-030</code>생산일보현황 ↗</a><span>설비와 날짜로 범위를 좁힌 뒤 일보에서 생산과 양품 수량을 대조하세요.</span><label><input type="checkbox" id="PRD-030"> 확인</label></article>
+<article><a href="http://localhost:8020/prd/loss-rate" target="_blank" rel="noopener noreferrer"><code>PRD-040</code>생산지시서 대비 생산 로스율 ↗</a><span>로스가 큰 지시부터 조회 기간과 생산일보 원본을 확인하세요.</span><label><input type="checkbox" id="PRD-040"> 확인</label></article>
+</section>
+<script>
+const fields=[...document.querySelectorAll("input")];
+function update(){const n=fields.filter(f=>f.checked).length;document.querySelector("progress").value=n;document.getElementById("total").textContent=n+" / "+fields.length}
+for(const f of fields){const k="mes-review-20261224-"+f.id;try{f.checked=localStorage.getItem(k)==="1"}catch{}f.onchange=()=>{update();try{localStorage.setItem(k,f.checked?"1":"0")}catch{}}}update()
+</script></body></html>

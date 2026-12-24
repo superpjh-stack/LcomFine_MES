@@ -1,11 +1,15 @@
 {% extends "base.html" %}
+{% set has_workflow = true %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
 {% set path = nav.path_of('PRD-040') %}
 {% set base = {} %}{% for k in ("period", "from", "to", "wo", "q", "state", "sort") if f[k] %}{% set _ = base.update({k: f[k]}) %}{% endfor %}
 {% macro href(extra={}, drop=()) %}{% set qd = {} %}{% for k, v in base.items() if k not in drop %}{% set _ = qd.update({k: v}) %}{% endfor %}{% for k, v in extra.items() if v %}{% set _ = qd.update({k: v}) %}{% endfor %}{{ path }}{% if qd %}?{{ qd | urlencode }}{% endif %}{% endmacro %}
 {% block body %}
-{% call ui.screen_head(screen.name) %}{{ ui.undecided_text("로스율 산식 미확정 (D-519)", "생산 로스율 산식이 정해지지 않았습니다") }}{% endcall %}
+{% call ui.screen_head(screen.name) %}{{ ui.undecided_text("로스율 산식 미확정 (D-519)", "생산 로스율 산식이 정해지지 않았습니다") }}{% if screen_visible("RPT-020") and report_range %}<a class="btn" href="{{ nav.path_of('RPT-020') }}?date_from={{ d_from }}&amp;date_to={{ d_to }}">같은 기간 생산 리포트 · 전체 지시</a>{% endif %}
+{% endcall %}
+{% include "prd/_steps.html" %}
+{% if not report_range and screen_visible("RPT-020") %}<p class="muted">생산 리포트를 열려면 시작일과 종료일을 3년 이내로 지정하세요.</p>{% endif %}
 
 <nav class="status-pills" aria-label="기간">
   {% for k, label in periods %}<a class="status-pill{{ ' is-active' if f.period == k }}" href="{{ href({'period': k}, drop=('period', 'from', 'to')) }}">{{ label }}</a>{% endfor %}
@@ -13,6 +17,7 @@
 </nav>
 
 <form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  {% if f.wo %}<strong>지시 {{ f.wo }}</strong><a class="btn btn-sm" href="{{ href(drop=('wo',)) }}">지시 필터 해제</a>{% endif %}
   <label class="field field--grow"><span>찾기</span><input type="search" name="q" value="{{ f.q }}" placeholder="지시번호 · 제품 · 거래처 일부"></label>
   {% for k in ("wo", "state", "sort") if f[k] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
   {% call ui.filters_more(open=(f.from or f.to), label="날짜 지정") %}
@@ -23,12 +28,17 @@
   <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if f.q or f.wo or f.from or f.to or f.period != "90d" or f.state != "all" or f.sort != "loss" %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
 </form>
 
+<div class="prd-check">
+  <strong>로스율 산식 확정 전까지 수량으로 비교합니다.</strong>
+  <span>생산 차이 = 조회 기간 생산 합계 − 전체 지시 수량</span>
+  {% if screen_visible("PRD-030") %}<a href="#loss-results">지시별 일보 확인 ↓</a>{% endif %}
+</div>
 <section class="kpis">
   {{ ui.kpi("지시", rows | length | num) }}{{ ui.kpi("지시 수량 합", u.q(totals.order_qty) if rows else none) }}{{ ui.kpi("생산 합", u.q(totals.produced_qty) if rows else none) }}{{ ui.kpi("양품 합", u.q(totals.good_qty) if rows else none) }}{{ ui.kpi("로스 합", u.q(totals.loss_qty) if rows else none) }}
 </section>
 
 <section class="panel panel--grid">
-  <h2>지시별 생산 · 로스 <small class="muted">{{ rows | length | num }}건{% if rows | length == 1000 %}(1,000건까지 — 기간을 좁혀 주세요){% endif %}</small></h2>
+  <h2 id="loss-results">지시별 생산 · 로스 <small class="muted">{{ rows | length | num }}건{% if rows | length == 1000 %}(1,000건까지 — 기간을 좁혀 주세요){% endif %}</small></h2>
   <div class="lr-tools">
     <nav class="status-pills" aria-label="지시 상태">{% for k, label in states %}<a class="status-pill{{ ' is-active' if f.state == k }}" href="{{ href({'state': k}, drop=('state',)) }}">{{ label }} <b class="num">{{ counts[k] }}</b></a>{% endfor %}</nav>
     <nav class="status-pills" aria-label="정렬">{% for k, label in sorts %}<a class="status-pill{{ ' is-active' if f.sort == k }}" href="{{ href({'sort': k}, drop=('sort',)) }}">{{ label }}</a>{% endfor %}</nav>
@@ -40,9 +50,10 @@
     <tbody>
     {% for r in rows %}
       <tr>
-        <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}{% if r.equipment_code %} · {{ r.equipment_code }}{% endif %}</small><small class="muted">지시 {{ r.work_order_no }} · {{ r.status }} · 일보 {{ r.days }}일</small></td>
+        <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}{% if r.equipment_code %} · {{ r.equipment_code }}{% endif %}</small><small class="muted">지시 {{ r.work_order_no }} · {{ r.status }} · 일보 {{ r.days }}일</small>
+          <span class="item-actions">{% if screen_visible("PRD-030") %}<a class="btn btn-sm btn-ghost" href="{{ nav.path_of('PRD-030') }}?wo={{ r.work_order_no | urlencode }}{% if d_from %}&amp;from={{ d_from }}{% endif %}{% if d_to %}&amp;to={{ d_to }}{% endif %}{% if not d_from and not d_to %}&amp;period=all{% endif %}" aria-label="지시 {{ r.work_order_no }} 생산일보 보기">일보 확인</a>{% endif %}{% if screen_visible("INS-040") %}<a class="btn btn-sm btn-ghost" href="{{ nav.path_of('INS-040') }}?wo={{ r.work_order_no | urlencode }}{% if d_from %}&amp;from={{ d_from }}{% endif %}{% if d_to %}&amp;to={{ d_to }}{% endif %}{% if not d_from and not d_to %}&amp;period=all{% endif %}&amp;state=all" aria-label="지시 {{ r.work_order_no }} 검사 로스율 보기">검사 불량 보기</a>{% endif %}</span></td>
         <td class="num">{{ u.q(r.order_qty) }}</td>
-        <td class="num">{{ u.q(r.produced_qty) }}<br><small class="{{ 'lr-short' if r.diff < 0 else 'muted' }}">{{ "+" if r.diff > 0 }}{{ u.q(r.diff) }}</small></td>
+        <td class="num">{{ u.q(r.produced_qty) }}<br><small class="{{ 'lr-short' if r.diff < 0 else 'muted' }}">{{ "초과 " if r.diff > 0 else "미달 " if r.diff < 0 else "일치 " }}{{ "+" if r.diff > 0 }}{{ u.q(r.diff) }}</small></td>
         <td class="num">{{ u.q(r.good_qty) }}</td>
         <td class="num"><strong class="{{ 'prd-loss' if r.loss_qty and r.loss_qty > 0 }}">{{ u.q(r.loss_qty) }}</strong></td>
         <td class="lr-bars" aria-hidden="true">

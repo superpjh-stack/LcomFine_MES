@@ -126,12 +126,15 @@ def customer_names_of(item_ids: list[int]) -> dict[int, list[dict]]:
 
 @router.get(nav.path_of("BAS-010"), response_class=HTMLResponse)
 def items(request: Request, page: int = 1, q: str | None = None, item_type: str | None = None, use: str | None = None,
-          missing: str | None = None, edit: str | None = None, user: rbac.User = rbac.require_screen("BAS-010")):
+          missing: str | None = None, customer: str | None = None, edit: str | None = None, user: rbac.User = rbac.require_screen("BAS-010")):
     """F-BAS-014 품목 조회 — 코드·이름·규격·사용 여부로 검색. `missing=unit` 은 단위가 빈 품목만. 사용 중지는 맨 뒤."""
     miss = choice(missing, "빠진 정보", ("unit",), required=False)
     search = ("(%(q)s::text is null or item_code ilike %(q)s or item_name ilike %(q)s or spec ilike %(q)s"
               " or exists (select 1 from customer_item_name n where n.item_id = item.id and n.customer_item_name ilike %(q)s))")
-    params = {"q": like(q), "t": s(item_type, "구분"), "u": s(use, "사용 여부"), "m": miss}
+    if customer:
+        search += """ and exists (select 1 from customer_item_name n join customer c on c.id=n.customer_id
+                                   where n.item_id=item.id and c.customer_code=%(customer)s)"""
+    params = {"customer": customer, "q": like(q), "t": s(item_type, "구분"), "u": s(use, "사용 여부"), "m": miss}
     conditions = f"""{search.replace("item.id", "i.id")}
                and (%(t)s::text is null or item_type = %(t)s)
                and (%(u)s::text is null or use_yn = %(u)s)
@@ -166,7 +169,7 @@ def items(request: Request, page: int = 1, q: str | None = None, item_type: str 
         row["customer_names"] = kv_lines({n["code"]: n["name"] for n in customer_names_of([row["id"]]).get(row["id"], [])})
     return templating.render(request, "bas/items.html",
                              {"rows": rows, "edit": row, "types": [(t, t) for t in ITEM_TYPES], "type_counts": type_counts, "matched": matched, "page": page, "pages": pages, "counts": counts, "units": units,
-                              "form": {"q": q or "", "item_type": item_type or "", "use": use or "", "missing": miss or ""}},
+                              "form": {"q": q or "", "item_type": item_type or "", "use": use or "", "missing": miss or "", "customer": customer or ""}},
                              screen_id="BAS-010")
 
 
@@ -288,9 +291,13 @@ def customers(request: Request, q: str | None = None, use: str | None = None, ed
               user: rbac.User = rbac.require_screen("BAS-020")):
     """F-BAS-024 거래처 조회."""
     rows = conn.q(
-        """select id, customer_code, customer_name, contact_name, phone, address, note, use_yn
+        """select id, customer_code, customer_name, contact_name, phone, address, note, use_yn,
+                  (select count(*) from customer_item_name n where n.customer_id = customer.id) as named_items
              from customer
-            where (%(q)s::text is null or customer_code ilike %(q)s or customer_name ilike %(q)s)
+            where (%(q)s::text is null or customer_code ilike %(q)s or customer_name ilike %(q)s
+                   or contact_name ilike %(q)s or phone ilike %(q)s or address ilike %(q)s
+                   or exists (select 1 from customer_ship_to t where t.customer_id = customer.id and t.use_yn = 'Y'
+                              and (t.ship_to_name ilike %(q)s or t.address ilike %(q)s)))
               and (%(u)s::text is null or use_yn = %(u)s)
             order by customer_code limit 1000""", {"q": like(q), "u": s(use, "사용 여부")})
     tos = ship_tos_of([r["id"] for r in rows])
@@ -367,7 +374,7 @@ TARGETS = ("warehouse", "location")
 
 
 @router.get(nav.path_of("BAS-030"), response_class=HTMLResponse)
-def warehouses(request: Request, edit: str | None = None, edit_location: str | None = None,
+def warehouses(request: Request, warehouse: int | None = None, edit: str | None = None, edit_location: str | None = None,
                user: rbac.User = rbac.require_screen("BAS-030")):
     """F-BAS-034 창고·위치 조회 — 창고 목록 · 위치(랙·구역) · 위치별 현재고."""
     whs = conn.q("""select w.id, w.warehouse_code, w.warehouse_name, w.note, w.use_yn,
@@ -376,9 +383,10 @@ def warehouses(request: Request, edit: str | None = None, edit_location: str | N
     locs = conn.q("""select l.id, l.warehouse_id, w.warehouse_code, l.location_code, l.location_name, l.use_yn,
                             coalesce((select sum(qty) from lot_stock s where s.location_id = l.id), 0) as stock_qty
                        from location l join warehouse w on w.id = l.warehouse_id
-                      order by w.warehouse_code, l.location_code""")
+                      where (%(wh)s::bigint is null or w.id = %(wh)s)
+                      order by w.warehouse_code, l.location_code""", {"wh": warehouse})
     return templating.render(request, "bas/warehouses.html",
-                             {"warehouses": whs, "locations": locs, "edit": edit_row("warehouse", edit),
+                             {"warehouses": whs, "selected_wh": warehouse, "locations": locs, "edit": edit_row("warehouse", edit),
                               "edit_location": edit_row("location", edit_location)}, screen_id="BAS-030")
 
 

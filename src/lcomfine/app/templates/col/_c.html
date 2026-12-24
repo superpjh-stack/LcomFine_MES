@@ -55,6 +55,11 @@
 {% endif %}
 {%- endmacro %}
 
+{# `?customer=` 로 넘어온 거래처가 목록에 없을 때 — 강조할 행이 없다는 사실을 알린다 #}
+{% macro picked_note(picked, picked_missing, why) -%}
+{% if picked and picked_missing %}<p class="alert" role="status">다른 화면에서 고른 거래처가 이 목록에 없습니다 — {{ why }}</p>{% endif %}
+{%- endmacro %}
+
 {% macro asof_line(asof) -%}
 <p class="muted">ERP 업로드 기준일: {% if asof %}<strong>{{ asof | dt }}</strong> (반영 회차의 마지막 기준 기간 끝){% else %}<strong>미수집</strong> — 반영된 회차가 없다{% endif %}</p>
 {%- endmacro %}

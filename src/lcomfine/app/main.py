@@ -1,4 +1,4 @@
-"""FastAPI 앱 — 세션 · 오류 핸들러 · 라우터 include · 공통 화면(/login · /logout · /error · /ia · /guide/usecases) · /health.
+"""FastAPI 앱 — 세션 · 오류 핸들러 · 라우터 include · 공통 화면(/login · /logout · /error · /ia · /guide/usecases · /guide/ontology) · /health.
 
 **개발자는 이 파일을 만지지 않는다.** 라우터는 모듈명으로 자동 include 한다 — `routers/<모듈>.py` 의 `router`.
 라우터가 아직 GET 을 등록하지 않은 화면(nav.SCREENS 70) 경로는 `_placeholder.html` 로 **HTTP 200** + "미구현 — 담당" +
@@ -21,7 +21,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from ..db import conn
-from . import auth, contracts, nav, rbac, templating, usecases
+from . import auth, contracts, nav, ontology, rbac, templating, usecases
 from .settings import get_settings
 from .templating import STATIC_DIR, render
 from .util import audit, http
@@ -200,6 +200,15 @@ def create_app() -> FastAPI:
         정본 화면이 아니다(nav · 권한 칸 · 기능 목록 밖 — /ia 와 같다). 읽기만 한다."""
         return render(request, "guide_usecases.html",
                       {"page_title": usecases.TITLE, "top_current": "usecases", **usecases.page(user)})
+
+    @app.get(ontology.PATH, response_class=HTMLResponse)
+    def ontology_screen(request: Request, role: str | None = None, all: str | None = None, entity: str | None = None,
+                        user: rbac.User = Depends(rbac.require_login)) -> HTMLResponse:
+        """참고 화면 — 업무 온톨로지 지식그래프 (D-539 · 업무별 유스케이스 옆). 부서 → 화면 → 업무 객체 · 다음 화면 · 객체 관계.
+        정본 화면이 아니다(/guide/usecases 와 같다). 읽기만 한다. 모르는 부서 · 객체 값은 무시하고 기본으로 그린다."""
+        return render(request, "guide_ontology.html",
+                      {"page_title": ontology.TITLE, "top_current": "ontology",
+                       **ontology.page(user, role, everything=bool(all), entity=entity)})
 
     @app.get("/openapi.json", include_in_schema=False)
     def openapi_spec(user: rbac.User = Depends(rbac.require_login)) -> JSONResponse:

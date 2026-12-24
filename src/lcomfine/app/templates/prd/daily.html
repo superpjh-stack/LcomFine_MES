@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set has_workflow = true %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
 {% set path = nav.path_of('PRD-010') %}
@@ -8,20 +9,31 @@
 {% call ui.screen_head(screen.name) %}
   {% if screen_visible("PRD-020") %}<a class="btn" href="{{ nav.path_of('PRD-020') }}?date={{ f.date }}" target="_blank" rel="noopener">이 날 출력</a>{% endif %}
 {% endcall %}
+{% include "prd/_steps.html" %}
 
+{% set context = {} %}
+{% if selected and selected.status in ("발행", "진행") %}
+  {% set context = dict(work_order=selected.id, equipment=f.equipment) %}
+{% elif f.first == "1" %}
+  {% set context = dict(first=1, pq=f.pq) %}
+{% endif %}
 <nav class="prd-day" aria-label="일자">
-  <a class="btn btn-sm" href="{{ path }}?date={{ prev_day }}" aria-label="전날">◀</a>
-  <form method="get" action="{{ path }}" class="prd-day__pick"><input type="date" name="date" value="{{ f.date }}" aria-label="일자" data-autosubmit><noscript><button class="btn btn-sm">보기</button></noscript></form>
+  <a class="btn btn-sm" href="{{ path }}?{{ dict(context, date=prev_day) | urlencode }}" aria-label="전날">◀</a>
+  <form method="get" action="{{ path }}" class="prd-day__pick">
+    {% for key, value in context.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}<input type="date" name="date" value="{{ f.date }}" aria-label="일자" data-autosubmit><noscript><button class="btn btn-sm">보기</button></noscript></form>
   <strong>{{ weekdays[day.weekday()] }}요일</strong>{% if f.date == today %} <span class="chip chip--ok">오늘</span>{% endif %}
-  <a class="btn btn-sm" href="{{ path }}?date={{ next_day }}" aria-label="다음 날">▶</a>
-  {% if f.date != today %}<a class="btn btn-sm btn-ghost" href="{{ path }}">오늘로</a>{% endif %}
-  <span class="prd-day__sum">일보 <b class="num">{{ rows | length }}</b> · 생산 <b class="num">{{ u.q(sum.produced_qty) }}</b> · 양품 <b class="num">{{ u.q(sum.good_qty) }}</b> · 로스 <b class="num">{{ u.q(sum.loss_qty) }}</b></span>
+  <a class="btn btn-sm" href="{{ path }}?{{ dict(context, date=next_day) | urlencode }}" aria-label="다음 날">▶</a>
+  {% if f.date != today %}<a class="btn btn-sm btn-ghost" href="{{ path }}?{{ dict(context, date=today) | urlencode }}">오늘로</a>{% endif %}
+  <span class="prd-day__sum"><a href="#daily-list">전체 일보 <b class="num">{{ rows | length }}</b>건 ↓</a> · 생산 <b class="num">{{ u.q(sum.produced_qty) }}</b> · 양품 <b class="num">{{ u.q(sum.good_qty) }}</b> · 로스 <b class="num">{{ u.q(sum.loss_qty) }}</b></span>
 </nav>
 
 {% if done %}
 <section class="panel receipt-done">
-  <strong>저장했습니다</strong> <span class="muted">{{ done.item_name }} · {{ done.equipment_name or done.equipment_code }} · 양품 {{ u.q(done.good_qty) }}</span>
-  <span class="item-actions">{% if screen_visible("MAT-030") %}<a class="btn btn-primary" href="{{ nav.path_of('MAT-030') }}?wo={{ done.work_order_no | urlencode }}">제품 입고</a>{% endif %}
+  <strong>저장했습니다</strong> <span class="muted">{{ done.item_name }} · 지시 {{ done.work_order_no }} · {{ done.equipment_name or done.equipment_code }}<br>
+    {{ f.date }} · 생산 {{ u.q(done.produced_qty) }} · 양품 {{ u.q(done.good_qty) }} · 로스 {{ u.q(done.loss_qty) }}</span>
+  <span class="item-actions">{% if can_w %}<a class="btn" href="{{ path }}?edit={{ done.id }}#daily-form">저장한 일보 수정</a>{% endif %}
+  {% if screen_visible("MAT-030") %}<a class="btn btn-primary" href="{{ nav.path_of('MAT-030') }}?wo={{ done.work_order_no | urlencode }}&amp;daily={{ done.id }}">제품 입고</a>{% endif %}
+  {% if screen_visible("INS-010") %}<a class="btn" href="{{ nav.path_of('INS-010') }}?date={{ f.date }}&amp;wo={{ done.work_order_no | urlencode }}#daily-form">검사일보 입력</a>{% endif %}
   <a class="btn" href="{{ path }}?date={{ f.date }}">다음 작업 입력</a></span>
 </section>
 {% endif %}
@@ -34,12 +46,39 @@
     <div><dt>지시 수량</dt><dd>{{ u.q(selected.qty) }}</dd></div>
     <div><dt>생산 누계</dt><dd>{{ u.q(selected.produced_total) }}</dd></div>
     <div class="is-left"><dt>양품 누계</dt><dd>{{ u.q(selected.good_total) }} {{ selected.unit or "" }}</dd></div>
+    <div><dt>남은 양품 목표</dt><dd>{{ u.q([selected.qty - selected.good_total, 0] | max) }} {{ selected.unit or "" }}</dd></div>
     <div><dt>납기</dt><dd class="prd-due">{{ selected.due_date | dt }} {{ ui.due_chip(selected.d_day) }}</dd></div>
   </dl>
   {% if not selected.issued %}<p><span class="chip chip--warn">아직 불출하지 않은 지시입니다</span>{% if screen_visible("MAT-020") %} <a class="btn btn-sm" href="{{ nav.path_of('MAT-020') }}?wo={{ selected.work_order_no | urlencode }}">자재 불출</a>{% endif %}</p>{% endif %}
+  {% if selected.issued and screen_visible("MAT-020") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-020') }}?wo={{ selected.work_order_no | urlencode }}">이 지시의 불출 내역</a>{% endif %}
   {% if selected.note %}<p class="muted">지시 비고 · {{ selected.note }}</p>{% endif %}
-  <p class="prd-links">{% if spec %}<details class="prd-spec"><summary>제조사양 · {{ spec.title }} / 개정 {{ spec.revision }}</summary><dl class="kv">{% for key, value in spec.content.items() %}<dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></details>{% endif %}
-  {% if can_print_order %}<a class="btn btn-sm" href="{{ nav.path_of('WO-020') }}/{{ selected.id }}/print" target="_blank" rel="noopener">생산지시서 보기</a>{% endif %}</p>
+  <div class="prd-links" id="job-reference">
+    <strong>지시서 작업 자료</strong>
+    {% if can_print_order %}<a class="btn btn-sm" href="{{ nav.path_of('WO-020') }}/{{ selected.id }}/print" target="_blank" rel="noopener">생산지시서 보기</a>{% endif %}
+    {% if screen_visible("STD-010") %}
+      {% if spec %}<details class="prd-spec"><summary>제조사양 · {{ spec.title }} / 개정 {{ spec.revision }}
+        {% if spec.use_yn != "Y" %}<span class="chip chip--warn">사용 중지 · 작업 전 확인</span>{% endif %}</summary>
+        <dl class="kv">{% for key, value in spec.content.items() %}<dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></details>
+      {% else %}<span class="muted">지정 사양 없음</span>{% endif %}
+    {% endif %}
+    {% if screen_visible("STD-040") %}
+      {% if artwork %}<details class="prd-spec"><summary>시안 · {{ artwork.title }} / {{ artwork.version }}차
+        {% if artwork.use_yn != "Y" %}<span class="chip chip--warn">사용 중지 · 작업 전 확인</span>{% endif %}</summary>
+        {% if artwork.src %}<button type="button" class="artwork-zoom" data-artwork-zoom aria-label="지정 시안 확대"><img src="{{ artwork.src }}" alt="{{ artwork.title }} {{ artwork.version }}차"></button>
+        {% else %}<p>등록된 이미지가 없습니다.</p>{% endif %}</details>
+      {% else %}<span class="muted">지정 시안 없음</span>{% endif %}
+    {% endif %}
+  </div>
+  {% if screen_visible("STD-030") %}
+  <div class="prd-links">
+    <a class="btn btn-sm" target="_blank" rel="noopener" href="{{ nav.path_of('STD-030') }}?item={{ selected.item_id }}&amp;wo={{ selected.work_order_no | urlencode }}">제품별 판 관리</a>
+    {% if plate_log %}<details class="prd-spec"><summary>이 지시의 판 사용 기록 · 최근 {{ plate_log | length }}건</summary>
+      <ul>{% for p in plate_log %}<li>{{ p.used_on | dt }} · <a target="_blank" rel="noopener" href="{{ nav.path_of('STD-030') }}?plate={{ p.id }}#plate-usage">{{ p.plate_code }} · {{ p.plate_name }}</a>
+        {% if p.use_yn != "Y" %}<span class="chip chip--warn">사용 중지</span>{% endif %}
+        {% if p.returned_on %}회수 {{ p.returned_on | dt }}{% elif p.handed_to %}현장 전달 · {{ p.handed_to }} · 회수 전{% else %}사용 기록{% endif %}</li>{% endfor %}</ul></details>
+    {% else %}<span class="muted">이 지시의 판 사용 기록 없음</span>{% endif %}
+  </div>
+  {% endif %}
 
   <form method="get" action="{{ path }}" class="prd-where">
     <input type="hidden" name="work_order" value="{{ selected.id }}">
@@ -53,6 +92,10 @@
   <form method="post" id="focus-daily-form" data-unsaved-guard action="{{ path }}{{ '/' ~ existing.id if existing else '' }}">
     {% if not existing %}<input type="hidden" name="work_order_id" value="{{ selected.id }}"><input type="hidden" name="work_date" value="{{ f.date }}"><input type="hidden" name="equipment_code" value="{{ equipment.code }}">{% endif %}
     {% if existing %}<p class="muted">{{ f.date }} · {{ equipment.code_name }} 일보가 이미 있어 그 값을 불러왔습니다. 그날 전체 수량으로 고칩니다.</p>{% endif %}
+    <div class="prd-check"><strong>{{ f.date }} · {{ equipment.code_name }}</strong>
+      <span>지시 {{ selected.work_order_no }} · {{ selected.item_name }}</span>
+      <span>{{ "기존 실적을 대체합니다" if existing else "새 일보로 등록합니다" }}</span>
+    </div>
     <div class="focus-quantities">
       <label class="field"><span>생산 수량 <b aria-hidden="true">*</b></span><input name="produced_qty" data-error-name="생산 수량" inputmode="decimal" autocomplete="off" required value="{{ u.q(existing.produced_qty) | replace(',', '') if existing else '' }}"></label>
       <label class="field"><span>양품 수량 <b aria-hidden="true">*</b></span><input name="good_qty" data-error-name="완료(양품) 수량" inputmode="decimal" autocomplete="off" required value="{{ u.q(existing.good_qty) | replace(',', '') if existing else '' }}"></label>
@@ -63,17 +106,20 @@
       <label class="field"><span>정지 시간(분)</span><input name="stop_minutes" inputmode="numeric" value="{{ existing.stop_minutes if existing and existing.stop_minutes is not none else '' }}"></label>
       <label class="field field--wide"><span>비고</span><input name="note" value="{{ existing.note or '' if existing else '' }}"></label>
     </div>
+    <p class="prd-review" role="status" data-daily-review data-before="{{ selected.good_total - (existing.good_qty if existing else 0) }}" data-target="{{ selected.qty }}">생산과 양품을 입력하면 로스가 자동 계산됩니다.</p>
     <div class="actions"><button type="submit" class="btn btn-primary">{{ '일보 수정 저장' if existing else '생산일보 등록' }}</button></div>
   </form>
   {% endif %}
 </section>
 {% elif can_w %}
 <section class="panel panel--grid" id="daily-form">
-  <h2>일보 쓸 작업 고르기 <small class="muted">{% if f.pq %}「{{ f.pq }}」{% else %}{{ f.date }} 일보가 아직 없는 작업 · 불출했고 양품이 덜 찬 지시부터 설비 · 생산 순서대로{% endif %} {{ found | length }}건{% if found | length == pick_limit %}(앞 {{ pick_limit }}건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
+  {% if f.first == "1" %}<p><strong>일보 미입력 지시</strong> · 한 번도 일보를 작성하지 않은 지시만 표시합니다. <a class="btn btn-sm" href="{{ path }}?date={{ f.date }}">일자별 작업 보기</a></p>{% endif %}
+  <h2>일보 쓸 작업 고르기 <small class="muted">{% if f.pq %}「{{ f.pq }}」{% elif f.first == "1" %}첫 입력 대기{% else %}{{ f.date }} 일보가 아직 없는 작업 · 불출했고 양품이 덜 찬 지시부터 설비 · 생산 순서대로{% endif %} {{ found | length }}건{% if found | length == pick_limit %}(앞 {{ pick_limit }}건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
   <form class="filters req-pick" method="get" action="{{ path }}" role="search" aria-label="작업 찾기" data-barcode-form>
     <input type="hidden" name="date" value="{{ f.date }}">
+    <label class="mat-filter"><input type="checkbox" name="first" value="1"{% if f.first == "1" %} checked{% endif %}>첫 입력 대기만</label>
     <label class="field field--grow"><span>작업 찾기 · 지시서 바코드</span><input type="search" name="pq" value="{{ f.pq }}" placeholder="제품 · 거래처 · 지시번호 일부, 또는 생산지시서 바코드를 찍으세요" autocomplete="off" data-barcode-input></label>
-    <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if f.pq %}<a class="btn btn-ghost" href="{{ path }}?date={{ f.date }}">초기화</a>{% endif %}</div>
+    <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if f.pq %}<a class="btn btn-ghost" href="{{ path }}?date={{ f.date }}{% if f.first == '1' %}&amp;first=1{% endif %}">초기화</a>{% endif %}</div>
   </form>
   {% if not equipments %}{{ ui.empty("사용 중인 설비가 없습니다 — 공통코드에서 설비를 먼저 등록합니다") }}
   {% elif found %}
@@ -84,14 +130,15 @@
       <td class="changed-cell prd-prog">{{ progress(w) }}</td>
       <td class="changed-cell">{{ w.due_date | dt }} <small>{{ ui.due_chip(w.d_day) }}</small></td>
       <td>{% if w.day_id %}<span class="chip chip--ok">이 날 입력함</span>{% elif w.issued %}<span class="chip chip--ok">불출됨</span>{% else %}<span class="chip chip--muted">불출 전</span>{% endif %}</td>
-      <td><a class="btn btn-sm{{ ' btn-primary' if w.issued or w.days }}" href="{{ path }}?date={{ f.date }}&amp;work_order={{ w.id }}#daily-form" aria-label="지시 {{ w.work_order_no }} {{ '수정' if w.day_id else '입력' }}">{{ '수정' if w.day_id else '입력' }}</a></td>
+      <td>{% if not w.issued and not w.days and screen_visible("MAT-020") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-020') }}?wo={{ w.work_order_no | urlencode }}">자재 불출</a>{% endif %}
+      <a class="btn btn-sm{{ ' btn-primary' if w.issued or w.days }}" href="{{ path }}?date={{ f.date }}&amp;work_order={{ w.id }}#daily-form" aria-label="지시 {{ w.work_order_no }} {{ '수정' if w.day_id else '입력' }}">{{ '수정' if w.day_id else '입력' }}</a></td>
     </tr>{% endfor %}</tbody>
   </table></div>
-  {% else %}{{ ui.empty("미수집 — 찾는 작업이 없습니다." if f.pq else "이 날 일보를 쓸 작업이 모두 입력되었거나, 진행 중인 생산지시가 없습니다.") }}{% endif %}
+  {% else %}{{ ui.empty("조건에 맞는 미입력 지시가 없습니다." if f.first == "1" else "검색한 작업이 없습니다." if f.pq else "이 날 일보를 쓸 작업이 모두 입력되었거나, 진행 중인 생산지시가 없습니다.") }}{% endif %}
 </section>
 {% endif %}
 
-<section class="panel panel--grid">
+<section class="panel panel--grid" id="daily-list">
   <h2>{{ f.date }} ({{ weekdays[day.weekday()] }}) 생산일보 <small class="muted">{{ rows | length }}건</small></h2>
   {% if rows %}
   <div class="grid-wrap"><table class="grid item-grid prd-grid">
@@ -108,7 +155,7 @@
         <td class="changed-cell">{% if r.run_minutes is not none or r.stop_minutes is not none %}{{ r.run_minutes if r.run_minutes is not none else "-" }}분 <small class="muted">정지 {{ r.stop_minutes if r.stop_minutes is not none else "-" }}분</small>{% else %}<span class="muted">-</span>{% endif %}</td>
         <td><span class="item-actions prd-actions">
           {% if can_w %}<a class="btn btn-sm" href="{{ path }}?edit={{ r.id }}#daily-form" aria-label="{{ r.work_order_no }} {{ r.equipment_code }} 일보 수정">수정</a>{% endif %}
-          {% if screen_visible("MAT-030") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-030') }}?wo={{ r.work_order_no | urlencode }}" aria-label="{{ r.work_order_no }} 제품 입고">제품 입고</a>{% endif %}
+          {% if screen_visible("MAT-030") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-030') }}?wo={{ r.work_order_no | urlencode }}&amp;daily={{ r.id }}" aria-label="{{ r.work_order_no }} 제품 입고">제품 입고</a>{% endif %}
         </span></td>
       </tr>
     {% endfor %}

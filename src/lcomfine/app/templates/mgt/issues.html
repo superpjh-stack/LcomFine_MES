@@ -6,12 +6,17 @@
 {% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/management-workflows.css?v={{ asset_v }}"><script src="/static/management-workflows.js?v={{ asset_v }}" defer></script>{% endblock %}
 {% block body %}<div class="incoming management-workflow" data-local-filter>{% call ui.screen_head("위험·조치 관리") %}<span class="tag">담당 → 기한 → 인계 기록</span>{% endcall %}
 <nav class="status-pills" aria-label="담당 구분">{% for key,label in [('all','담당 범위 전체'),('mine','내 담당'),('unassigned','담당자 미배정')] %}<a class="status-pill{% if scope==key %} is-active{% endif %}" href="?scope={{ key }}">{{ label }}</a>{% endfor %}</nav>
+{% if screen_visible('RPT-080') or screen_visible('MGT-020') %}<nav class="next-steps" data-next-steps aria-label="위험의 근거와 기준">
+  <span class="next-steps__label">위험은 여기서 나온다</span>
+  {% if screen_visible('RPT-080') %}<a class="btn btn-sm" href="{{ nav.path_of('RPT-080') }}">경영 요약 — 위험 Top 5</a>{% endif %}
+  {% if screen_visible('MGT-020') %}<a class="btn btn-sm" href="{{ nav.path_of('MGT-020') }}">경보기준 — 주의 · 위험 조건</a>{% endif %}
+</nav>{% endif %}
 <p class="muted">기존 위험·조치에 연결된 업무입니다. 인계하면 담당자가 바뀌고 상태는 ‘대기’가 됩니다. 받은 담당자는 ‘진행’으로 바꿔 업무를 시작하세요.</p>
 <section class="panel"><h2>위험·조치 찾기</h2><div class="filters"><label class="field field--grow"><span>위험·담당자·조치 검색</span><input type="search" data-filter-query placeholder="위험 제목·담당자·조치 내용"></label><label class="field"><span>위험 상태</span><select data-filter-status><option value="">전체</option><option>신규</option><option>진행</option><option>해결</option></select></label><label class="field"><span>위험도</span><select data-filter-level><option value="">전체</option><option>주의</option><option>위험</option></select></label><button class="btn" type="button" data-filter-reset>초기화</button></div><p class="muted" data-filter-count role="status"></p><p class="muted">위험 상태와 개별 조치 상태는 별도로 표시합니다. 기한이 지난 대기·진행 조치는 ‘기한 지남’으로 표시됩니다.</p></section>
 {% for r in rows %}
 <section data-filter-row data-status="{{ r.status }}" data-level="{{ r.severity }}" class="panel handover-issue" id="issue-{{ r.id }}">
 <div class="task-inbox__head"><h2>{{ r.title }}</h2>{{ ui.chip(r.status) }}</div>
-<p><span class="chip chip--{{ 'bad' if r.severity=='위험' else 'warn' }}">{{ r.severity }}</span> <code>{{ r.issue_key }}</code> · 관측값 {{ r.observed_value|txt }} · 근거 {{ r.source_screen }}</p>
+<p><span class="chip chip--{{ 'bad' if r.severity=='위험' else 'warn' }}">{{ r.severity }}</span> <code>{{ r.issue_key }}</code> · 관측값 {{ r.observed_value|txt }} · 근거 {% if screen_visible(r.source_screen) %}<a href="{{ nav.path_of(r.source_screen) }}{% if r.source_query %}?{{ r.source_query }}{% endif %}" title="이 위험이 나온 화면 열기">{{ r.source_screen }} 화면 열기</a>{% else %}{{ r.source_screen }}{% endif %}</p>
 {% for a in actions.get(r.id,[]) %}
 <article class="handover-action" id="action-{{ a.id }}">
 <div class="handover-action__head"><strong>{{ a.user_name or '담당자 미배정' }} · {{ role_names.get(a.owner_role,a.owner_role) }}</strong><span>기한 {{ a.due_date }} · {{ ui.chip(a.status) }}{% if a.due_date < today and a.status in ('대기','진행') %} <span class="chip chip--bad">기한 지남</span>{% elif a.due_date == today and a.status in ('대기','진행') %} <span class="chip chip--warn">오늘까지</span>{% endif %}</span></div>

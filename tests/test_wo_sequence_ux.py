@@ -55,3 +55,12 @@ def test_views(s):
     assert c.get(URL, params={"eq": p + "없음"}).status_code == 404
     conn.x("update work_order set equipment_code = null where id = %s", (ids[0],))
     assert f"?edit={ids[0]}#order-form" in c.get(URL).text                      # 설비 정하기
+
+
+def test_search_unassigned_order(s):
+    _, _, ids = s
+    conn.x("update work_order set equipment_code = null where id = %s", (ids[0],))
+    number = conn.q1("select work_order_no from work_order where id = %s", (ids[0],))["work_order_no"]
+    page = client("pr").get(URL, params={"q": number}).text
+    assert "설비 미정" in page and f"?edit={ids[0]}#order-form" in page
+    assert 'aria-label="작업지시 업무 순서"' in page

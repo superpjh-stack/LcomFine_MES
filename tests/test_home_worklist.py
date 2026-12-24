@@ -46,3 +46,23 @@ def test_every_kind_of_link_opens(role):
 @pytest.mark.fn("F-HOME-011")
 def test_other_department_task_is_rejected():
     assert client("sl").get("/", params={"task": "pr_wait_issue"}).status_code == 422
+
+
+@pytest.mark.fn("F-HOME-011")
+def test_work_page_search_and_due_boundaries():
+    rows = [dict(what="인쇄 제품", who="거래처", ref=f"WO-{i}", request_no="REQ-A", title="불출", dept="생산", d_day=d)
+            for i, d in enumerate([-1, 0, 1, 3, 4, None])]
+    result = home.work_page(rows, "  req-a  인쇄 ", "soon", 1)
+    assert result["counts"] == {"all": 6, "late": 1, "today": 1, "soon": 2, "later": 1, "none": 1}
+    assert result["rows"] == rows[2:4]
+    assert home.work_page(rows, "wo-5", "none", 1)["rows"] == rows[-1:]
+    assert home.work_page(rows, "없음", "all", 1)["total"] == 0
+
+
+@pytest.mark.fn("F-HOME-011")
+def test_work_page_after_first_hundred():
+    rows = [{"d_day": i} for i in range(105)]
+    result = home.work_page(rows, "", "all", 999)
+    assert result["rows"] == rows[100:]
+    assert result["page"] == result["pages"] == 11
+    assert result["start"] == 101

@@ -8,6 +8,7 @@
 {{ f.notice(notice) }}
 {{ d.filters(form, customers, with_customer) }}
 {% if data %}
+{% if screen_visible("RPT-020") %}<a class="btn btn-sm" href="{{ nav.path_of('RPT-020') }}?date_from={{ form.date_from }}&amp;date_to={{ form.date_to }}">같은 기간 생산 리포트</a>{% endif %}
 {{ d.kpis(data.kpis, sparks={"inspected_qty": data.series.inspected_qty, "defect_qty": data.series.defect_qty}, lead=4) }}
 {% set kinds = ["입고검사", "제품검사"] %}
 {% set rej_s = [] %}{% for k in kinds %}{% set n = data.tables.rejected | selectattr("inspection_kind", "equalto", k) | list | length %}{% set _ = rej_s.append({"label": k, "value": (n or none)}) %}{% endfor %}
@@ -17,9 +18,42 @@
 {{ d.chart_table("defects", "불량유형별 수량", data.series.defects, "불량유형", "수량", 3, ("donut" if (data.series.defects | length) <= 6 else "hbar"), sub="많은 순") }}
 {{ d.chart_table("rejected_by_kind", "입고·제품 불합격 판정", rej_s, "구분", "판정 행", 0, "donut") }}
 {% endcall %}
-{{ d.table("rejected", "입고·제품 불합격 LOT", [("inspection_kind", "구분", none), ("lot_no", "LOT", none), ("item_name", "제품·자재", none), ("seq", "차수", 0), ("result", "판정", none), ("inspected_at", "판정 일시", none), ("inspector", "판정자", none)], data.tables.rejected, "불합격 판정 없음", open=true) }}
-{{ d.table("rejudged", "재판정 (이전 판정과 함께)", [("inspection_kind", "구분", none), ("lot_no", "LOT", none), ("seq", "차수", 0), ("previous_result", "이전 판정", none), ("result", "이번 판정", none), ("inspected_at", "판정 일시", none)], data.tables.rejudged, "재판정 없음") }}
-{{ d.table("daily_by_work_order", "검사일보 지시별 합", [("work_order_no", "지시번호", none), ("item_name", "제품", none), ("entries", "일보 행", 0), ("inspected_qty", "검사", 3), ("defect_qty", "불량", 3)], data.tables.daily_by_work_order) }}
+{% if data.tables.inspection_periods %}
+<details class="panel panel--grid" data-table="inspection_periods">
+  <summary><strong>기간별 검사·불량 대조</strong> · 일보가 있는 구간 {{ data.tables.inspection_periods | length }}개</summary>
+  <p class="muted">유형 미입력은 불량 수량만 등록한 일보의 불량 합계입니다. 최다 유형이 여러 개면 코드순으로 하나를 표시합니다. 월별 집계는 조회 기간에 포함된 날짜만 반영합니다.</p>
+  <div class="grid-wrap grid-wrap--tall"><table class="grid">
+    <thead><tr><th>검사 기간</th><th class="num">검사 수량</th><th class="num">불량 수량</th><th class="num">유형 미입력</th><th>최다 불량유형</th><th>확인</th></tr></thead>
+    <tbody>{% for row in data.tables.inspection_periods | reverse %}
+      <tr><td>{{ row.start | dt }}{% if row.start != row.end %} ~ {{ row.end | dt }}{% endif %}</td>
+        <td class="num">{{ row.inspected_qty | num(3) }}</td><td class="num">{{ row.defect_qty | num(3) }}</td>
+        <td class="num">{{ row.untyped | num(3) }}</td>
+        <td>{% if row.leading %}
+          {% set label = row.leading.defect_name ~ ' · ' ~ (row.leading.qty | num(3)) %}
+          {% if screen_visible('INS-030') %}<a href="{{ nav.path_of('INS-030') }}?defect={{ row.leading.defect_code | urlencode }}&amp;from={{ row.start }}&amp;to={{ row.end }}">{{ label }}</a>{% else %}{{ label }}{% endif %}
+        {% else %}—{% endif %}</td>
+        <td>{% if screen_visible('INS-030') %}<a class="btn btn-sm" href="{{ nav.path_of('INS-030') }}?from={{ row.start }}&amp;to={{ row.end }}">검사일보</a>{% endif %}
+        {% if screen_visible('INS-040') %}<a class="btn btn-sm" href="{{ nav.path_of('INS-040') }}?from={{ row.start }}&amp;to={{ row.end }}&amp;state=all">지시별 검사</a>{% endif %}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+</details>
+{% set untyped = data.tables.inspection_periods | sum(attribute='untyped') %}
+{% if untyped %}<p class="alert alert--warn" role="status">전체 불량 중 {{ untyped | num(3) }}은 유형이 입력되지 않아 유형별 차트에 포함되지 않습니다.</p>{% endif %}
+{% endif %}
+{% if data.tables.defects_by_type and screen_visible("INS-030") %}
+<section class="panel"><h2>불량유형별 검사일보</h2>
+<p class="muted">유형을 선택하면 같은 기간에 해당 불량을 기록한 검사일보가 열립니다. 검사 비고에서 현장 기록을 확인하세요.</p>
+<nav class="status-pills" aria-label="불량유형별 검사일보">{% for row in data.tables.defects_by_type %}
+<a class="status-pill" href="{{ nav.path_of('INS-030') }}?defect={{ row.defect_code | urlencode }}&amp;from={{ form.date_from }}&amp;to={{ form.date_to }}">{{ row.defect_name }} <b class="num">{{ row.qty | num(3) }}</b></a>
+{% endfor %}</nav></section>
+{% endif %}
+<p class="muted">불합격 LOT 수는 검사 구분별로 중복을 제외합니다. 아래 표는 판정 한 건마다 한 행이며, 최신 판정은 조회 기간 이후의 재판정도 반영합니다.</p>
+{% set history_links = {"lot_no": ("QC-030", "lot", none, {"exact": "1", "from": form.date_from, "to": form.date_to})} %}
+{% set history_params = {"kind": "inspection_kind", "detail": "detail_key"} %}
+{{ d.table("rejected", "입고·제품 불합격 판정", [("inspection_kind", "구분", none), ("lot_no", "LOT", none), ("item_name", "제품·자재", none), ("seq", "차수", 0), ("result", "당시 판정", none), ("latest_result", "최신 판정", none), ("inspected_at", "판정 일시", none), ("inspector", "판정자", none)], data.tables.rejected, "불합격 판정 없음", open=true, links=history_links, row_params=history_params, fragment="history-detail") }}
+{{ d.table("rejudged", "재판정 (이전 판정과 함께)", [("inspection_kind", "구분", none), ("lot_no", "LOT", none), ("seq", "차수", 0), ("previous_result", "이전 판정", none), ("result", "이번 판정", none), ("latest_result", "최신 판정", none), ("inspected_at", "판정 일시", none)], data.tables.rejudged, "재판정 없음", links=history_links, row_params=history_params, fragment="history-detail") }}
+{{ d.table("daily_by_work_order", "검사일보 지시별 합", [("work_order_no", "지시번호", none), ("item_name", "제품", none), ("entries", "일보 행", 0), ("inspected_qty", "검사", 3), ("defect_qty", "불량", 3)], data.tables.daily_by_work_order, links={"work_order_no": ("INS-030", "wo", none, {"from": data.period[0], "to": data.period[1]})}) }}
 {% endif %}
 {% call ui.basis() %}검사 로스율 {{ ui.undecided("D-519") }}{% endcall %}
 {% endblock %}

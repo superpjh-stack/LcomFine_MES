@@ -108,7 +108,7 @@ def _order_lines(order_ids: list[int]) -> dict[int, list[dict]]:
         return {}
     rows = conn.q(
         """select l.shipment_order_id, l.id, l.product_lot_id, l.location_id, l.qty, p.lot_no, i.item_code, i.item_name,
-                  loc.location_code, s.id as stock_id, s.status as stock_status,
+                  wh.warehouse_code, loc.location_code, s.id as stock_id, s.status as stock_status,
                   s.qty as stock_qty, s.allocated_qty as stock_allocated_qty,
                   cin.customer_item_name                                   -- 고객사 발주명 (BAS-010 · D-535)
              from shipment_line l
@@ -117,6 +117,7 @@ def _order_lines(order_ids: list[int]) -> dict[int, list[dict]]:
              join item i on i.id = p.item_id
              left join customer_item_name cin on cin.customer_id = o.customer_id and cin.item_id = i.id
              join location loc on loc.id = l.location_id
+             join warehouse wh on wh.id = loc.warehouse_id
              left join lot_stock s on s.lot_kind = '제품' and s.lot_id = l.product_lot_id and s.location_id = l.location_id
             where l.shipment_order_id = any(%s)
             order by l.id""", (order_ids,))

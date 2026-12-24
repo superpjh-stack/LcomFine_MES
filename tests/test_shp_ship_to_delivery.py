@@ -72,6 +72,12 @@ def test_order_delivery_and_month_end_xlsx(c, w):
     today = date.today().isoformat()
     page = c["admin"].get("/shp/history", params={"no": no, "detail": oid}).text
     assert "(예시) 1공장" in page and "(예시) 퀵서비스" in page and "12,000" in page
+    from tests.test_history_ux import Links
+    href = next(a["href"] for a in Links(page).links if a.get("data-download") == "shipment-history")
+    assert "no=" + no in href
+    single = c["sh"].get(href)
+    sheet = load_workbook(io.BytesIO(single.content)).active
+    assert [r[1] for r in list(sheet.values)[1:-1]] == [no]
     x = c["admin"].get("/shp/history", params={"date_from": today, "date_to": today, "method": "(예시) 퀵서비스", "format": "xlsx"})
     assert x.status_code == 200 and x.headers["content-type"].startswith("application/vnd.openxmlformats")
     ws = load_workbook(io.BytesIO(x.content)).active
@@ -84,3 +90,16 @@ def test_order_delivery_and_month_end_xlsx(c, w):
     # 출하에 쓰인 납품처는 거래처 폼에서 빼도 지우지 않고 사용 중지
     assert c["admin"].post(f"/bas/customers/{w.customer_id}", data=_cust_form(w, ship_to="", ship_to_sent="1")).status_code == 200
     assert _ship_tos(w.customer_id) == {"(예시) 1공장": ("(예시) 주소", "N")}
+
+
+def test_month_end_does_not_export_partial_total(c, monkeypatch):
+    query = conn.q
+
+    def oversized(sql, params=None):
+        if isinstance(params, dict) and params.get('lim') == 20001:
+            return [{}] * 20001
+        return query(sql, params)
+
+    monkeypatch.setattr(conn, 'q', oversized)
+    response = c['sh'].get('/shp/history?format=xlsx')
+    assert response.status_code == 422 and '20,000건을 넘습니다' in response.text

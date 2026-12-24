@@ -99,8 +99,9 @@ def test_topnav_link_for_every_department(pages):
         links = re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', nav_html.group(0))
         names = [n for _, n in links]
         expected_first = "대시보드" if any(name == "대시보드" for name in names) else "내 할 일"
-        assert names[0] == expected_first and names[-1] == "업무별 유스케이스", (code, names)
-        assert ("/guide/usecases", "업무별 유스케이스") in links
+        # D-539 — 업무별 유스케이스 바로 옆(맨 끝)에 업무 온톨로지
+        assert names[0] == expected_first and names[-2:] == ["업무별 유스케이스", "업무 온톨로지"], (code, names)
+        assert ("/guide/usecases", "업무별 유스케이스") in links and ("/guide/ontology", "업무 온톨로지") in links
         page_nav = re.search(r'<nav class="topnav".*?</nav>', pages[code], re.S).group(0)
         assert f'href="{usecases.PATH}" aria-current="page"' in page_nav, code
     assert "대시보드" not in re.search(r'<nav class="topnav".*?</nav>', pages["DS"], re.S).group(0)   # RPT 칸 없는 부서

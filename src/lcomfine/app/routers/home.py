@@ -76,19 +76,19 @@ CARDS: dict[str, tuple[Card, ...]] = {
         Card("sl_ship_ready", "판정 끝난 출하 대기", "SHP-010", "", _AVAILABLE_PRODUCT, "가용 제품 LOT"),
     ),
     "PR": (
-        Card("pr_wait_order", "지시 대기 의뢰", "WO-020", "",
+        Card("pr_wait_order", "지시 대기 의뢰", "WO-020", "edit=new&confirmed=1#order-form",
              "select count(*) as n from production_request where status = '확정'"),
-        Card("pr_wait_issue", "불출 대기 지시", "MAT-020", "", _ACTIVE_NO_ISSUE),
+        Card("pr_wait_issue", "불출 대기 지시", "MAT-020", "pending=1", _ACTIVE_NO_ISSUE),
         Card("pr_incoming", "입고검사 대기 LOT", "QC-010", "status=검사대기",
              "select count(distinct lot_id) as n from lot_stock where lot_kind = '원자재' and status = '검사대기' and qty > 0"),
         Card("pr_product", "제품검사 대기 LOT", "QC-020", "status=검사대기",
              "select count(distinct lot_id) as n from lot_stock where lot_kind = '제품' and status = '검사대기' and qty > 0"),
-        Card("pr_no_daily", "일보 미입력 지시", "PRD-010", "",
+        Card("pr_no_daily", "일보 미입력 지시", "PRD-010", "first=1",
              """select count(*) as n from work_order w where w.status in ('발행', '진행')
                  and not exists (select 1 from production_daily d where d.work_order_id = w.id)"""),
     ),
     "SH": (
-        Card("sh_wait_confirm", "출하 지시 대기", "SHP-020", "",
+        Card("sh_wait_confirm", "출하 지시 대기", "SHP-020", "queue=1",
              "select count(*) as n from shipment_order where status = '지시'"),
         Card("sh_judged", "판정 완료 LOT", "SHP-010", "", _AVAILABLE_PRODUCT, "가용 제품 LOT"),
     ),
@@ -193,9 +193,14 @@ WORKS: dict[str, Work] = {
     "pr_product": Work("제품검사", "lot={ref}&status=검사대기", _product_lot_sql("s.status = '검사대기' and s.qty > 0")),
     "pr_no_daily": Work("일보 입력", "view=focus&wo={ref}", _wo_sql(
         "not exists (select 1 from production_daily d where d.work_order_id = w.id)")),
-    "sh_wait_confirm": Work("출하 확정", "no={ref}",
-        """select o.shipment_no as ref, o.request_id, null::bigint as item_id, null as what, c.customer_name as who, o.due_date
-             from shipment_order o join customer c on c.id = o.customer_id where o.status = '지시'"""),
+    "sh_wait_confirm": Work("출하 전 확인", "queue=1&no={ref}#shipment-review",
+        """select o.shipment_no as ref, o.request_id, null::bigint as item_id,
+                  (select string_agg(distinct i.item_name, ', ' order by i.item_name)
+                     from shipment_line l join product_lot p on p.id = l.product_lot_id join item i on i.id = p.item_id
+                    where l.shipment_order_id = o.id) as what,
+                  concat_ws(' · ', c.customer_name, t.ship_to_name, o.delivery_method) as who, o.due_date
+             from shipment_order o join customer c on c.id = o.customer_id
+             left join customer_ship_to t on t.id = o.ship_to_id where o.status = '지시'"""),
     "sh_judged": _SHIP_READY,
     "ds_no_artwork": Work("시안 등록", "item={item_id}", _req_sql(
         """r.status <> '취소' and not exists (select 1 from artwork a where a.item_id = r.item_id and a.use_yn = 'Y')""")),

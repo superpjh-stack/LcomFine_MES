@@ -4,12 +4,24 @@
 {% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/shipment-confirm.css?v={{ asset_v }}"><script src="/static/shipment-confirm.js?v={{ asset_v }}" defer></script>{% endblock %}
 {% block body %}
 <div class="incoming confirm-workspace">
-{{ ui.screen_head(screen.name) }}
+{% call ui.screen_head("출하 대기 목록" if queue else screen.name) %}
+  {% if queue %}<a class="btn btn-sm" href="{{ nav.path_of('SHP-020') }}#confirmed-shipments">최근 확정 · 반품·정정</a>
+  {% else %}<a class="btn btn-sm" href="{{ nav.path_of('SHP-020') }}?queue=1">출하 대기 목록</a>{% endif %}
+{% endcall %}
+{% if flash and flash.get('shipment') %}
+  {% set done = flash.shipment %}
+  <section class="panel" role="status">
+    <h2>출하 확정 완료 · <code>{{ done.no }}</code></h2>
+    <p>LOT {{ done.count }}행 · 합계 {{ done.qty | num(3) }}만큼 현재고와 할당 수량이 각각 줄었습니다. 가용 수량은 그대로입니다.</p>
+    {% if screen_visible('SHP-030') %}<a class="btn btn-primary" href="{{ nav.path_of('SHP-030') }}?no={{ done.no | urlencode }}&amp;detail={{ done.id }}#shipment-history-detail">출하 이력과 재고 차감 확인</a>{% endif %}
+  </section>
+{% endif %}
 
 <form class="filters" method="get" role="search" aria-label="출하 번호 직접 입력 조회">
-  <label class="field field--grow"><span>출하 번호 입력</span><input type="search" name="no" autocapitalize="off" spellcheck="false" enterkeyhint="search" value="{{ form.no }}" placeholder="출하 번호를 직접 입력하세요" autofocus></label>
+  {% if queue %}<input type="hidden" name="queue" value="1">{% endif %}
+  <label class="field field--grow"><span>출하 번호 입력</span><input type="search" name="no" autocapitalize="off" spellcheck="false" enterkeyhint="search" value="{{ form.no }}" placeholder="출하 번호를 직접 입력하세요" {% if not review and not adjustment %}autofocus{% endif %}></label>
   {% if readiness %}<input type="hidden" name="readiness" value="{{ readiness }}">{% endif %}
-  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.no %}<a class="btn btn-ghost" href="{{ nav.path_of('SHP-020') }}">초기화</a>{% endif %}</div>
+  <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.no or readiness %}<a class="btn btn-ghost" href="{{ nav.path_of('SHP-020') }}{% if queue %}?queue=1{% endif %}">초기화</a>{% endif %}</div>
 </form>
 
 <div class="shipment-buckets" aria-label="출하 준비 상태">
@@ -17,20 +29,20 @@
   <a class="shipment-bucket{% if readiness == key %} is-active{% endif %}" href="{{ request.url.remove_query_params(['review', 'adjust']).include_query_params(readiness=key).replace(fragment='') }}"{% if readiness == key %} aria-current="page"{% endif %}><span>{{ title }}</span><strong>{{ count }}</strong></a>
   {% endfor %}
 </div>
-<p class="muted incoming-scope">출하 번호 조회 기준 · 확정 가능 여부는 검사 판정·재고·할당 수량으로 확인합니다.</p>
-{% if review_missing %}<p class="form-errors" role="status">선택한 출하는 현재 조회 조건의 확정 대상에 없습니다. 이미 확정되었거나 취소되었을 수 있으니 최근 확정 목록과 조회 조건을 확인하세요.</p>{% endif %}
+<p class="muted incoming-scope">납기 빠른 순 · 확정 가능 여부는 검사 판정·재고·할당 수량으로 확인합니다.</p>
+{% if review_missing %}<p class="form-errors" role="status">선택한 출하는 현재 조회 조건의 확정 대상에 없습니다. 출하 번호와 준비 상태 필터를 확인하세요. 이미 확정되었거나 취소된 지시는 대기 목록에서 제외됩니다.</p>{% endif %}
 {% if review %}{% include "shp/_review.html" %}{% endif %}
 
 <section class="panel panel--grid" id="confirm-targets">
   <h2>확정 대상 <small class="muted">상태 지시 · {{ pending | length }}건 — 검사 판정 확인 후 확정</small></h2>
   {% if pending %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>출하 번호</th><th>거래처</th><th>생산의뢰</th><th>납기</th><th>LOT · 검사 판정 · 재고 상태</th><th class="num">수량 합</th><th></th></tr></thead>
+    <thead><tr><th>출하 번호</th><th>거래처 · 납품처</th><th>생산의뢰</th><th>납기</th><th>LOT · 검사 판정 · 재고 상태</th><th class="num">수량 합</th><th></th></tr></thead>
     <tbody>
     {% for r in pending %}
     {% set ls = lines.get(r.id, []) %}
     <tr>
-      <td><code>{{ r.shipment_no }}</code></td><td><strong>{{ r.customer_name }}</strong></td><td>{{ r.request_no | txt }}</td><td><strong>{{ r.due_date | dt }}</strong></td>
+      <td><code>{{ r.shipment_no }}</code></td><td><strong>{{ r.customer_name }}</strong>{% if r.ship_to_name %}<div>{{ r.ship_to_name }}</div>{% endif %}{% if r.delivery_method %}<small class="muted">{{ r.delivery_method }}</small>{% endif %}</td><td>{% if r.request_no and screen_visible('TRK-010') %}<a href="{{ nav.path_of('TRK-010') }}?request={{ r.request_no | urlencode }}" aria-label="{{ r.request_no }} 주문 진행 보기">{{ r.request_no }}</a>{% else %}{{ r.request_no | txt }}{% endif %}</td><td><strong>{{ r.due_date | dt }}</strong><div>{{ ui.due_chip(r.d_day) }}</div></td>
       <td>{% for ln in ls %}<div class="confirm-lot"><strong>{{ ln.item_name }}</strong><div><code>{{ ln.lot_no }}</code> · {{ ln.location_code }} · {{ ln.qty | num(3) }}</div>{{ ui.chip(ln.judgement) }} {{ ui.chip(ln.stock_status) }}</div>{% if ln.reasons %}<p class="shipment-reasons">{{ ln.reasons | join(" · ") }}</p>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
       <td class="num">{{ ls | sum(attribute="qty") | num(3) }}</td>
       <td>
@@ -43,9 +55,12 @@
     {% endfor %}
     </tbody>
   </table></div>
+  {% elif counts.all %}{{ ui.empty("선택한 준비 상태에 해당하는 지시가 없습니다. 전체 지시를 선택해 주세요.") }}
+  {% elif form.no %}{{ ui.empty("이 번호로 대기 중인 지시가 없습니다. 번호 또는 확정 여부를 확인하세요.") }}
   {% else %}{{ ui.empty("확정할 출하 지시가 없습니다") }}{% endif %}
 </section>
 
+{% if not queue %}
 {% if adjustment_missing %}<p role="status">선택한 출하가 최근 확정 조회 결과에 없습니다. 출하 번호를 확인해 주세요.</p>{% endif %}
 {% if adjustment %}
 {% set adjustment_lines = lines.get(adjustment.id, []) %}
@@ -53,26 +68,33 @@
 <div class="incoming-heading"><h2 id="shipment-adjustment-title">반품·정정 기록</h2><a class="btn btn-ghost" href="{{ list_url }}">닫기</a></div>
 <div class="incoming-lot"><code>{{ adjustment.shipment_no }}</code><strong>{{ adjustment.customer_name }}</strong></div>
 <dl class="incoming-facts"><div><dt>확정 일시</dt><dd>{{ adjustment.confirmed_at | dt }}</dd></div><div><dt>출하 수량 합</dt><dd>{{ adjustment_lines | sum(attribute='qty') | num(3) }}</dd></div><div><dt>생산의뢰</dt><dd>{{ adjustment.request_no | txt }}</dd></div></dl>
+<div class="incoming-facts">
+  <div>누적 반품 <strong>{{ adjustment.returned | num(3) }}</strong></div>
+  <div>전체 반품 가능 <strong>{{ adjustment.limits[none] | num(3) }}</strong></div>
+  {% if screen_visible('SHP-030') %}<a class="btn btn-sm" href="{{ nav.path_of('SHP-030') }}?no={{ adjustment.shipment_no | urlencode }}&amp;detail={{ adjustment.id }}#shipment-history-detail">반품·정정 이력 확인</a>{% endif %}
+</div>
 <p class="confirm-record-notice">반품·정정은 기록만 남기며 현재고와 할당 수량을 변경하지 않습니다.</p>
 {% if fn_allowed.get('F-SHP-023') %}
 <form method="post" action="{{ nav.path_of('SHP-020') }}/{{ adjustment.id }}/adjust" id="shipment-adjust-{{ adjustment.id }}" data-shipment-adjustment data-unsaved-guard>
 <div class="incoming-inputs">
 <label class="field"><span>처리 구분 (필수)</span><select name="kind" required><option value="">구분을 선택하세요</option>{% for k in adjust_kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select></label>
-<label class="field"><span>적용 대상</span><select name="lot_no"><option value="">출하 전체</option>{% for ln in adjustment_lines | unique(attribute='lot_no') %}<option value="{{ ln.lot_no }}">{{ ln.lot_no }} · {{ ln.item_name }}</option>{% endfor %}</select></label>
-<label class="field"><span>기록 수량 (필수)</span><input type="number" name="qty" step="0.001" min="-99999999999.999" max="99999999999.999" required aria-describedby="adjust-quantity-hint"><small id="adjust-quantity-hint" class="muted" data-adjust-hint>반품은 양수로 입력하며 감소로 기록됩니다. 정정은 증가 +, 감소 −로 입력하세요.</small></label>
+<label class="field"><span>적용 대상</span><select name="lot_no"><option value="" data-limit="{{ adjustment.limits[none] }}">출하 전체</option>{% for ln in adjustment_lines | unique(attribute='lot_no') %}<option value="{{ ln.lot_no }}" data-limit="{{ adjustment.limits[ln.product_lot_id] }}">{{ ln.lot_no }} · {{ ln.item_name }} · 반품 가능 {{ adjustment.limits[ln.product_lot_id] | num(3) }}</option>{% endfor %}</select></label>
+<label class="field"><span>기록 수량 (필수)</span><input type="number" name="qty" step="0.001" min="-99999999999.999" max="99999999999.999" required aria-describedby="adjust-quantity-hint"><small id="adjust-quantity-hint" class="muted" role="status" data-adjust-hint>반품은 양수로 입력하며 감소로 기록됩니다. 정정은 증가 +, 감소 −로 입력하세요.</small></label>
 <label class="field incoming-note"><span>사유 (필수)</span><textarea name="reason" rows="3" maxlength="1000" required placeholder="반품 또는 정정이 필요한 사유"></textarea></label>
 </div><div class="incoming-save"><button class="btn btn-primary">반품·정정 기록 저장</button></div></form>
 {% else %}<p class="muted">조회 권한입니다. 반품·정정 등록은 담당자가 진행합니다.</p>{% endif %}
 </section>{% endif %}
-<section class="panel panel--grid">
+<section class="panel panel--grid" id="confirmed-shipments">
 <h2>최근 확정 출하 <small class="muted">{{ confirmed | length }}건 · 최신 50건 이내</small></h2>
 <p class="confirm-record-note muted">반품·정정 기록은 재고에 반영되지 않습니다.</p>
 {% if confirmed %}<div class="grid-wrap"><table class="grid"><thead><tr><th>출하 번호 / 거래처</th><th>확정 일시 / 담당자</th><th>제품 / LOT · 수량</th><th class="num">출하 수량 합</th><th>작업</th></tr></thead><tbody>
 {% for r in confirmed %}{% set ls = lines.get(r.id, []) %}<tr>
 <td><code>{{ r.shipment_no }}</code><div><strong>{{ r.customer_name }}</strong></div></td><td>{{ r.confirmed_at | dt }}<div class="muted">{{ r.confirmed_by | txt }}</div></td>
 <td>{% for ln in ls %}<div class="confirm-lot"><strong>{{ ln.item_name }}</strong><div>{{ ln.lot_no }} · {{ ln.location_code }} · {{ ln.qty | num(3) }}</div></div>{% endfor %}</td><td class="num">{{ ls | sum(attribute='qty') | num(3) }}</td>
-<td><a class="btn btn-sm" href="{{ request.url.remove_query_params('review').include_query_params(adjust=r.id, overview='1').replace(fragment='shipment-adjustment') }}">{{ '반품·정정 등록' if fn_allowed.get('F-SHP-023') else '상세 보기' }}</a></td>
+<td><a class="btn btn-sm" href="{{ request.url.remove_query_params('review').include_query_params(adjust=r.id, overview='1').replace(fragment='shipment-adjustment') }}">{{ '반품·정정 등록' if fn_allowed.get('F-SHP-023') else '상세 보기' }}</a>{% if screen_visible('SHP-030') %} <a class="btn btn-sm btn-ghost" href="{{ nav.path_of('SHP-030') }}?no={{ r.shipment_no | urlencode }}&amp;detail={{ r.id }}#shipment-history-detail">출하 이력</a>{% endif %}{% if screen_visible('LOT-020') %} <a class="btn btn-sm btn-ghost" href="{{ nav.path_of('LOT-020') }}?shipment_no={{ r.shipment_no | urlencode }}">역추적</a>{% endif %}</td>
 </tr>{% endfor %}</tbody></table></div>{% else %}{{ ui.empty('조회 조건에 맞는 확정 출하가 없습니다.') }}{% endif %}
 </section>
+{% endif %}
 </div>
+{% call ui.basis() %}출하 후 재판정으로 확정 수량이 바뀌지 않습니다. 반품·정정 내역을 따로 확인하세요. 재판정 후 처리 기준 {{ ui.undecided("D-515") }}{% endcall %}
 {% endblock %}

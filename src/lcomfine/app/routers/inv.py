@@ -18,7 +18,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
 from ...db import conn
-from .. import nav, rbac, templating
+from .. import nav, rbac, templating, trace
 from ..util import audit, http
 from ..lookups import (
     equipments, location_in, locations, lot_by_no, open_work_orders, work_order_in,
@@ -65,7 +65,7 @@ select s.id, s.lot_kind, s.lot_id, coalesce(m.lot_no, p.lot_no) as lot_no,
 
 @router.get(nav.path_of("INV-010"), response_class=HTMLResponse)
 def stock(request: Request, user: rbac.User = rbac.require_screen("INV-010")):
-    f = {k: qs(request, k) for k in ("item", "warehouse", "lot", "status", "kind")}
+    f = {k: qs(request, k) for k in ("item", "warehouse", "lot", "status", "kind", "exact", "request_no")}
     if f["status"] and f["status"] not in (*STATUSES, "할당"):
         raise _bad("상태", f"모르는 상태입니다: {f['status'][:20]}")
     if f["kind"] and f["kind"] not in LOT_KINDS:
@@ -77,7 +77,10 @@ def stock(request: Request, user: rbac.User = rbac.require_screen("INV-010")):
     if f["warehouse"]:
         sql += " and (wh.warehouse_code ilike %s or wh.warehouse_name ilike %s)"
         params += [f"%{f['warehouse']}%"] * 2
-    if f["lot"]:
+    if f["lot"] and f["exact"] == "1":
+        sql += " and coalesce(m.lot_no, p.lot_no) = %s"
+        params.append(f["lot"])
+    elif f["lot"]:
         sql += " and coalesce(m.lot_no, p.lot_no) ilike %s"
         params.append(f"%{f['lot']}%")
     if f["kind"]:
@@ -89,6 +92,13 @@ def stock(request: Request, user: rbac.User = rbac.require_screen("INV-010")):
         sql += " and s.status = %s"
         params.append(f["status"])
     rows = conn.q(sql + " order by s.lot_kind, lot_no, l.location_code", params)
+    for kind, screen in (("원자재", "QC-010"), ("제품", "QC-020")):
+        if not rbac.can(user, screen):
+            continue
+        held = [row for row in rows if row["lot_kind"] == kind and row["status"] == "보류"]
+        judgements = trace.lot_judgements(kind, list({row["lot_id"] for row in held}))
+        for row in held:
+            row["judgement"] = judgements.get(row["lot_id"])
     totals = {"qty": sum((r["qty"] for r in rows), Decimal(0)), "allocated": sum((r["allocated_qty"] for r in rows), Decimal(0)),
               "available": sum((r["available_qty"] for r in rows), Decimal(0))}
     base = nav.path_of("INV-010")
@@ -106,7 +116,19 @@ def stock(request: Request, user: rbac.User = rbac.require_screen("INV-010")):
     return templating.render(request, "inv/stock.html", {"rows": rows, "f": f, "statuses": STATUSES, "kinds": LOT_KINDS,
                                                          "summary": summary, "status_links": status_links, "selected": selected,
                                                          "selection_missing": bool(detail and not selected), "list_url": list_url,
-                                                         "totals": totals}, screen_id="INV-010")
+                                                         "totals": totals, "can_ship": rbac.can(user, "SHP-010", "W")}, screen_id="INV-010")
+
+
+def _stock_sources(word: str, source: str, *, moving: bool) -> list[dict]:
+    """선택한 위치를 검색 결과의 첫 행에 올린 뒤 100행으로 제한한다."""
+    sql = STOCK_SELECT
+    params = []
+    if moving:
+        sql += " and s.qty > s.allocated_qty"
+    if word:
+        sql += " and (coalesce(m.lot_no,p.lot_no) ilike %s or i.item_code ilike %s or i.item_name ilike %s)"
+        params.extend([f"%{word}%"] * 3)
+    return conn.q(sql + " order by (s.id::text = %s) desc, lot_no, s.id limit 100", [*params, source])
 
 
 # ── INV-020 재고 이동 · 분할 ─────────────────────────────────────────────────
@@ -131,23 +153,27 @@ def _split_no(cur, table: str, parent: dict) -> str:
 
 @router.get(nav.path_of("INV-020"), response_class=HTMLResponse)
 def moves(request: Request, user: rbac.User = rbac.require_screen("INV-020")):
-    f = {k: qs(request, k) for k in ("lot", "location")}
+    f = {k: qs(request, k) for k in ("lot", "location", "kind")}
     source_q = qs(request, "source_q")
     can_w = rbac.can(user, "INV-020", "W")
     sql = """select mv.id, mv.move_kind, mv.lot_kind, coalesce(m.lot_no, p.lot_no) as lot_no,
                     coalesce(sm.lot_no, sp.lot_no) as source_lot_no,
                     fl.location_code as from_code, tl.location_code as to_code, mv.from_location_id, mv.to_location_id,
-                    mv.qty, mv.moved_at, mv.note, mv.created_by, mv.ref_table
+                    mv.qty, mv.moved_at, mv.note, mv.created_by, mv.ref_table, dest.id as dest_id
                from stock_move mv
                left join material_lot m on mv.lot_kind = '원자재' and m.id = mv.lot_id
                left join product_lot p on mv.lot_kind = '제품' and p.id = mv.lot_id
                left join material_lot sm on mv.lot_kind = '원자재' and sm.id = mv.source_lot_id
                left join product_lot sp on mv.lot_kind = '제품' and sp.id = mv.source_lot_id
+               left join lot_stock dest on dest.lot_kind = mv.lot_kind and dest.lot_id = mv.lot_id and dest.location_id = mv.to_location_id
                left join location fl on fl.id = mv.from_location_id
                left join location tl on tl.id = mv.to_location_id
               where true"""
     params: list = []
-    if f["lot"]:
+    if f["kind"] and f["lot"]:
+        sql += " and mv.lot_kind = %s and (coalesce(m.lot_no, p.lot_no) = %s or coalesce(sm.lot_no, sp.lot_no) = %s)"
+        params.extend([kind_in(f["kind"]), f["lot"], f["lot"]])
+    elif f["lot"]:
         sql += " and (coalesce(m.lot_no, p.lot_no) ilike %s or coalesce(sm.lot_no, sp.lot_no) ilike %s)"
         params += [f"%{f['lot']}%"] * 2
     if f["location"]:
@@ -158,14 +184,7 @@ def moves(request: Request, user: rbac.User = rbac.require_screen("INV-020")):
     base = nav.path_of("INV-020")
     def link(**extra):
         return base + "?" + urlencode({**filters, **extra})
-    sources = []
-    if can_w:
-        source_sql = STOCK_SELECT + " and s.qty - s.allocated_qty > 0"
-        source_params = []
-        if source_q:
-            source_sql += " and (coalesce(m.lot_no,p.lot_no) ilike %s or i.item_code ilike %s or i.item_name ilike %s)"
-            source_params = [f"%{source_q}%"] * 3
-        sources = conn.q(source_sql + " order by lot_no, s.id limit 100", source_params)
+    sources = _stock_sources(source_q, qs(request, "source"), moving=True) if can_w else []
     selected = next((r for r in sources if str(r["id"]) == qs(request, "source")), None)
     edit = next((r for r in rows if str(r["id"]) == qs(request, "edit") and r["move_kind"] == "이동"), None) if can_w else None
     if edit:
@@ -240,7 +259,9 @@ def create_move(request: Request, lot_kind: str = Form(""), lot_no: str = Form("
             moved_no = lot["lot_no"]
     msg = (f"{lot['lot_no']} 에서 {moved_no} 을(를) 나눠 옮겼습니다" if is_split
            else f"{lot['lot_no']} 을(를) {dst['location_code']} 로 옮겼습니다")
-    resp = http.saved(request, msg, data={"move_id": move_id, "lot_no": moved_no})
+    query = urlencode({"kind": kind, "lot": moved_no, "source_q": moved_no})
+    resp = http.saved(request, msg, back=f"{nav.path_of('INV-020')}?{query}#move-{move_id}",
+                      data={"move_id": move_id, "lot_no": moved_no})
     audit.log_change(request, user, "F-INV-021", f"stock_move:{move_id}",
                      f"{'분할' if is_split else '이동'} {lot['lot_no']}→{moved_no} {src['location_code']}→{dst['location_code']} {q}")
     return resp
@@ -302,7 +323,7 @@ def update_move(request: Request, id: str, from_location_id: str = Form(""), to_
 # ── INV-030 재고 조정 · 실사 ────────────────────────────────────────────────
 @router.get(nav.path_of("INV-030"), response_class=HTMLResponse)
 def adjustments(request: Request, user: rbac.User = rbac.require_screen("INV-030")):
-    f = {k: qs(request, k) for k in ("lot",)}
+    f = {k: qs(request, k) for k in ("lot", "kind")}
     source_q = qs(request, "source_q")
     can_w = rbac.can(user, "INV-030", "W")
     sql = """select a.id, a.lot_kind, coalesce(m.lot_no, p.lot_no) as lot_no, i.item_code, i.item_name,
@@ -314,7 +335,10 @@ def adjustments(request: Request, user: rbac.User = rbac.require_screen("INV-030
                join location l on l.id = a.location_id
               where true"""
     params: list = []
-    if f["lot"]:
+    if f["kind"] and f["lot"]:
+        sql += " and a.lot_kind = %s and coalesce(m.lot_no, p.lot_no) = %s"
+        params.extend([kind_in(f["kind"]), f["lot"]])
+    elif f["lot"]:
         sql += " and coalesce(m.lot_no, p.lot_no) ilike %s"
         params.append(f"%{f['lot']}%")
     rows = conn.q(sql + " order by a.adjusted_at desc, a.id desc limit 500", params)
@@ -322,13 +346,7 @@ def adjustments(request: Request, user: rbac.User = rbac.require_screen("INV-030
     base = nav.path_of("INV-030")
     def link(**extra):
         return base + "?" + urlencode({**filters, **extra})
-    sources = []
-    if can_w:
-        source_sql, source_params = STOCK_SELECT, []
-        if source_q:
-            source_sql += " and (coalesce(m.lot_no,p.lot_no) ilike %s or i.item_code ilike %s or i.item_name ilike %s)"
-            source_params = [f"%{source_q}%"] * 3
-        sources = conn.q(source_sql + " order by lot_no, s.id limit 100", source_params)
+    sources = _stock_sources(source_q, qs(request, "source"), moving=False) if can_w else []
     selected = next((r for r in sources if str(r["id"]) == qs(request, "source")), None)
     detail = next((r for r in rows if str(r["id"]) == qs(request, "detail")), None)
     for row in sources:
@@ -364,7 +382,9 @@ def create_adjustment(request: Request, lot_kind: str = Form(""), lot_no: str = 
         adj = cur.fetchone()
         cur.execute("update lot_stock set qty = %s, updated_at = now(), updated_by = %s where id = %s",
                     (actual, user.login_id, row["id"]))
+    query = urlencode({"kind": kind, "lot": lot["lot_no"], "source_q": lot["lot_no"], "detail": adj["id"]})
     resp = http.saved(request, f"{lot['lot_no']} 재고를 {actual} 로 조정했습니다 (차이 {adj['diff_qty']})",
+                      back=f"{nav.path_of('INV-030')}?{query}#adjustment-detail",
                       data={"adjust_id": adj["id"], "diff_qty": str(adj["diff_qty"])})
     audit.log_change(request, user, "F-INV-031", f"stock_adjust:{adj['id']}",
                      f"{lot['lot_no']} {row['qty']}→{actual} 사유 {why}")

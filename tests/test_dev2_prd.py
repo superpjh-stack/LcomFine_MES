@@ -58,7 +58,9 @@ def test_status(world, pr):
     world.daily(pr, 33)
     world.daily(pr, 7, day="2026-10-21")
     r = pr.get("/prd/status", params={"from": "2026-10-20", "to": "2026-10-21", "item": world.p + "FG"}, headers=H)
-    assert r.status_code == 200 and r.text.count(world.wo_no) == 2 and "양품 합" in r.text
+    assert r.status_code == 200 and r.text.count(f"지시 {world.wo_no} ·") == 2 and "양품 합" in r.text
+    for day in ("2026-10-20", "2026-10-21"):
+        assert f"/prd/loss-rate?wo={world.wo_no}&amp;from={day}&amp;to={day}" in r.text
 
 
 @pytest.mark.fn("F-PRD-041")
@@ -122,7 +124,7 @@ def test_ins_status(world, pr):
     _ins(world, pr)
     _ins(world, pr, "2026-10-21")
     r = pr.get("/ins/status", params={"from": "2026-10-20", "item": world.p + "FG"}, headers=H)
-    assert r.status_code == 200 and r.text.count(world.wo_no) == 2
+    assert r.status_code == 200 and r.text.count(f"지시 {world.wo_no} ·") == 2
 
 
 @pytest.mark.fn("F-INS-041")

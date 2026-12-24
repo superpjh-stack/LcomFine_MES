@@ -55,7 +55,7 @@
       <tbody>
       {% for r in data.tables.rows %}
       <tr data-request="{{ r.request_no }}">
-        <td><code>{{ r.request_no }}</code></td><td>{{ r.customer_name }}</td><td>{{ r.item_name }}</td>
+        <td>{% if screen_visible('TRK-010') %}<a href="{{ nav.path_of('TRK-010') }}?request={{ r.request_no | urlencode }}" title="이 의뢰의 주문 진행 보기"><code>{{ r.request_no }}</code></a>{% else %}<code>{{ r.request_no }}</code>{% endif %}</td><td>{{ r.customer_name }}</td><td>{{ r.item_name }}</td>
         <td>{{ r.request_date | dt }}</td><td>{{ r.ordered_on | dt("%Y-%m-%d", "미수집") }}</td><td>{{ r.produced_on | dt("%Y-%m-%d", "미수집") }}</td>
         <td>{{ r.received_on | dt("%Y-%m-%d", "미수집") }}</td><td>{{ r.shipped_on | dt("%Y-%m-%d", "미수집") }}</td>
         {% for s in data.tables.stages %}<td class="num">{{ r.days[s.stage] | num(0, "미수집") }}</td>{% endfor %}
@@ -66,7 +66,7 @@
     </table></div>
     {% else %}{{ ui.empty() }}{% endif %}
   </details>
-  {{ d.table("collection_by_customer", "거래처·월별 수금", [("ym", "월", none), ("customer_code", "거래처 코드", none), ("customer_name", "거래처", none), ("shipments", "출하 건", 0), ("shipped_qty", "출하 수량", 3), ("sales_amount", "매출", 0), ("collected_amount", "수금", 0)], data.tables.collection_by_customer) }}
+  {{ d.table("collection_by_customer", "거래처·월별 수금", [("ym", "월", none), ("customer_code", "거래처 코드", none), ("customer_name", "거래처", none), ("shipments", "출하 건", 0), ("shipped_qty", "출하 수량", 3), ("sales_amount", "매출", 0), ("collected_amount", "수금", 0)], data.tables.collection_by_customer, links={"customer_name": ("COL-050", "customer", "customer_id")}) }}
   {% endif %}
   </div>
 </details>

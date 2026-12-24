@@ -21,7 +21,10 @@
 {% if done %}
 <section class="panel receipt-done">
   <strong>저장했습니다</strong> <span class="muted">{{ done.item_name }} · 검사 {{ u.q(done.inspected_qty) }} · 불량 {{ u.q(done.defect_qty) }}</span>
-  <span class="item-actions"><a class="btn btn-primary" href="{{ path }}?date={{ f.date }}">다음 작업 입력</a></span>
+  <span class="item-actions"><a class="btn btn-primary" href="{{ path }}?date={{ f.date }}">다음 작업 입력</a>
+  {% if screen_visible("INS-030") %}<a class="btn" href="{{ nav.path_of('INS-030') }}?wo={{ done.work_order_no | urlencode }}&amp;from={{ done.work_date }}&amp;to={{ done.work_date }}">이 지시의 당일 검사 현황</a>{% endif %}
+  {% if screen_visible("MAT-030") %}<a class="btn" href="{{ nav.path_of('MAT-030') }}?wo={{ done.work_order_no | urlencode }}">제품 입고</a>{% endif %}
+  {% if screen_visible("PRD-030") %}<a class="btn" href="{{ nav.path_of('PRD-030') }}?wo={{ done.work_order_no | urlencode }}">이 지시의 생산일보</a>{% endif %}</span>
 </section>
 {% endif %}
 
@@ -29,6 +32,7 @@
 <section class="panel issue-order" id="daily-form">
   <h2>{{ '등록된 검사일보 수정' if existing else '검사 결과 입력' }} <a class="btn btn-sm" href="{{ path }}?date={{ f.date }}">다른 작업 고르기</a></h2>
   <p class="item-cell">{{ order_head(selected) }}</p>
+  {% if screen_visible("PRD-030") %}<p class="row-next"><a class="btn btn-sm" href="{{ nav.path_of('PRD-030') }}?wo={{ selected.work_order_no | urlencode }}">이 지시의 생산일보</a></p>{% endif %}
   <dl class="product-qty">
     <div><dt>지시 수량</dt><dd>{{ u.q(selected.qty) }}</dd></div>
     <div><dt>생산 양품 누계</dt><dd>{{ u.q(selected.good_total) }}{% if selected.day_good is not none %} <small class="muted">이 날 {{ u.q(selected.day_good) }}</small>{% endif %}</dd></div>
@@ -49,18 +53,20 @@
   <form method="post" id="ins-daily-form" data-unsaved-guard action="{{ path }}{{ '/' ~ existing.id if existing else '' }}">
     {% if not existing %}<input type="hidden" name="work_order_id" value="{{ selected.id }}"><input type="hidden" name="work_date" value="{{ f.date }}">
     {% else %}<p class="muted">{{ f.date }} 검사일보가 이미 있어 그 값을 불러왔습니다. 그날 전체 수량으로 고칩니다.</p>{% endif %}
+    <div class="prd-check"><strong>{{ f.date }} · {{ selected.item_name }}</strong>지시 {{ selected.work_order_no }} · {{ "기존 일보 수정" if existing else "새 일보 등록" }}</div>
     <div class="focus-quantities">
       <label class="field"><span>검사 수량 <b aria-hidden="true">*</b></span><input name="inspected_qty" inputmode="decimal" autocomplete="off" required value="{{ u.q(existing.inspected_qty) | replace(',', '') if existing else '' }}"></label>
       <label class="field"><span>불량 수량 <small class="muted">유형별 합 자동</small></span><input name="defect_qty" inputmode="decimal" autocomplete="off" value="{{ u.q(existing.defect_qty) | replace(',', '') if existing else '' }}"></label>
     </div>
     {% if defect_types %}
-    <fieldset class="ins-defects"><legend>불량유형별 수량 <small class="muted">있는 것만 적습니다</small></legend>
+    <fieldset class="ins-defects"><legend>불량유형별 수량 <small class="muted">유형별로 입력하면 불량 합계가 자동으로 바뀝니다</small></legend>
       {% for d in defect_types %}
       <input type="hidden" name="defect_code" value="{{ d.code }}">
       <label class="field"><span>{{ d.code_name }}</span><input name="defect_code_qty" inputmode="decimal" autocomplete="off" value="{{ existing.defects.get(d.code, '') if existing else '' }}"></label>
       {% endfor %}
     </fieldset>
     {% endif %}
+    <p class="prd-review" role="status" data-ins-review data-before="{{ selected.insp_total - (existing.inspected_qty if existing else 0) }}" data-good="{{ selected.good_total }}">검사 수량을 입력하면 남은 검사 수량을 확인할 수 있습니다.</p>
     <div class="form-grid"><label class="field field--wide"><span>비고</span><input name="note" value="{{ existing.note or '' if existing else '' }}"></label></div>
     <div class="actions"><button type="submit" class="btn btn-primary">{{ '검사일보 수정 저장' if existing else '검사일보 등록' }}</button></div>
   </form>

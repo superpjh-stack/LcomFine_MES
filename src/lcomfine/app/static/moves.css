@@ -4,3 +4,6 @@
 .moves-workspace .incoming-inputs select { width:100%; }
 .moves-note { max-width:240px; white-space:normal; overflow-wrap:anywhere; }
 .moves-workspace #move-form,.moves-workspace #move-edit { scroll-margin-top:110px; }
+
+.moves-workspace tr:target, .moves-workspace #move-history { scroll-margin-top:110px; }
+.moves-workspace tr:target > td { background:var(--brand-soft); }

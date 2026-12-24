@@ -21,7 +21,8 @@
   <div class="order-next">
     <h3>이 주문의 다음 업무</h3>
     {% if can_edit_request %}<a class="btn" href="{{ nav.path_of('WO-010') }}?edit={{ detail.id }}">생산의뢰 확인·수정</a>{% endif %}
-    {% if can_create_shipment and not detail.done and detail.status != '취소' %}<a class="btn btn-primary" href="{{ nav.path_of('SHP-010') }}?request_no={{ detail.request_no | urlencode }}">출하 가능 물량 확인</a>{% endif %}
+    {% if can_create_shipment and not detail.done and detail.status != '취소' %}<a class="btn btn-primary" href="{{ nav.path_of('SHP-010') }}?request_no={{ detail.request_no | urlencode }}#ship-form">출하 지시 작성</a>{% endif %}
+    {% if can_design and detail.status != '취소' %}<a class="btn btn-primary" href="{{ nav.path_of('STD-040') }}?item={{ detail.item_id }}">이 제품 시안</a>{% if screen_visible('STD-030') %}<a class="btn" href="{{ nav.path_of('STD-030') }}?item={{ detail.item_id }}">이 제품 판</a>{% endif %}{% endif %}
     {% if screen_visible('TRK-030') %}<a class="btn" href="{{ nav.path_of('TRK-030') }}?customer={{ detail.customer_id }}">거래처 종합 보기</a>{% endif %}
   </div>
   <details class="order-evidence"><summary>지시별 수량 근거 · {{ orders_of | length }}건</summary>

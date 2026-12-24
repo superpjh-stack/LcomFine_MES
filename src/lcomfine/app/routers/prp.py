@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -53,6 +53,20 @@ def _period(date_from: str | None, date_to: str | None) -> tuple[date, date]:
 def _render(request: Request, tpl: str, ctx: dict, screen_id: str, error: HTTPException | None = None) -> HTMLResponse:
     if error is not None:
         ctx["notice"] = {"message": error.detail.get("message"), "fields": error.detail.get("fields") or []}
+    else:
+        if screen_id == "PRP-010":
+            start, next_month = ctx["data"]["period"]
+            end = next_month - timedelta(days=1)
+        else:
+            start = date.fromisoformat(ctx["form"]["date_from"])
+            end = date.fromisoformat(ctx["form"]["date_to"])
+        span = {"date_from": start.isoformat(), "date_to": end.isoformat()}
+        tabs = {"PRP-020": span, "PRP-030": span}
+        if 2000 <= end.year <= 2100:
+            tabs["PRP-010"] = {"year": end.year, "month": end.month}
+        if screen_id == "PRP-030" and ctx["form"]["customer"]:
+            tabs["PRP-030"] = {**span, "customer": ctx["form"]["customer"]}
+        ctx.update(tab_queries=tabs, report_start=start, report_end=end)
     return templating.render(request, tpl, ctx, screen_id=screen_id, status_code=422 if error is not None else 200)
 
 

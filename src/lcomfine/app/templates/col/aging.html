@@ -29,20 +29,34 @@
 </section>
 {% endcall %}
 {% if data.over90 %}
-<section class="panel">
-  <h2>90일 초과 거래처 <small class="muted">{{ data.over90 | length }}곳</small></h2>
-  <ul>{% for r in data.over90 %}<li>{{ r.customer_code }} · {{ r.customer_name }} — <span class="num">{{ r.cells[data.buckets[-1]].net | num }}</span></li>{% endfor %}</ul>
+<section class="panel panel--grid" data-table="over90">
+  <h2>90일 초과 거래처 <small class="muted">{{ data.over90 | length }}곳 · 먼저 확인할 곳</small></h2>
+  <div class="grid-wrap"><table class="grid">
+    <thead><tr><th>거래처</th><th class="num">{{ data.buckets[-1] }}</th><th class="num">미수 합</th><th>다음 확인</th></tr></thead>
+    <tbody>
+    {% for r in data.over90 | sort(attribute="total_net", reverse=true) %}
+    <tr data-customer="{{ r.customer_id }}">
+      <td>{{ r.customer_code }} · {{ r.customer_name }}</td>
+      <td class="num"><strong>{{ r.cells[data.buckets[-1]].net | num }}</strong></td><td class="num">{{ r.total_net | num }}</td>
+      <td class="row-next">{% if screen_visible('COL-040') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-040') }}?customer={{ r.customer_id }}&amp;date_from={{ year_from }}&amp;date_to={{ form.asof }}" title="{{ year_from }} ~ {{ form.asof }} 수금 내역">수금 내역</a>{% endif %}
+        {% if screen_visible('COL-070') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-070') }}?customer={{ r.customer_id }}">출하 대비 수금</a>{% endif %}
+        {% if screen_visible('TRK-030') %}<a class="btn btn-sm" href="{{ nav.path_of('TRK-030') }}?customer={{ r.customer_id }}">거래처 종합</a>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
 </section>
 {% endif %}
 <section class="panel panel--grid">
   <h2>거래처별 구간 금액 <small class="muted">{{ data.rows | length }}곳</small></h2>
+  {{ c.picked_note(picked, picked_missing, "기준일까지 반영된 매출 · 수금 행이 없거나 ERP 거래처 코드가 연결되지 않았습니다.") }}
   {% if data.rows %}
   <div class="grid-wrap grid-wrap--tall"><table class="grid">
     <thead><tr><th>거래처</th>{% for b in data.buckets %}<th class="num">{{ b }}</th>{% endfor %}<th class="num">합</th></tr></thead>
     <tbody>
     {% for r in data.rows %}
-    <tr data-customer="{{ r.customer_id }}"{% if not data.undecided and r.cells[data.buckets[-1]].net > 0 %} data-over90="1"{% endif %}>
-      <td>{{ r.customer_code }} · {{ r.customer_name }}</td>
+    <tr data-customer="{{ r.customer_id }}"{% if not data.undecided and r.cells[data.buckets[-1]].net > 0 %} data-over90="1"{% endif %}{% if picked == r.customer_id %} class="is-selected"{% endif %} id="cust-{{ r.customer_id }}">
+      <td>{% if screen_visible('COL-050') %}<a href="{{ nav.path_of('COL-050') }}?customer={{ r.customer_id }}&amp;asof={{ form.asof }}#cust-{{ r.customer_id }}" title="거래처별 미수에서 보기">{{ r.customer_code }} · {{ r.customer_name }}</a>{% else %}{{ r.customer_code }} · {{ r.customer_name }}{% endif %}</td>
       {% for b in data.buckets %}<td class="num">{% if data.undecided %}{{ ui.undecided(data.undecided) }}{% else %}{{ r.cells[b].net | num }}{% endif %}</td>{% endfor %}
       <td class="num">{% if data.undecided %}{{ ui.undecided(data.undecided) }}{% else %}<strong>{{ r.total_net | num }}</strong>{% endif %}</td>
     </tr>

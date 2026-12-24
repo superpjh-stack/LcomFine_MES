@@ -47,3 +47,43 @@ def test_allocation_excluded_and_same_location_split(world, pr, sh):
     readonly = sh.get('/inv/moves', params={'source': sid})
     assert 'data-move-create' not in readonly.text
     assert sh.post('/inv/moves', data={**base, 'qty': '5', 'split': '1'}).status_code == 403
+
+
+def test_stock_split_count_and_history(world, pr, sh):
+    from urllib.parse import parse_qs, urlsplit
+
+    def links(page):
+        return [a['href'] for a in Links(page.text).links if 'href' in a]
+
+    lot, = world.receive(pr, 40)
+    world.pass_incoming(pr, lot)
+    stock = pr.get('/inv/stock', params={'lot': lot})
+    detail = next(url for url in links(stock) if '#stock-detail' in url)
+    assert '이동·분할' not in sh.get(detail).text
+    actions = links(pr.get(detail))
+    assert '/lot/forward?lot_no=' + lot in actions
+    move = next(url for url in actions if url.endswith('#move-form'))
+    assert f'name="from_location_id" value="{world.loc1}"' in pr.get(move).text
+    html = {'accept': 'text/html'}
+    saved = pr.post('/inv/moves', data={'lot_kind': '원자재', 'lot_no': lot, 'from_location_id': world.loc1,
+                    'to_location_id': world.loc2, 'qty': '10', 'split': '1'}, headers=html, follow_redirects=False)
+    assert saved.status_code == 303
+    target = saved.headers['location']
+    child = parse_qs(urlsplit(target).query)['lot'][0]
+    assert child != lot
+    moved = pr.get(target)
+    assert f'id="{urlsplit(target).fragment}"' in moved.text and f'원 LOT {lot}' in moved.text
+    dest = next(url for url in links(moved) if url.endswith('#stock-detail'))
+    assert 'data-available>10<' in pr.get(dest).text
+    count = next(url for url in links(moved) if url.endswith('#adj-form'))
+    form = pr.get(count).text
+    assert f'name="location_id" value="{world.loc2}"' in form and f'name="lot_no" value="{child}"' in form
+    saved = pr.post('/inv/adjustments', data={'lot_kind': '원자재', 'lot_no': child, 'location_id': world.loc2,
+                    'actual_qty': '9', 'reason': '실물 수량 확인'}, headers=html, follow_redirects=False)
+    assert saved.status_code == 303 and saved.headers['location'].endswith('#adjustment-detail')
+    history = pr.get(saved.headers['location'])
+    assert '감소 -1' in history.text and '실물 수량 확인' in history.text
+    back = next(url for url in links(history) if url.endswith('#move-history'))
+    assert f'원 LOT {lot}' in pr.get(back).text
+    assert 'data-available>9<' in pr.get(dest).text
+    assert world.stock('원자재', lot)[0]['qty'] == 30

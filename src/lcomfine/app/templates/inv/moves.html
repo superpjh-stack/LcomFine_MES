@@ -48,10 +48,17 @@
 <form class="filters" method="get" role="search" aria-label="이동 내역 조회 조건">
 {% if source_q %}<input type="hidden" name="source_q" value="{{ source_q }}">{% endif %}
 <label class="field field--grow"><span>내역 LOT 검색</span><input type="search" name="lot" value="{{ f.lot }}" placeholder="LOT 또는 분할 전 원 LOT"></label><label class="field field--grow"><span>출발·도착 위치 검색</span><input type="search" name="location" value="{{ f.location }}" placeholder="위치 코드 전체 또는 일부"></label><div class="filters__go"><button class="btn btn-primary">내역 조회</button><a class="btn btn-ghost" href="{{ nav.path_of('INV-020') }}">조회 조건 풀기</a></div></form>
-<section class="panel panel--grid"><h2>이동 내역 <small class="muted">{{ rows | length }}건 · 최신 500건 이내</small></h2>
+<section class="panel panel--grid"><h2 id="move-history">이동 내역 <small class="muted">{{ rows | length }}건 · 최신 500건 이내</small></h2>
 {% if not rows %}{{ ui.empty('조회 조건에 맞는 이동 내역이 없습니다.') }}{% else %}
 <div class="grid-wrap grid-wrap--tall"><table class="grid"><thead><tr><th>일시 / 등록자</th><th>이력 구분</th><th>LOT / 원 LOT</th><th>출발 → 도착</th><th class="num">수량</th><th>비고</th>{% if can_w %}<th>작업</th>{% endif %}</tr></thead><tbody>
-{% for r in rows %}<tr><td>{{ r.moved_at | dt }}<div class="muted">{{ r.created_by | txt }}</div></td><td>{{ ui.chip(r.move_kind) }}<div class="muted">{{ r.lot_kind }}</div></td><td><code>{{ r.lot_no }}</code>{% if r.source_lot_no %}<div class="muted">원 LOT {{ r.source_lot_no }}</div>{% endif %}</td><td>{{ r.from_code | txt }} <span aria-label="에서">→</span> {{ r.to_code | txt }}</td><td class="num"><strong>{{ u.q(r.qty) }}</strong></td><td class="moves-note">{{ r.note | txt }}</td>{% if can_w %}<td>{% if r.move_kind == '이동' %}<a class="btn btn-sm" href="{{ r.edit_url }}" aria-label="{{ r.lot_no }} {{ r.moved_at | dt }} 이동 수정">수정</a>{% else %}<span class="muted">수정 대상 아님</span>{% endif %}</td>{% endif %}</tr>{% endfor %}
+{% for r in rows %}<tr id="move-{{ r.id }}"><td>{{ r.moved_at | dt }}<div class="muted">{{ r.created_by | txt }}</div></td><td>{{ ui.chip(r.move_kind) }}<div class="muted">{{ r.lot_kind }}</div></td><td>
+{% if screen_visible("INV-010") and r.lot_no %}
+<a href="{{ nav.path_of('INV-010') }}?{{ dict(kind=r.lot_kind, lot=r.lot_no, exact=1) | urlencode }}{% if r.dest_id %}&amp;detail={{ r.dest_id }}#stock-detail{% endif %}" aria-label="{{ r.lot_no }} 현재 재고"><code>{{ r.lot_no }}</code></a>
+{% if r.source_lot_no %}<div><a href="{{ nav.path_of('INV-010') }}?{{ dict(kind=r.lot_kind, lot=r.source_lot_no, exact=1) | urlencode }}">원 LOT {{ r.source_lot_no }}</a></div>{% endif %}
+{% else %}<code>{{ r.lot_no }}</code>{% if r.source_lot_no %}<div>원 LOT {{ r.source_lot_no }}</div>{% endif %}{% endif %}
+</td><td>{{ r.from_code | txt }} <span aria-label="에서">→</span> {{ r.to_code | txt }}</td><td class="num"><strong>{{ u.q(r.qty) }}</strong></td><td class="moves-note">{{ r.note | txt }}</td>{% if can_w %}<td>{% if r.dest_id and r.move_kind in ("이동", "분할") and screen_visible("INV-030") %}
+<a class="btn btn-sm" href="{{ nav.path_of('INV-030') }}?{{ dict(kind=r.lot_kind, lot=r.lot_no, source_q=r.lot_no, source=r.dest_id) | urlencode }}#adj-form">도착 위치 실사</a>
+{% endif %}{% if r.move_kind == '이동' %}<a class="btn btn-sm" href="{{ r.edit_url }}" aria-label="{{ r.lot_no }} {{ r.moved_at | dt }} 이동 수정">수정</a>{% else %}<span class="muted">{{ "분할 기록" if r.move_kind == "분할" else "수정 대상 아님" }}</span>{% endif %}</td>{% endif %}</tr>{% endfor %}
 </tbody></table></div>{% endif %}</section>
 </div>
 {% endblock %}

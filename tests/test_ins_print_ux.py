@@ -14,6 +14,7 @@ def test_ins_print_types_totals_and_near(world, pr):  # noqa: F811
     page = pr.get(URL, params={"date": "2026-10-20"}, headers=HTML).text
     assert page.count('class="sheet print-sheet prd-sheet ins-sheet"') == 1 and "data-print" in page
     assert "불량유형별" in page and "불량유형 1 (예시)" in page and ">3<" in page and ">5<" in page
+    assert "/ins/status?from=2026-10-20&amp;to=2026-10-20" in page
     assert "2026-10-19" in page and "2026-10-21" in page
     empty = pr.get(URL, params={"date": "2026-10-23"}, headers=HTML).text
     assert "미수집" in empty and "가까운 날" in empty and "2026-10-20" in empty

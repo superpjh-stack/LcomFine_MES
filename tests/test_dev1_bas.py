@@ -177,3 +177,14 @@ def test_warehouse_list(p):
     r = client("pr").get("/bas/warehouses")
     assert client("sh").get("/bas/warehouses").status_code == 403
     assert r.status_code == 200 and p + "W" in r.text
+
+
+@pytest.mark.fn("F-BAS-034")
+def test_warehouse_locations_filter(p):
+    a, b = _wh(p, "WA"), _wh(p, "WB")
+    for wid, name in [(a, "rack-a"), (b, "rack-b")]:
+        conn.x("insert into location (warehouse_id, location_code, location_name) values (%s,%s,%s)", (wid, p + name, name))
+    page = client("pr").get("/bas/warehouses", params={"warehouse": a})
+    assert page.status_code == 200
+    assert p + "rack-a" in page.text and p + "rack-b" not in page.text
+    assert f'value="{a}" selected' in page.text

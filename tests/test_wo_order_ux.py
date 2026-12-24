@@ -22,7 +22,7 @@ def p():
 
 
 def _field(page, name):
-    return html.unescape(re.search(rf'<input[^>]*name="{name}" value="([^"]*)"', page).group(1))
+    return html.unescape(re.search(rf'<input[^>]*name="{name}"[^>]* value="([^"]*)"', page).group(1))
 
 
 @pytest.mark.fn("F-WO-021", "F-WO-023")
@@ -97,3 +97,17 @@ def test_filters_and_print(p):
     assert "data-print" in page and "취소된 지시서" not in page
     conn.x("update work_order set status = '취소' where id = %s", (ids["L"]["id"],))
     assert "취소된 지시서" in c.get(f"{URL}/{ids['L']['id']}/print").text and late not in get(due="late")
+
+
+@pytest.mark.fn("F-HOME-011", "F-WO-023")
+def test_home_confirmed_picker(p):
+    it, cu, c = make_item(p), make_customer(p), client("pr")
+    args = dict(customer_id=cu["id"], item_id=it["id"])
+    ready = make_request(p, **args, status="확정")
+    pending = make_request(p + "B", **args)
+    url = URL + "?edit=new&confirmed=1"
+    assert url + "#order-form" in html.unescape(c.get("/").text)
+    page = c.get(url, params={"edit": "new", "confirmed": "1", "pq": p}).text
+    assert "남은 지시 수량" in page and 'name="confirmed"' in page
+    assert f"?request_no={ready['request_no']}#order-form" in page
+    assert f"?request_no={pending['request_no']}#order-form" not in page

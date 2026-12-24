@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set has_workflow = true %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
 {% import "inv/_ui.html" as u %}
@@ -24,6 +25,7 @@
 {% call ui.screen_head(screen.name) %}
   {% if can_new and not edit and not new and not picking %}<a class="btn btn-primary" href="{{ path }}?edit=new#req-form">＋ 의뢰 등록</a>{% endif %}
 {% endcall %}
+{% include "wo/_steps.html" %}
 
 {% if edit %}
 {% set ed_opts = [] %}{% for s in editable_statuses %}{% set _ = ed_opts.append((s, s)) %}{% endfor %}
@@ -95,21 +97,37 @@
   <h2>의뢰 목록 <small class="muted">{% if picked_customer %}{{ picked_customer.customer_name }} · {% endif %}{{ rows | length | num }}건{% if rows | length == 1000 %}(최대 1,000건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
   {% if rows %}
   <div class="grid-wrap"><table class="grid item-grid">
-    <thead><tr><th>제품 · 거래처</th><th class="num">수량</th><th>납기</th><th>진행</th><th>관리</th></tr></thead>
+    <thead><tr><th>제품 · 거래처</th><th class="num">수량</th><th>납기</th><th>진행</th><th>다음 할 일</th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr class="{{ 'is-selected' if edit and edit.id == r.id }}{{ ' dim' if r.status == '취소' }}">
       <td class="item-cell"><strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}</small><small class="muted">의뢰 {{ r.request_no }} · {{ r.request_date | dt }} · {{ r.item_code }}</small></td>
-      <td class="num">{{ u.q(r.qty) }}</td>
+      <td class="num changed-cell">{{ u.q(r.qty) }}
+        {% if r.order_count and r.status != "취소" %}
+        {% set left = r.qty - r.ordered_qty %}
+        <small class="{{ 'wo-attention' if left else 'muted' }}">{% if left > 0 %}미지시 {{ u.q(left) }}{% elif left < 0 %}초과 지시 {{ u.q(-left) }}{% else %}전량 지시{% endif %}</small>
+        {% endif %}</td>
       <td class="changed-cell">{{ r.due_date | dt }} <small>{% if r.status == "취소" %}{% elif r.shipped_qty >= r.qty %}{{ ui.chip("출하완료") }}{% else %}{{ ui.due_chip(r.d_day) }}{% endif %}</small></td>
       <td class="changed-cell">{{ ui.chip(r.status) }} <small class="muted">지시 {{ r.order_count | num }}건{% if r.shipped_qty %} · 출하 {{ u.q(r.shipped_qty) }}{% endif %}</small></td>
       <td><span class="item-actions req-actions">
+        {# 그 의뢰의 다음 할 일만 앞에 — 나머지(수정 · 다시 의뢰 · 취소)는 「더보기」 안에 #}
         {% if r.status == "확인대기" and can_edit and not r.order_count %}{{ change_btn(r, "확정", "확정", "btn-primary", "「" ~ r.item_name ~ "」 의뢰를 확정할까요? 단가와 납기를 확인했는지 봐 주세요.") }}{% endif %}
         {% if can_order and r.status in ("확인대기", "확정", "지시완료") %}<a class="btn btn-sm{{ ' btn-primary' if r.status == '확정' }}" href="{{ nav.path_of('WO-020') }}?request_no={{ r.request_no | urlencode }}">{{ "추가 지시" if r.order_count else "지시서 작성" }}</a>{% endif %}
+        {% if can_ship and r.status in ("확정", "지시완료") and r.shipped_qty < r.qty %}<a class="btn btn-sm{{ ' btn-primary' if r.status == '지시완료' and not can_order }}" href="{{ nav.path_of('SHP-010') }}?request_no={{ r.request_no | urlencode }}#ship-form" aria-label="{{ r.item_name }} 출하 지시">출하 지시</a>{% endif %}
+        {% if can_design and r.status != "취소" %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of('STD-040') }}?item={{ r.item_id }}" aria-label="{{ r.item_name }} 시안">시안</a>{% if screen_visible('STD-030') %}<a class="btn btn-sm" href="{{ nav.path_of('STD-030') }}?item={{ r.item_id }}" aria-label="{{ r.item_name }} 판">판</a>{% endif %}{% endif %}
         {% if can_track %}<a class="btn btn-sm" href="{{ nav.path_of('TRK-010') }}?request={{ r.request_no | urlencode }}">진행 보기</a>{% endif %}
-        {% if can_edit %}{{ act("수정", r.id, r.item_name) }}{% endif %}
-        {% if can_new and r.item_use == "Y" %}{{ act("다시 의뢰", "copy:" ~ r.id, r.item_name) }}{% endif %}
-        {% if can_edit and r.status in ("확인대기", "확정") and not r.order_count %}{{ change_btn(r, "의뢰 취소", "취소", "", "「" ~ r.item_name ~ "」 의뢰를 취소할까요? 기록은 남고, 수정에서 상태를 되돌릴 수 있습니다.") }}{% endif %}
+        {% set can_copy = can_new and r.item_use == "Y" %}
+        {% set can_cancel = can_edit and r.status in ("확인대기", "확정") and not r.order_count %}
+        {% if can_edit or can_copy %}
+        <details class="row-more">
+          <summary class="btn btn-sm btn-ghost" aria-label="{{ r.item_name }} 다른 작업">더보기</summary>
+          <div class="row-more__menu">
+            {% if can_edit %}{{ act("수정", r.id, r.item_name) }}{% endif %}
+            {% if can_copy %}{{ act("다시 의뢰", "copy:" ~ r.id, r.item_name) }}{% endif %}
+            {% if can_cancel %}{{ change_btn(r, "의뢰 취소", "취소", "btn-danger", "「" ~ r.item_name ~ "」 의뢰를 취소할까요? 기록은 남고, 수정에서 상태를 되돌릴 수 있습니다.") }}{% endif %}
+          </div>
+        </details>
+        {% endif %}
       </span></td>
     </tr>
     {% endfor %}

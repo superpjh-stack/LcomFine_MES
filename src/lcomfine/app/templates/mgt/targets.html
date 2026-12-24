@@ -66,5 +66,11 @@
 {% if r.status == '사용' %}{{ f.del_btn('/mgt/targets/' ~ r.id ~ '/delete','F-MGT-013',label='중지',confirm='이 목표의 사용을 중지할까요? 기존 값과 버전은 보존됩니다.') }}{% endif %}
 </td></tr>{% endfor %}</tbody></table></div>{% else %}{{ ui.empty('조회 조건에 맞는 목표가 없습니다. 검색 조건을 초기화하거나 새 목표를 등록하세요.') }}{% endif %}
 </section>
+<nav class="next-steps" data-next-steps aria-label="경영목표 다음 단계">
+  <span class="next-steps__label">목표를 정한 뒤</span>
+  {% if screen_visible('RPT-080') %}<a class="btn btn-sm" href="{{ nav.path_of('RPT-080') }}">경영 요약에서 결과 보기</a>{% endif %}
+  {% if screen_visible('MGT-020') %}<a class="btn btn-sm" href="{{ nav.path_of('MGT-020') }}">경보기준 — 이탈 조건 정하기</a>{% endif %}
+  {% if screen_visible('MGT-030') %}<a class="btn btn-sm" href="{{ nav.path_of('MGT-030') }}">위험·조치</a>{% endif %}
+</nav>
 </div>
 {% endblock %}

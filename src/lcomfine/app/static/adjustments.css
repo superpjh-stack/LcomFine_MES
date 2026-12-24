@@ -9,3 +9,5 @@
 .adj-reason-preview { max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .adj-diff { font-weight:600; white-space:nowrap; }
 @media(max-width:700px) { .adj-comparison { grid-template-columns:1fr; } }
+
+.adj-workspace #adjustment-history { scroll-margin-top:110px; }

@@ -23,3 +23,29 @@ def test_status_periods_equipment_and_search(world, pr):  # noqa: F811
     assert "최근 3개월" in _get(pr).text
     for bad in ({"period": "1y"}, {"from": "2026-10-21", "to": "2026-10-20"}):
         assert _get(pr, **bad).status_code == 422, bad
+
+
+@pytest.mark.fn("F-WO-032", "F-WO-041", "F-PRD-031", "F-PRD-013")
+def test_sequence_status_daily_round_trip(world, pr):  # noqa: F811
+    import html
+
+    first = world.daily(pr, 30, day="2025-01-02")
+    second = world.daily(pr, 12, eq="EQ02")
+    world.daily(pr, 60, wo_id=world.wo2)
+    seq = f"/wo/sequence?eq=EQ01#wo-{world.wo}"
+    stage = f"/wo/status?wo={world.wo_no}"
+    detail = f"{URL}?wo={world.wo_no}&period=all"
+    assert stage in pr.get(seq, headers=HTML).text
+    page = html.unescape(pr.get(stage, headers=HTML).text)
+    assert seq in page and detail in page and world.wo2_no not in page
+    assert "양품 목표 잔량 58" in page and "출하 잔량 100" in page
+    page = html.unescape(pr.get(detail, headers=HTML).text)
+    assert stage in page and ">42<" in page and world.wo2_no not in page
+    assert f"/prd/daily?edit={first}#daily-form" in page
+    assert f"wo={world.wo_no}&equipment=EQ02" in page
+    filtered = pr.get(detail + "&equipment=EQ02", headers=HTML).text
+    assert f"/prd/daily?edit={first}#daily-form" not in filtered
+    link = f"/prd/daily?edit={second}#daily-form"
+    assert link in filtered and ">12<" in filtered
+    assert f'action="/prd/daily/{second}"' in pr.get(link, headers=HTML).text
+    assert world.wo_no not in _get(pr, wo=world.p, period="all").text

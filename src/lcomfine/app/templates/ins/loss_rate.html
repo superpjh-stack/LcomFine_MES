@@ -2,7 +2,7 @@
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
 {% set path = nav.path_of('INS-040') %}
-{% set base = {} %}{% for k in ("period", "from", "to", "wo", "q", "state", "sort") if f[k] %}{% set _ = base.update({k: f[k]}) %}{% endfor %}
+{% set base = {} %}{% for k in ("period", "from", "to", "wo", "q", "state", "sort", "item", "defect") if f[k] %}{% set _ = base.update({k: f[k]}) %}{% endfor %}
 {% macro href(extra={}, drop=()) %}{% set qd = {} %}{% for k, v in base.items() if k not in drop %}{% set _ = qd.update({k: v}) %}{% endfor %}{% for k, v in extra.items() if v %}{% set _ = qd.update({k: v}) %}{% endfor %}{{ path }}{% if qd %}?{{ qd | urlencode }}{% endif %}{% endmacro %}
 {% block body %}
 {% call ui.screen_head(screen.name) %}{{ ui.undecided_text("검사 로스율 산식 미확정 (D-519)", "검사 로스율 산식이 정해지지 않았습니다") }}{% endcall %}
@@ -13,8 +13,11 @@
 </nav>
 
 <form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  {% if f.item %}<a class="btn btn-sm" href="{{ href(drop=('item',)) }}">제품·지시 검색 해제 · {{ f.item }}</a>{% endif %}
+  {% if f.defect %}<a class="btn btn-sm" href="{{ href(drop=('defect',)) }}">불량유형 해제 · {{ f.defect }}</a>{% endif %}
+  {% if f.wo %}<strong>지시 {{ f.wo }}</strong><a class="btn btn-sm" href="{{ href(drop=('wo',)) }}">지시 필터 해제</a>{% endif %}
   <label class="field field--grow"><span>찾기</span><input type="search" name="q" value="{{ f.q }}" placeholder="지시번호 · 제품 · 거래처 일부"></label>
-  {% for k in ("wo", "state", "sort") if f[k] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
+  {% for k in ("wo", "state", "sort", "item", "defect") if f[k] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
   {% call ui.filters_more(open=(f.from or f.to), label="날짜 지정") %}
     <label class="field"><span>시작일</span><input type="date" name="from" value="{{ f.from }}"></label>
     <label class="field"><span>종료일</span><input type="date" name="to" value="{{ f.to }}"></label>
@@ -23,11 +26,13 @@
   <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if f.q or f.wo or f.from or f.to or f.period != "90d" or f.state != "all" or f.sort != "defect" %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
 </form>
 
+<div class="prd-check"><strong>검사 남음 = 생산 양품 누계 − 검사 누계</strong>기간별 불량 수량과 전체 작업의 잔량을 구분해 보세요.</div>
 <section class="kpis">
-  {{ ui.kpi("지시", rows | length | num) }}{{ ui.kpi("지시 수량 합", u.q(totals.order_qty) if rows else none) }}{{ ui.kpi("생산 양품 합", u.q(totals.good_total) if rows else none) }}{{ ui.kpi("검사 합", u.q(totals.inspected_qty) if rows else none) }}{{ ui.kpi("불량 합", u.q(totals.defect_qty) if rows else none) }}
+  {{ ui.kpi("지시", rows | length | num) }}{{ ui.kpi("지시 수량 합", u.q(totals.order_qty) if rows else none) }}{{ ui.kpi("생산 양품 누계", u.q(totals.good_total) if rows else none) }}{{ ui.kpi("검사 합", u.q(totals.inspected_qty) if rows else none) }}{{ ui.kpi("불량 합", u.q(totals.defect_qty) if rows else none) }}
 </section>
 
 <section class="panel panel--grid">
+  <p class="muted">검사 남음은 지시 전체의 생산 양품에서 전체 검사 누계를 뺀 수량입니다. 기간 필터는 검사·불량 실적에 적용됩니다.{% if f.defect %} {{ f.defect }} 유형이 포함된 일보의 전체 불량을 집계합니다. 선택 유형은 첫 칸에 표시합니다.{% endif %}</p>
   <h2>지시별 검사 · 불량 <small class="muted">{{ rows | length | num }}건{% if rows | length == 1000 %}(1,000건까지 — 기간을 좁혀 주세요){% endif %}</small></h2>
   <div class="lr-tools">
     <nav class="status-pills" aria-label="지시 상태">{% for k, label in states %}<a class="status-pill{{ ' is-active' if f.state == k }}" href="{{ href({'state': k}, drop=('state',)) }}">{{ label }} <b class="num">{{ counts[k] }}</b></a>{% endfor %}</nav>
@@ -36,14 +41,15 @@
   {% if rows %}
   <p class="lr-legend muted"><span class="lr-key lr-key--order"></span>지시 수량 <span class="lr-key lr-key--good"></span>검사 양품(검사 − 불량) <span class="lr-key lr-key--loss"></span>불량</p>
   <div class="grid-wrap"><table class="grid item-grid lr-grid">
-    <thead><tr><th>제품 · 지시</th><th class="num">지시</th><th class="num">생산 양품</th><th class="num">검사</th><th class="num">불량</th><th>많은 불량</th><th>지시 · 검사 막대</th><th>검사 로스율</th></tr></thead>
+    <thead><tr><th>제품 · 지시</th><th class="num">지시</th><th class="num">생산 양품 누계</th><th class="num">기간 검사</th><th class="num">불량</th><th>많은 불량</th><th>지시 · 검사 막대</th><th>검사 로스율</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
-        <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}{% if r.equipment_code %} · {{ r.equipment_code }}{% endif %}</small><small class="muted">지시 {{ r.work_order_no }} · {{ r.status }} · 일보 {{ r.days }}일</small></td>
+        <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}{% if r.equipment_code %} · {{ r.equipment_code }}{% endif %}</small><small class="muted">지시 {{ r.work_order_no }} · {{ r.status }} · 일보 {{ r.days }}일</small>
+          <span class="item-actions">{% if screen_visible("INS-030") %}<a class="btn btn-sm btn-ghost" href="{{ nav.path_of('INS-030') }}?wo={{ r.work_order_no | urlencode }}{% if d_from %}&amp;from={{ d_from }}{% endif %}{% if d_to %}&amp;to={{ d_to }}{% endif %}{% if not d_from and not d_to %}&amp;period=all{% endif %}{% if f.defect %}&amp;defect={{ f.defect | urlencode }}{% endif %}" aria-label="지시 {{ r.work_order_no }} 검사일보 보기">일보</a>{% endif %}{% if screen_visible("PRD-040") %}<a class="btn btn-sm btn-ghost" href="{{ nav.path_of('PRD-040') }}?wo={{ r.work_order_no | urlencode }}{% if d_from %}&amp;from={{ d_from }}{% endif %}{% if d_to %}&amp;to={{ d_to }}{% endif %}{% if not d_from and not d_to %}&amp;period=all{% endif %}&amp;state=all" aria-label="지시 {{ r.work_order_no }} 생산 로스율 보기">생산 로스 보기</a>{% endif %}</span></td>
         <td class="num">{{ u.q(r.order_qty) }}</td>
         <td class="num">{{ u.q(r.good_total) }}</td>
-        <td class="num">{{ u.q(r.inspected_qty) }}{% if r.left > 0 %}<br><small class="lr-short">검사 남음 {{ u.q(r.left) }}</small>{% endif %}</td>
+        <td class="num">{{ u.q(r.inspected_qty) }}<br><small class="muted">전체 누계 {{ u.q(r.inspected_total) }}</small><br><small class="lr-short">{% if r.left < 0 %}양품 초과 검사 {{ u.q(-r.left) }}{% else %}검사 남음 {{ u.q(r.left) }}{% endif %}</small></td>
         <td class="num"><strong class="{{ 'prd-loss' if r.defect_qty and r.defect_qty > 0 }}">{{ u.q(r.defect_qty) }}</strong></td>
         <td class="changed-cell">{% for t in r.types[:2] %}<span class="chip chip--warn" title="{{ t.code }}">{{ t.name }} {{ u.q(t.qty) }}</span> {% else %}<span class="muted">-</span>{% endfor %}{% if r.types | length > 2 %}<small class="muted">외 {{ r.types | length - 2 }}</small>{% endif %}</td>
         <td class="lr-bars" aria-hidden="true">
@@ -59,5 +65,5 @@
   </table></div>
   {% else %}{{ ui.empty("미수집 — 이 조건에 검사일보가 있는 지시가 없습니다.") }}{% endif %}
 </section>
-{% call ui.basis() %}검사일보 일자가 기간 안인 일보만 합산 · 생산 양품 = 그 지시의 생산일보 양품 누계(기간 무관) · 검사 남음 = 생산 양품 − 검사 · 검사 로스율 {{ ui.undecided("D-519") }} — 산식(불량 ÷ 검사인지 ÷ 지시인지)이 정해지지 않아 원 수량만 보입니다{% endcall %}
+{% call ui.basis() %}검사일보 일자가 기간 안인 일보만 합산 · 생산 양품 = 그 지시의 생산일보 양품 누계(기간 무관) · 검사 남음 = 생산 양품 누계 − 전체 검사 누계 · 검사 로스율 {{ ui.undecided("D-519") }} — 산식(불량 ÷ 검사인지 ÷ 지시인지)이 정해지지 않아 원 수량만 보입니다{% endcall %}
 {% endblock %}

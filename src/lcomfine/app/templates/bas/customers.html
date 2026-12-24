@@ -6,20 +6,21 @@
   {% if fn_allowed.get("F-BAS-021") and not edit %}<a class="btn btn-primary" href="#cust-form">＋ 거래처 등록</a>{% endif %}
 {% endcall %}
 
+{% set path = nav.path_of("BAS-020") %}
 <nav class="status-pills" aria-label="사용 여부 빠른 필터">
-  <a class="status-pill {{ 'is-active' if not form.use else '' }}" href="{{ nav.path_of('BAS-020') }}">전체</a>
-  <a class="status-pill {{ 'is-active' if form.use == 'Y' else '' }}" href="{{ nav.path_of('BAS-020') }}?use=Y">사용 중</a>
-  <a class="status-pill {{ 'is-active' if form.use == 'N' else '' }}" href="{{ nav.path_of('BAS-020') }}?use=N">사용 중지</a>
+  {% for key, label in [("", "전체"), ("Y", "사용 중"), ("N", "사용 중지")] %}
+  <a class="status-pill{{ ' is-active' if key == form.use }}" href="{{ path }}?{{ dict(q=form.q, use=key) | urlencode }}"{% if key == form.use %} aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
 </nav>
 
 <form class="filters" method="get" role="search" aria-label="조회 조건">
-  <label class="field field--grow"><span>검색</span><input type="search" name="q" value="{{ form.q }}" placeholder="거래처 코드 · 거래처명"></label>
+  <label class="field field--grow"><span>검색</span><input type="search" name="q" value="{{ form.q }}" placeholder="거래처명 · 코드 · 담당자 · 연락처 · 주소 · 납품처"></label>
   {{ f.select("use", "사용 여부", [("Y", "사용"), ("N", "사용 중지")], form.use, blank="전체") }}
   <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button>{% if form.q or form.use %}<a class="btn btn-ghost" href="{{ nav.path_of('BAS-020') }}">초기화</a>{% endif %}</div>
 </form>
 
 {% if edit %}
-{% call f.form_box("거래처 수정 — " ~ edit.customer_code, "/bas/customers/" ~ edit.id, "F-BAS-022", open=true, cancel=nav.path_of("BAS-020"), icon="✎", id="cust-form") %}
+{% call f.form_box("거래처 수정 — " ~ edit.customer_code, "/bas/customers/" ~ edit.id, "F-BAS-022", open=true, cancel=path ~ "?" ~ (form | urlencode), icon="✎", id="cust-form") %}
   {{ f.input("customer_code", "거래처 코드", edit.customer_code, readonly=true) }}
   {{ f.input("customer_name", "거래처명", edit.customer_name, required=true) }}
   {{ f.input("contact_name", "담당자", edit.contact_name) }}
@@ -46,19 +47,21 @@
   <h2>거래처 목록 <small class="muted">{{ rows | length }}건</small></h2>
   {% if rows %}
   <div class="grid-wrap"><table class="grid">
-    <thead><tr><th>거래처 코드</th><th>거래처명</th><th>담당자</th><th>연락처</th><th>주소</th><th>사용</th><th></th></tr></thead>
+    <thead><tr><th>거래처 코드</th><th>거래처명</th><th>담당자</th><th>연락처</th><th>주소</th><th>사용</th><th>관련 업무 · 관리</th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr>
       <td><code>{{ r.customer_code }}</code></td><td>{{ r.customer_name }}</td><td>{{ r.contact_name | txt }}</td>
       <td>{{ r.phone | txt }}</td><td>{{ r.address | txt }}{% for t in r.ship_tos if t.use_yn == "Y" %}<small class="customer-name">납품처 · {{ t.ship_to_name }}{% if t.address %} — {{ t.address }}{% endif %}</small>{% endfor %}</td><td>{{ f.use_chip(r.use_yn) }}</td>
-      <td><a class="btn btn-sm" href="{{ nav.path_of('TRK-030') }}?customer={{ r.id }}">종합 조회</a>
-          {% if fn_allowed.get("F-BAS-022") %}<a class="btn btn-sm" href="?edit={{ r.id }}">수정</a>{% endif %}
+      <td>
+          {% if screen_visible("TRK-030") %}<a class="btn btn-sm" href="{{ nav.path_of('TRK-030') }}?customer={{ r.id }}">종합 조회</a>{% endif %}
+          {% if r.named_items and screen_visible("BAS-010") %}<a class="btn btn-sm" href="{{ nav.path_of('BAS-010') }}?{{ dict(customer=r.customer_code) | urlencode }}">발주명 등록 품목 {{ r.named_items | num }}건</a>{% endif %}
+          {% if fn_allowed.get("F-BAS-022") %}<a class="btn btn-sm" href="?{{ dict(form, edit=r.id) | urlencode }}#cust-form">수정</a>{% endif %}
           {{ f.del_btn("/bas/customers/" ~ r.id ~ "/delete", "F-BAS-023") }}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% else %}{{ ui.empty("조회 조건에 맞는 거래처가 없습니다." if form.q or form.use else "등록된 거래처가 없습니다.") }}{% endif %}
 </section>
 {% endblock %}

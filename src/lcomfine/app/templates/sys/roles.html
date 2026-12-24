@@ -20,9 +20,9 @@
     <thead><tr><th>코드</th><th>역할 이름</th><th class="num">정상 사용자</th></tr></thead>
     <tbody>
     {% for r in roles %}
-    <tr><td><code>{{ r.code }}</code></td>
+    <tr id="role-{{ r.code }}"><td><code>{{ r.code }}</code></td>
       <td>{% if fn_allowed.get("F-SYS-021") %}<input name="role_name:{{ r.code }}" value="{{ r.name }}" aria-label="{{ r.code }} 역할 이름">{% else %}{{ r.name }}{% endif %}</td>
-      <td class="num">{{ users_per_role.get(r.code, 0) | num }}</td></tr>
+      <td class="num">{% if users_per_role.get(r.code) and screen_visible('SYS-010') %}<a href="{{ nav.path_of('SYS-010') }}?role={{ r.code }}&amp;status={{ '정상' | urlencode }}" title="{{ r.name }} 정상 사용자 보기">{{ users_per_role.get(r.code, 0) | num }}</a>{% else %}{{ users_per_role.get(r.code, 0) | num }}{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>

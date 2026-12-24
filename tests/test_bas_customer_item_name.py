@@ -42,6 +42,8 @@ def test_customer_item_names_saved_listed_searched(p):
     page = c.get("/bas/items", params={"q": "바뀐 발주명"}).text      # 발주명으로도 찾는다
     edit_page = c.get("/bas/items", params={"edit": it["id"]}).text
     assert 'name="customer_names_sent"' in edit_page
+    assert code in c.get("/bas/items", params={"customer": a["customer_code"]}).text
+    assert code not in c.get("/bas/items", params={"customer": b["customer_code"]}).text
     assert code in page and "발주명 · (예시) 바뀐 발주명" in page
     assert f"{a['customer_code']}=(예시) 바뀐 발주명" in c.get("/bas/items", params={"edit": it["id"]}).text
 

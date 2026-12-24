@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from itertools import chain
 from urllib.parse import quote
 
 from fastapi import APIRouter, Form, Request
@@ -78,9 +79,13 @@ _CUSTOMER_LABEL = "case when c.customer_code = c.customer_name then c.customer_n
 _REQUEST_BASE = """with base as (
     select r.id, r.request_no, r.request_date, r.customer_id, c.customer_code, c.customer_name, r.item_id, i.item_code, i.item_name,
            i.use_yn as item_use, r.qty, r.due_date, r.status, r.note, (r.due_date - current_date) as d_day,
-           (select count(*) from work_order w where w.request_id = r.id and w.status <> '취소') as order_count,
+           o.order_count, o.ordered_qty,
            coalesce((select sum(v.shipped_qty) from v_work_order_status v where v.request_id = r.id), 0) as shipped_qty
       from production_request r
+      cross join lateral (
+          select count(*) as order_count, coalesce(sum(w.qty), 0) as ordered_qty
+            from work_order w where w.request_id = r.id and w.status <> '취소'
+      ) o
       join customer c on c.id = r.customer_id
       join item i on i.id = r.item_id
      where (%(q)s::text is null or r.request_no ilike %(q)s or c.customer_name ilike %(q)s or c.customer_code ilike %(q)s
@@ -174,7 +179,8 @@ def requests(request: Request, q: str | None = None, customer: str | None = None
                               "picked_customer": conn.q1("select customer_name from customer where id = %s", (params["cu"],)) if params["cu"] else None,
                               "statuses": REQUEST_STATUSES, "editable_statuses": REQUEST_EDITABLE,
                               "next_no": number_preview(numbering.REQ), "can_order": rbac.can(user, "WO-020", "W"),
-                              "can_track": rbac.can(user, "TRK-010"), "pq": pq or "",
+                              "can_track": rbac.can(user, "TRK-010"), "can_ship": rbac.can(user, "SHP-010", "W"),
+                              "can_design": rbac.can(user, "STD-040", "W"), "pq": pq or "",
                               "form": {"q": q or "", "customer": customer or "", "status": status or "", "due": due or "",
                                        "due_from": due_from or "", "due_to": due_to or ""}},
                              screen_id="WO-010")
@@ -295,7 +301,7 @@ ORDER_PICK = 50
 
 @router.get(nav.path_of("WO-020"), response_class=HTMLResponse)
 def orders(request: Request, request_no: str | None = None, q: str | None = None, status: str | None = None,
-           equipment: str | None = None, due: str | None = None, edit: str | None = None, pq: str | None = None,
+           equipment: str | None = None, due: str | None = None, edit: str | None = None, pq: str | None = None, confirmed: bool = False,
            user: rbac.User = rbac.require_screen("WO-020")):
     """F-WO-023 — 지시 목록. `?request_no=` 로 그 의뢰의 지시서 작성 폼을 연다(사양·시안 불러오기).
     `edit=new` 지시할 의뢰 고르기 · `edit=<id>` 수정 · `due=late|week|noplan` 납기 지남 · 7일 안 · 예정일 없음."""
@@ -330,7 +336,7 @@ def orders(request: Request, request_no: str | None = None, q: str | None = None
                            and (%(q)s::text is null or r.request_no ilike %(q)s or c.customer_name ilike %(q)s
                                 or i.item_code ilike %(q)s or i.item_name ilike %(q)s)
                          order by array_position(array['확정', '확인대기', '지시완료'], r.status), r.due_date, r.id limit %(lim)s""",
-                       {"q": like(pq), "sts": list(REQUEST_ORDERABLE) if like(pq) else ["확정", "확인대기"], "lim": ORDER_PICK})
+                       {"q": like(pq), "sts": ["확정"] if confirmed else (list(REQUEST_ORDERABLE) if like(pq) else ["확정", "확인대기"]), "lim": ORDER_PICK})
     info = conn.q1("""select r.request_no, r.due_date, r.qty as request_qty, i.item_code, i.item_name, c.customer_name
                         from production_request r join customer c on c.id = r.customer_id, item i
                        where r.id = %s and i.id = %s""", (ed["request_id"], ed["item_id"])) if ed else None
@@ -338,7 +344,7 @@ def orders(request: Request, request_no: str | None = None, q: str | None = None
         else _load_for_item(picked["item_id"] if picked else None)
     return templating.render(request, "wo/orders.html",
                              {"rows": rows, "counts": counts, "waiting": waiting, "edit": ed, "info": info, "picked": picked,
-                              "picking": picking, "found": found, "pick_limit": ORDER_PICK, "pq": pq or "",
+                              "confirmed": confirmed, "picking": picking, "found": found, "pick_limit": ORDER_PICK, "pq": pq or "",
                               "specs": specs, "artworks": arts, "equipment": equipment_codes(),
                               "statuses": ORDER_STATUSES, "next_no": number_preview(numbering.WO),
                               "form": {"q": q or "", "status": status or "", "equipment": equipment or "", "due": due or ""}},
@@ -493,9 +499,10 @@ def sequence(request: Request, eq: str | None = None, q: str | None = None, user
         if picked is None:
             raise http.not_found("없는 설비입니다")
     word = (s(q, "검색") or "").lower()
-    found = [r for g in groups.values() for r in g["rows"]
-             if any(word in r[k].lower() for k in ("work_order_no", "request_no", "item_code", "item_name", "customer_name"))] if word else []
     unassigned = conn.q(f"select {_SEQ_COLS} {_SEQ_FROM} and w.equipment_code is null order by r.due_date, w.id")
+    candidates = chain(chain.from_iterable(g["rows"] for g in groups.values()), unassigned)
+    found = [r for r in candidates
+             if any(word in r[k].lower() for k in ("work_order_no", "request_no", "item_code", "item_name", "customer_name"))] if word else []
     return templating.render(request, "wo/sequence.html",
                              {"groups": [g for g in groups.values() if g["rows"] or g["use_yn"] == "Y"], "picked": picked,
                               "q": s(q, "검색") or "", "found": found, "unassigned": unassigned,
@@ -558,7 +565,8 @@ _STATUS_BASE = """with base as (
       join item i on i.id = v.item_id
       join production_request r on r.id = v.request_id
       join customer c on c.id = r.customer_id
-     where (%(q)s::text is null or v.work_order_no ilike %(q)s or v.request_no ilike %(q)s or i.item_code ilike %(q)s
+     where (%(wo)s::text is null or v.work_order_no = %(wo)s)
+       and (%(q)s::text is null or v.work_order_no ilike %(q)s or v.request_no ilike %(q)s or i.item_code ilike %(q)s
             or i.item_name ilike %(q)s or c.customer_name ilike %(q)s)
        and (%(eq)s::text is null or w.equipment_code = %(eq)s)
        and (%(st)s::text is null or v.status = %(st)s)
@@ -580,12 +588,12 @@ _STATUS_BASE = """with base as (
 
 @router.get(nav.path_of("WO-040"), response_class=HTMLResponse)
 def status(request: Request, q: str | None = None, equipment: str | None = None, stage: str | None = None,
-           due: str | None = None, user: rbac.User = rbac.require_screen("WO-040")):
+           due: str | None = None, wo: str | None = None, user: rbac.User = rbac.require_screen("WO-040")):
     """F-WO-041 — 지시별 공정 진행 상태. 뷰 `v_work_order_status` 를 읽기만 한다. `stage` 지금 단계 · `due=late|week` 납기 지남 · 7일 안."""
     st = request.query_params.get("status")
     params = {"q": like(q), "eq": s(equipment, "설비"), "st": choice(st, "상태", ORDER_STATUSES, required=False),
               "stage": choice(stage, "단계", STAGES, required=False), "due": choice(due, "납기", ("late", "week"), required=False),
-              "stages": list(STAGES)}
+              "stages": list(STAGES), "wo": s(wo, "지시번호")}
     rows = conn.q(f"""{_STATUS_BASE} select * from marked
                        where (%(stage)s::text is null or stage = %(stage)s)
                          and (%(due)s::text is null or case %(due)s when 'late' then is_late else is_week end)
@@ -596,6 +604,6 @@ def status(request: Request, q: str | None = None, equipment: str | None = None,
                              {"rows": rows, "stages": STAGES, "counts": {k: counts[k]["n"] if k in counts else 0 for k in STAGES},
                               "total": sum(c["n"] for c in counts.values()), "late": sum(c["late"] for c in counts.values()),
                               "week": sum(c["week"] for c in counts.values()), "equipment": equipment_codes(),
-                              "form": {"q": q or "", "status": st or "", "equipment": equipment or "", "stage": stage or "",
+                              "form": {"wo": params["wo"], "q": q or "", "status": st or "", "equipment": equipment or "", "stage": stage or "",
                                        "due": due or ""}},
                              screen_id="WO-040")

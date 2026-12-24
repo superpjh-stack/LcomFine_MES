@@ -25,6 +25,7 @@
 
 from __future__ import annotations
 
+from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -273,26 +274,50 @@ def quality(period, customer_id: int | None = None) -> dict:
             where d.work_date between %(f)s and %(t)s
             group by w.work_order_no, i.item_code, i.item_name order by w.work_order_no""", params)
     by_bucket = conn.q(
-        """select to_char(d.work_date, %(fmt)s) as bucket, sum(d.inspected_qty) as inspected_qty, sum(d.defect_qty) as defect_qty
+        """select to_char(d.work_date, %(fmt)s) as bucket,
+                  sum(case when d.defects = '{}'::jsonb then d.defect_qty else 0 end) as untyped,
+                  sum(d.inspected_qty) as inspected_qty, sum(d.defect_qty) as defect_qty
              from inspection_daily d where d.work_date between %(f)s and %(t)s group by 1 order by 1""", params)
-    defects = conn.q(
-        """select e.key as defect_code, coalesce(c.code_name, e.key) as defect_name, sum(nullif(e.value, '')::numeric) as qty
-             from inspection_daily d, jsonb_each_text(d.defects) e
+    breakdown = conn.q(
+        """select to_char(d.work_date, %(fmt)s) as bucket, e.key as defect_code,
+                  coalesce(c.code_name, e.key) as defect_name, sum(nullif(e.value, '')::numeric) as qty
+             from inspection_daily d cross join lateral jsonb_each_text(d.defects) e
              left join sys_common_code c on c.group_code = '불량유형' and c.code = e.key
             where d.work_date between %(f)s and %(t)s
-            group by e.key, c.code_name order by 3 desc nulls last, 1""", params)
+            group by grouping sets ((e.key, c.code_name), (1, e.key, c.code_name))
+            order by qty desc nulls last, e.key""", params)
+    defects = []
+    leading = {}
+    for entry in breakdown:
+        label = entry.pop("bucket")
+        if label is None:
+            defects.append(entry)
+        elif entry["qty"]:
+            leading.setdefault(label, entry)
     judgements = conn.q(
         """select * from (
-               select '입고검사' as inspection_kind, m.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector,
-                      lag(q.result) over (partition by q.material_lot_id order by q.seq) as previous_result
+               select '입고검사' as inspection_kind, q.id as inspection_id, m.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector,
+                      lag(q.result) over (partition by q.material_lot_id order by q.seq) as previous_result,
+                      first_value(q.result) over (partition by q.material_lot_id order by q.seq desc) as latest_result
                  from incoming_inspection q join material_lot m on m.id = q.material_lot_id join item i on i.id = m.item_id
                union all
-               select '제품검사', p.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector,
-                      lag(q.result) over (partition by q.product_lot_id order by q.seq)
+               select '제품검사', q.id, p.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector,
+                      lag(q.result) over (partition by q.product_lot_id order by q.seq),
+                      first_value(q.result) over (partition by q.product_lot_id order by q.seq desc)
                  from product_inspection q join product_lot p on p.id = q.product_lot_id join item i on i.id = p.item_id
            ) j
             where j.inspected_at >= %(f)s and j.inspected_at < %(t1)s
             order by j.inspected_at desc, j.lot_no, j.seq""", params)
+    for j in judgements:
+        j["detail_key"] = f"{j['inspection_kind']}:{j['inspection_id']}"
+    for row in by_bucket:
+        row["leading"] = leading.get(row["bucket"])
+        if bucket == "day":
+            row["start"] = row["end"] = date.fromisoformat(row["bucket"])
+        else:
+            year, month = map(int, row["bucket"].split("-"))
+            row["start"] = max(f, date(year, month, 1))
+            row["end"] = min(t, date(year, month, monthrange(year, month)[1]))
     rejected = [j for j in judgements if j["result"] == "불합격"]
     rejudged = [j for j in judgements if j["seq"] > 1]
     labels = _labels(f, t, bucket)
@@ -301,13 +326,13 @@ def quality(period, customer_id: int | None = None) -> dict:
         _kpi("defect_qty", "불량 수량", sum((d["defect_qty"] for d in daily), Decimal(0)) if daily else None, digits=3),
         _kpi("loss_rate", "검사 로스율", None, text=UNDECIDED_LOSS, note="산식 확정 전 — 수량으로 판단"),
         _kpi("judgements", "판정 건수", _n(len(judgements)), unit="건", note="입고검사 + 제품검사"),
-        _kpi("rejected_lots", "불합격 LOT", _n(len({(j["inspection_kind"], j["lot_no"]) for j in rejected})), unit="LOT"),
+        _kpi("rejected_lots", "불합격 LOT", _n(len({(j["inspection_kind"], j["lot_no"]) for j in rejected})), unit="LOT", note="기간 중 한 번 이상 불합격한 LOT"),
         _kpi("rejudged", "재판정", _n(len(rejudged)), unit="건", note="차수 2 이상"),
     ]
     out["series"] = {"defect_qty": _series(labels, by_bucket, "bucket", "defect_qty"),
                      "inspected_qty": _series(labels, by_bucket, "bucket", "inspected_qty"),
                      "defects": [{"label": d["defect_name"], "value": d["qty"]} for d in defects]}
-    out["tables"] = {"rejected": rejected, "rejudged": rejudged, "defects_by_type": defects, "daily_by_work_order": daily}
+    out["tables"] = {"inspection_periods": by_bucket, "rejected": rejected, "rejudged": rejudged, "defects_by_type": defects, "daily_by_work_order": daily}
     out["notes"] = [f"로스율 산식은 {UNDECIDED_LOSS}"]
     return out
 

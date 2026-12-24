@@ -325,8 +325,15 @@ def plates(request: Request, q: str | None = None, use: str | None = None, edit:
         it = conn.q1("select item_code, item_name from item where id = %s", (row["item_id"],)) if row["item_id"] else None
         row = {**row, "item_code": it["item_code"] if it else "", "item_name": it["item_name"] if it else ""}
         ed, using = (None, row) if is_use else (row, None)
+    context_no = request.query_params.get("wo", "").strip()
+    if context_no and not (params["item"] and conn.q1(
+            "select 1 from work_order where work_order_no = %s and item_id = %s and status in ('발행', '진행')",
+            (context_no, params["item"]))):
+        context_no = ""
     if using:
         pid = using["id"]
+        if using["item_id"] != params["item"]:
+            context_no = ""
     usage = conn.q(
         """select u.id, u.plate_id, p.plate_code, p.plate_name, u.used_on, w.work_order_no, u.note, u.created_by,
                   u.handed_to, u.returned_on, u.returned_by, u.return_note
@@ -342,7 +349,7 @@ def plates(request: Request, q: str | None = None, use: str | None = None, edit:
     storages = [r["storage"] for r in conn.q("select distinct storage from plate where coalesce(trim(storage), '') <> '' order by 1")]
     return templating.render(request, "std/plates.html",
                              {"rows": rows, "todo": todo, "usage": usage, "counts": counts, "view": view, "new": new, "edit": ed,
-                              "using": using, "plate_id": pid,
+                              "using": using, "plate_id": pid, "context_no": context_no,
                               "plate_row": conn.q1("select plate_code, plate_name from plate where id = %s", (pid,)) if pid else None,
                               "items": items, "orders": orders, "storages": storages, "today": date.today().isoformat(),
                               "form": {"q": q or "", "use": use or "", "item": item or "", "missing": missing or ""}},

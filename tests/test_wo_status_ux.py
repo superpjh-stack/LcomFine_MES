@@ -42,6 +42,8 @@ def test_stage_follows_records(s):
     stage, page = _stage(s)
     assert stage == "입고 대기" and 'value="100" aria-label="생산"' in page and "제품 입고</a>" in page
     assert "제품 입고</a>" not in _stage(s, "sl")[1] and "진행 보기</a>" in _stage(s, "sl")[1]   # 영업부는 입고 화면 권한이 없다
+    sales = _stage(s, "sl")[1]
+    assert "일보 현황</a>" not in sales and "설비 순서</a>" not in sales
     conn.x("update work_order set status = '취소' where id = %s", (s["id"],))
     assert _stage(s)[0] == "취소" and _stage(s, due="late")[0] is None
 

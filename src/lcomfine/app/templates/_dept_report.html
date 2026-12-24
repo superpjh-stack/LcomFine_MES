@@ -1,0 +1,427 @@
+{# 부서별 화면 점검 보고서 — 독립 HTML 한 장(서버 · 네트워크 없이 열린다). `tools/dept_report.py <부서 코드>` 가 그린다.
+   데이터: docs/changes/data/<부서>.json(점검 내용 — 사람이 적는다) + app/ontology.py(지식그래프 — 시스템에서 계산). 스크립트 없음. #}
+{% import "_kg.html" as kg %}
+{% set g = graph %}
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>엘컴화인 MES — {% if g.role.code == "SL" %}영업부 · 생산부 · 출하실 화면 점검{% else %}{{ d.title }} ({{ d.on }}){% endif %}</title>
+<style>
+{{ css | safe }}
+/* 보고서 전용 */
+body.rep { background: var(--bg); color: var(--ink); margin: 0; }
+.rep__wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 60px; }
+.rep__hd { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; align-items: flex-end; margin-bottom: 18px; }
+.rep__hd h1 { margin: 0; font-size: 24px; }
+.rep__hd p { margin: 4px 0 0; color: var(--muted); }
+.rep__kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.rep__kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; }
+.rep__kpi b { display: block; font-size: 24px; }
+.rep__kpi span { color: var(--muted); font-size: 12px; }
+.rep section { margin-bottom: 16px; }
+.rep__flow { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; counter-reset: s; }
+.rep__flow li { flex: 1 1 150px; background: var(--surface-subtle); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; position: relative; }
+.rep__flow li strong::before { counter-increment: s; content: counter(s) ". "; color: var(--brand); }
+.rep__flow small { display: block; color: var(--muted); margin-top: 4px; }
+.rep__changes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.rep__card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; }
+.rep__card h3 { margin: 0 0 8px; font-size: 15px; }
+.rep__card dl { display: grid; grid-template-columns: 52px 1fr; gap: 6px 10px; margin: 0; font-size: 13px; }
+.rep__card dt { color: var(--muted); font-weight: 700; }
+.rep__card dd { margin: 0; }
+.rep__card .rep__after { color: var(--ink); }
+.rep__files { margin-top: 8px; font-size: 11.5px; color: var(--muted); }
+.rep ul.rep__list { margin: 0; padding-left: 18px; }
+.rep ul.rep__list li { margin-bottom: 5px; }
+.rep__new { color: var(--viz-2); font-weight: 700; }
+.rep__ft { color: var(--muted); font-size: 12px; margin-top: 24px; }
+.rep__quality, .rep__quality:target ~ .rep__sales, .rep__production, .rep__shipping, .rep__production:target ~ .rep__sales, .rep__shipping:target ~ .rep__sales { display:none; }
+.rep__quality:target, .rep__production:target, .rep__shipping:target { display:block; scroll-margin-top:100px; }
+.rep__tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:24px; border-bottom:1px solid var(--line); }
+.rep__tabs a { padding:10px clamp(8px, 3vw, 18px); color:var(--muted); }
+.rep__wrap:not(:has(.rep__quality:target, .rep__production:target, .rep__shipping:target)) a[href="#sales"],
+.rep__wrap:has(.rep__quality:target) a[href="#quality"],
+.rep__wrap:has(.rep__shipping:target) a[href="#shipping"],
+.rep__wrap:has(.rep__production:target) a[href="#production"] { color:var(--brand); box-shadow:inset 0 -3px var(--brand); font-weight:700; }
+</style>
+</head>
+<body class="rep">
+<div class="rep__wrap">
+  {% if g.role.code == "SL" %}
+  <nav class="rep__tabs" id="sales" aria-label="부서별 화면 점검"><a href="#sales">영업부</a><a href="#production">생산부</a><a href="#shipping">출하실</a><a href="#quality">품질부</a></nav>
+  <div class="rep__production" id="production">
+    <header class="rep__hd"><div><h1>생산부 화면 점검·개선</h1><p>2026-12-21 · 1–10차 · 생산 작업과 검사, 재고 실사 및 실적 분석</p></div></header>
+    <section class="panel">
+      <h2>10차 · 생산부 전체 화면 점검</h2>
+      <p>생산부 계정으로 기본 화면 47개를 열고 본문에 표시된 메뉴 링크를 권한과 대조했습니다. 데이터가 있어야 보이는 작업은 아래 주요 흐름에서 별도로 확인했습니다.</p>
+      <details>
+        <summary>생산부 메뉴와 권한 {{ production_screens | length }}개 보기</summary>
+        <div class="grid-wrap"><table class="grid">
+          <thead><tr><th>화면 번호</th><th>화면명</th><th>생산부 권한</th></tr></thead>
+          <tbody>{% for sid, level in production_screens %}
+            <tr><td>{{ sid }}</td><td>{{ screen_name[sid] }}</td><td>{{ "처리" if level == "W" else "조회" }}</td></tr>
+          {% endfor %}</tbody>
+        </table></div>
+      </details>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>생산 보고서에서 근거 일보 확인</h3><dl>
+        <dt>기간</dt><dd>기계별통계와 생산완료집계 탭 사이에 조회 기간을 유지합니다. 월별 가동률은 종료일이 속한 달 전체를 엽니다.</dd>
+        <dt>설비</dt><dd>월별 가동률과 기계별통계의 ‘일보 보기’는 같은 기간과 설비의 생산일보 현황을 엽니다. 검사일보 출력에서도 당일 불량유형을 확인할 수 있습니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>양품과 입고 완료 수량 구분</h3><dl>
+        <dt>기준</dt><dd>기계별통계는 생산일보 일자 기준입니다. 생산완료집계는 제품 입고일 기준이며 취소한 입고를 제외합니다.</dd>
+        <dt>확인</dt><dd>생산완료집계에서 입고 건수를 누르면 해당 기간·거래처·제품의 입고 내역이 열립니다. 같은 조건으로 CSV를 받을 수 있습니다. 내역은 최근 2,000건까지입니다.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>1차 · 생산지시 작업 순서</h2>
+      <ol class="rep__flow">
+        <li><strong>내 할 일</strong><small>HOME-010 · 지시 대기 의뢰에서 ‘생산지시서’ 선택</small></li>
+        <li><strong>확정 의뢰 선택</strong><small>WO-020 · 납기와 남은 지시 수량 확인</small></li>
+        <li><strong>지시서 작성</strong><small>WO-020 · 의뢰번호와 자동 입력된 수량 확인 후 저장</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>홈에서 확정 의뢰로 바로 이동</h3><dl>
+        <dt>기존</dt><dd>홈은 확정 의뢰만 집계하지만 이동하면 발행된 지시 목록이 먼저 보였습니다.</dd>
+        <dt>개선</dt><dd>확정 의뢰만 펼쳐서 보여 줍니다. 검색해도 조건을 유지하고 ‘전체 대기 보기’로 확인대기 건까지 볼 수 있습니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>추가 지시 전에 잔량 확인</h3><dl>
+        <dt>기존</dt><dd>의뢰와 지시 수량을 비교하거나 작성 화면을 열어야 잔량을 알 수 있었습니다.</dd>
+        <dt>개선</dt><dd>검색 결과에 남은 지시 수량을 표시합니다. 10개 중 4개를 지시했다면 ‘추가 지시’를 누르기 전에 6개가 보입니다.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>분할 지시</h2>
+      <p>이미 지시한 의뢰는 ‘전체 대기 보기’에서 의뢰번호로 검색하세요. 취소한 지시는 잔량 계산에서 제외됩니다.</p>
+    </section>
+    <section class="panel"><h2>2차 · 자재 불출</h2>
+      <ol class="rep__flow">
+        <li><strong>생산지시서</strong><small>WO-020 · 발행·진행 중인 지시에서 ‘자재 불출’ 선택</small></li>
+        <li><strong>자재 불출</strong><small>MAT-020 · 지시번호와 제품을 대조하고 LOT별 수량 확인</small></li>
+        <li><strong>불출 등록</strong><small>저장 후 같은 지시의 ‘생산일보 입력’으로 이동</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>불출 대기 목록</h3><dl>
+        <dt>기존</dt><dd>홈에서 이동하면 불출한 지시도 섞이고, 불출을 취소한 지시는 뒤로 밀렸습니다.</dd>
+        <dt>개선</dt><dd>유효한 불출이 없는 지시만 납기순으로 표시합니다. 추가 불출은 ‘전체 지시 보기’에서 선택하세요.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>지시와 재고 확인</h3><dl>
+        <dt>연결</dt><dd>‘생산지시서 보기’로 해당 지시를 다시 찾을 수 있습니다. 불출 완료 안내는 해당 지시의 유효한 불출 기록을 확인한 뒤 표시합니다.</dd>
+        <dt>수량</dt><dd>가용 잔량이 있는 재고만 입력할 수 있습니다. 재고가 전부 불출 불가 상태라면 입고검사 대기 목록을 열 수 있습니다.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>3차 · 생산일보 입력</h2>
+      <ol class="rep__flow">
+        <li><strong>불출한 지시 열기</strong><small>MAT-020 · 등록 직후나 다시 방문했을 때 ‘생산일보 입력’ 선택</small></li>
+        <li><strong>실적 입력</strong><small>PRD-010 · 작업일과 설비, 남은 양품 목표를 확인하고 생산·양품 수량 입력</small></li>
+        <li><strong>저장 결과 확인</strong><small>지시번호와 생산·양품·로스를 확인한 뒤 수정하거나 제품 입고로 이동</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>첫 입력과 이어서 입력 구분</h3><dl>
+        <dt>홈</dt><dd>‘일보 미입력 지시’에서는 한 번도 일보를 작성하지 않은 지시만 검색합니다.</dd>
+        <dt>계속</dt><dd>어제 작업한 지시에 오늘 실적을 더하려면 ‘일자별 작업 보기’를 선택하세요. 같은 날 같은 설비에 입력한 값은 하루 전체 수량으로 수정합니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>날짜 변경과 불출 내역 확인</h3><dl>
+        <dt>기존</dt><dd>상단에서 날짜를 바꾸면 작업을 다시 선택해야 했습니다.</dd>
+        <dt>개선</dt><dd>발행·진행 중인 지시와 선택한 설비를 유지합니다. 입력 화면에서 해당 지시의 불출 내역도 열 수 있습니다.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>4차 · 제품 입고와 제품검사</h2>
+      <ol class="rep__flow">
+        <li><strong>생산일보</strong><small>PRD-010 · 작업일과 설비를 확인하고 ‘제품 입고’ 선택</small></li>
+        <li><strong>제품 입고</strong><small>MAT-030 · 지시 전체의 양품 누계와 남은 입고량을 대조하고 실제 수량과 위치 확인</small></li>
+        <li><strong>제품검사</strong><small>QC-020 · 입고한 LOT의 판정 화면에서 제품과 수량을 확인하고 검사 결과 저장</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>입고 수량 확인</h3><dl>
+        <dt>예시</dt><dd>이틀간 양품이 30개와 20개이고 이미 20개를 입고했다면 30개를 제안합니다. 취소한 입고량은 제외합니다.</dd>
+        <dt>안내</dt><dd>양품 기록 없음, 전량 입고, 입고 초과를 구분합니다. 입고 전 원래 일보로 돌아가 실적을 확인할 수 있습니다. 수동 입고는 가능합니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>제품 LOT 판정과 입고 내역</h3><dl>
+        <dt>연결</dt><dd>입고 직후와 목록의 ‘제품검사’에서 해당 LOT의 판정 화면이 열립니다. ‘이 지시의 입고 내역’으로 돌아가 다른 LOT도 확인할 수 있습니다.</dd>
+        <dt>상태</dt><dd>입고 완료 화면을 다시 열면 현재 재고 상태를 표시합니다. 취소한 입고나 다른 지시의 완료 안내는 표시하지 않습니다.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>5차 · 설비 순서와 공정별 실적 확인</h2>
+      <ol class="rep__flow">
+        <li><strong>생산순서관리</strong><small>WO-030 · 설비 순서표에서 해당 지시의 ‘공정상태 보기’ 선택</small></li>
+        <li><strong>공정상태</strong><small>WO-040 · 생산과 출하 잔량을 비교하고 일보가 있으면 ‘일보 현황’ 선택</small></li>
+        <li><strong>생산일보현황</strong><small>PRD-030 · 지시별 실적을 확인하고 ‘일보 열기’로 날짜와 설비가 일치하는 일보 확인</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>생산과 출하 잔량 구분</h3><dl>
+        <dt>기존</dt><dd>남은 수량은 출하량만 차감해 생산할 수량을 따로 계산해야 했습니다.</dd>
+        <dt>개선</dt><dd>100개 지시에서 양품이 42개이고 출하 전이면 양품 목표 잔량은 58개, 출하 잔량은 100개입니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>같은 지시로 이동</h3><dl>
+        <dt>조회</dt><dd>공정상태에서 연 일보 현황은 해당 지시번호와 일치하는 새 MES 일보를 전체 기간에서 조회합니다. 목록과 합계는 최근 2,000건까지입니다.</dd>
+        <dt>복귀</dt><dd>‘공정상태 보기’로 돌아온 뒤 발행·진행 중인 지시의 ‘설비 순서’를 누르면 배정된 설비의 해당 행이 열립니다.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>6차 · 원자재 입고에서 위치별 불출까지</h2>
+      <ol class="rep__flow">
+        <li><strong>원자재 입고</strong><small>MAT-010 · 검사대기 LOT에서 ‘입고검사’ 선택</small></li>
+        <li><strong>입고검사</strong><small>QC-010 · 판정 후 ‘위치별 재고’로 해당 LOT 확인</small></li>
+        <li><strong>LOT별 재고</strong><small>INV-010 · 창고와 위치, 가용 수량을 대조하고 ‘자재 불출’ 선택</small></li>
+        <li><strong>자재 불출</strong><small>MAT-020 · 생산지시를 고른 뒤 선택한 위치의 실제 불출 수량 입력</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>판정 상태에 맞는 작업</h3><dl>
+        <dt>대기</dt><dd>입고 목록과 재고 화면에서 검사대기 LOT의 판정 화면을 바로 엽니다.</dd>
+        <dt>판정 후</dt><dd>원자재 LOT 번호가 일치하는 위치별 재고를 확인합니다. 가용 상태이고 잔량이 있는 행에만 자재 불출 버튼이 표시됩니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>보관 위치를 유지한 불출</h3><dl>
+        <dt>예시</dt><dd>같은 LOT가 두 위치에 30개와 20개로 나뉘어 있을 때 두 번째 위치를 선택하면 해당 위치의 20개만 불출 대상으로 표시합니다.</dd>
+        <dt>변경 시</dt><dd>선택한 위치의 재고가 소진되거나 사용이 제한되면 불출 입력을 닫습니다. 다른 재고를 쓰려면 ‘재고 선택 해제’를 누르세요.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>7차 · 재고 이동과 LOT 분할, 실사 이력</h2>
+      <ol class="rep__flow">
+        <li><strong>위치별 재고 상세</strong><small>INV-010 · 출발 위치에서 ‘이동·분할’ 선택</small></li>
+        <li><strong>재고 이동</strong><small>INV-020 · 일반 이동은 번호를 유지하고 분할 이동은 새 LOT를 생성</small></li>
+        <li><strong>도착 위치 실사</strong><small>INV-030 · 도착 위치의 장부 수량과 실물을 비교해 실사 수량과 사유 입력</small></li>
+        <li><strong>조정 이력 상세</strong><small>증감과 사유를 확인하고 현재 재고 또는 이동 이력 열기</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>이동 전후의 위치 확인</h3><dl>
+        <dt>선택</dt><dd>재고 상세에서 선택한 위치를 이동·실사 대상 목록 맨 앞에 표시합니다. 이동 가능 수량은 현재고에서 출하 할당량을 뺀 값입니다.</dd>
+        <dt>분할</dt><dd>저장 후 이동 이력에서 새 LOT와 원 LOT를 각각 열 수 있습니다. 새 LOT를 누르면 도착 위치의 현재 재고를 확인할 수 있습니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>실사 차이와 이력 확인</h3><dl>
+        <dt>예시</dt><dd>40개 중 10개를 분할하면 원 LOT에 30개가 남습니다. 도착 위치에서 9개를 실사하면 새 LOT의 조정 이력에 1개 감소와 사유가 남습니다.</dd>
+        <dt>추적</dt><dd>재고 상세에서 이동·조정 이력을 각각 확인합니다. 원자재는 사용처를, 제품은 사용한 원자재를 추적할 수 있습니다.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>8차 · 제조사양, 시안과 판 사용 기록</h2>
+      <ol class="rep__flow">
+        <li><strong>생산지시서 작성</strong><small>WO-020 · 제품별 사양 개정 이력과 시안 차수를 새 탭에서 확인한 뒤 사용할 자료 선택</small></li>
+        <li><strong>현장 작업 자료</strong><small>PRD-010 · 지시 목록의 ‘작업 자료’에서 지정 사양과 시안 확인. 시안 이미지를 누르면 확대</small></li>
+        <li><strong>제품별 판 관리</strong><small>STD-030 · 사용할 판을 선택하고 지시번호와 사용일을 확인한 뒤 사용 기록 저장</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>작업 전 개정본 확인</h3><dl>
+        <dt>기준</dt><dd>지시에 연결된 사양 개정과 시안 차수를 표시합니다. 지정하지 않은 자료와 사용을 중지한 자료는 구분합니다.</dd>
+        <dt>권한</dt><dd>생산부는 시안을 조회하고 비교할 수 있습니다. 시안 등록과 수정은 디자인·개발실에서 담당합니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>판 사용과 회수 확인</h3><dl>
+        <dt>기록</dt><dd>일보에서 해당 지시의 판 사용 기록을 최근 5건까지 확인합니다. 판 번호를 누르면 해당 판의 사용 이력이 열립니다.</dd>
+        <dt>연결</dt><dd>발행·진행 중인 지시에서 제품별 판 관리로 이동하면 사용 기록에 해당 지시번호가 채워집니다. 저장한 뒤 기존 일보 탭을 새로 열면 전달과 회수 상태를 확인할 수 있습니다.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>9차 · 생산 로스와 검사 불량 확인</h2>
+      <ol class="rep__flow">
+        <li><strong>생산일보 출력</strong><small>PRD-020 · 선택한 날짜의 전체 설비 로스 확인</small></li>
+        <li><strong>생산 로스</strong><small>PRD-040 · 지시별 생산·양품·로스를 대조하고 같은 기간의 전체 생산 리포트 열기</small></li>
+        <li><strong>생산·품질 리포트</strong><small>RPT-020 → RPT-030 · 같은 기간의 품질 리포트에서 불량유형 선택</small></li>
+        <li><strong>검사일보 현황</strong><small>INS-030 · 해당 유형의 수량, 다른 불량유형과 현장 비고 확인</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>기간과 지시번호 유지</h3><dl>
+        <dt>기간</dt><dd>생산·검사 로스에서 일보를 열 때 전체 기간도 유지합니다. 리포트는 시작일과 종료일이 정해진 조회 가능 기간에만 연결합니다.</dd>
+        <dt>집계</dt><dd>같은 지시로 하루에 설비 두 대를 사용해도 작업일은 하루입니다. 지시번호로 이동할 때 번호가 비슷한 다른 지시를 제외합니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>불량유형별 수량과 현장 기록</h3><dl>
+        <dt>예시</dt><dd>한 일보에서 두 유형의 불량이 각각 4개와 3개라면 첫 유형을 선택했을 때 해당 유형 4개와 일보 전체 불량 7개를 구분해 보여줍니다.</dd>
+        <dt>해석</dt><dd>생산 로스와 검사 불량은 별도로 집계합니다. 불량유형과 비고는 원인 조사에 활용하며, 로스율 산식은 미확정입니다.</dd>
+      </dl></article>
+    </section>
+  </div>
+  <div class="rep__quality" id="quality">
+    <header class="rep__hd"><div><h1>품질부 화면 점검·개선</h1><p>2026-12-21 · 입고검사부터 재판정과 출하 영향 확인까지</p></div></header>
+    <section class="panel"><h2>LOT별 검사 흐름</h2>
+      <ol class="rep__flow">
+        <li><strong>1차 · 입고검사</strong><small>QC-010 · 공급사 LOT와 입고 수량을 대조하고, 판정한 원자재의 재고·사용처·검사 이력을 확인합니다.</small></li>
+        <li><strong>2차 · 제품검사</strong><small>QC-020 · 분할 제품은 판정 기준 LOT와 차수를 확인합니다. 분할 LOT의 재고와 기준 LOT의 이력을 구분해 엽니다.</small></li>
+        <li><strong>3차 · 재판정</strong><small>QC-020 · 판정이 함께 적용되는 분할 LOT 수와 출하 할당량을 확인합니다. 이미 확정된 출하는 유지됩니다.</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>4차 · 차수별 검사 이력</h3><dl>
+        <dt>기존</dt><dd>LOT 번호 일부가 같은 이력이 함께 검색되고, 과거 제품검사 수량을 상세에서 확인하기 어려웠습니다.</dd>
+        <dt>개선</dt><dd>검사 화면에서 이동하면 검사 구분과 LOT 번호가 일치하는 이력만 표시합니다. 차수별 검사량·불량량·유형을 확인하고 해당 LOT의 현재 검사 상세로 돌아갑니다. 불량 수량 미입력과 0을 구분합니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>5차 · 생산·출하 영향 확인</h3><dl>
+        <dt>원자재</dt><dd>입고검사에서 사용처 추적으로 이동해 불출된 생산지시와 제품을 확인합니다.</dd>
+        <dt>제품</dt><dd>제품검사에서 출하·원자재 추적을 엽니다. 불합격으로 변경하면 남은 재고가 보류되고 해당 재고의 출하 확정이 차단됩니다.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>6차 · 공정검수와 불량 분석</h2>
+      <ol class="rep__flow">
+        <li><strong>검사일보 등록</strong><small>INS-010 · 유형별 수량을 합산하고 검사 수량 초과와 불량 합계 불일치를 확인합니다. 저장 후 해당 지시의 당일 현황을 엽니다.</small></li>
+        <li><strong>불량 원인 확인</strong><small>INS-030 · 불량유형을 선택하고 해당 일보의 입력 내용을 확인합니다. 지시 대비 검사 화면으로 이동해도 기간·제품 검색어·불량유형을 유지합니다.</small></li>
+        <li><strong>검사 잔량 대조</strong><small>INS-040 · 기간별 실적과 지시 전체 누계를 구분합니다. 생산 양품 80개 중 이전 검사 30개, 당일 검사 20개라면 남은 수량은 30개입니다. 로스율은 산식 확정 전까지 수량으로 확인합니다.</small></li>
+      </ol>
+    </section>
+    <section class="panel"><h2>7차 · 보류 재고와 재판정 후속 업무</h2>
+      <ol class="rep__flow">
+        <li><strong>보류 위치 선택</strong><small>INV-010 · 보류 필터에서 LOT와 위치를 확인합니다. 판정 확인을 누르면 해당 재고에 적용된 판정 기준 LOT가 열립니다.</small></li>
+        <li><strong>판정 근거 확인</strong><small>QC-010 · QC-020 · 최근 판정 비고와 차수를 확인합니다. 상위 판정을 따르는 분할 원자재는 검사 대기와 구분합니다.</small></li>
+        <li><strong>선택한 위치 재확인</strong><small>저장 후 원래 위치의 재고를 열어 상태와 수량을 대조합니다. 재판정만으로 불출·출하가 실행되거나 기존 확정 출하가 취소되지는 않습니다.</small></li>
+      </ol>
+    </section>
+    <section class="panel"><h2>8차 · 품질 종합현황과 불량 추세</h2>
+      <ol class="rep__flow">
+        <li><strong>기간별 실적 대조</strong><small>RPT-030 · 31일 이내는 일별, 더 긴 기간은 월별로 검사량과 불량량을 확인합니다. 유형을 입력하지 않은 불량 수량도 따로 표시합니다.</small></li>
+        <li><strong>최다 불량유형 확인</strong><small>INS-030 · 구간별 최다 유형을 선택하면 해당 기간과 유형에 맞는 검사일보가 열립니다. 지시별 검사에서 누적 잔량을 대조합니다.</small></li>
+        <li><strong>판정 차수 확인</strong><small>QC-030 · 불합격·재판정 표에서 당시 결과와 최신 판정을 비교합니다. LOT 번호를 누르면 해당 차수의 검사 이력이 열립니다.</small></li>
+      </ol>
+      <p class="muted">불합격 LOT 수는 기간 중 불합격한 LOT를 검사 구분별로 한 번씩 집계합니다. 전기와 건수를 비교하며 비율 목표는 적용하지 않습니다.</p>
+    </section>
+    <p class="muted">품질부 탭은 검사 업무 기준으로 구성했습니다. 판정 입력과 이동 메뉴는 기존 계정 권한에 따라 표시됩니다.</p>
+  </div>
+  <div class="rep__shipping" id="shipping">
+    <header class="rep__hd"><div><h1>출하실 화면 점검·개선</h1><p>2026-12-21 · 1~9차 · 출하 준비부터 LOT 추적·물류 마감·수금 대조까지</p></div></header>
+    <section class="panel"><h2>출하 대기 건 확인</h2>
+      <ol class="rep__flow">
+        <li><strong>내 할 일</strong><small>HOME-010 · ‘출하 지시 대기’에서 대기 목록을 열거나 제품명·납품처로 검색</small></li>
+        <li><strong>출하 대기 목록</strong><small>SHP-020 · 납기순으로 확인하고 ‘확정 가능’과 ‘확인 필요’로 구분</small></li>
+        <li><strong>출하 전 최종 확인</strong><small>거래처·납품처·배송 방법과 LOT를 대조한 뒤 확정하면 대기 목록으로 복귀</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>홈에서 미확정 지시만 확인</h3><dl>
+        <dt>기존</dt><dd>대기 건수를 눌러 이동해도 최근 확정 출하와 반품·정정 목록이 함께 표시됐습니다.</dd>
+        <dt>개선</dt><dd>대기 목록에는 지시 상태인 출하만 표시합니다. 확정 내역은 ‘최근 확정 · 반품·정정’에서 따로 확인합니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>상태와 납기 확인</h3><dl>
+        <dt>기존</dt><dd>출하번호를 입력하면 준비 상태 필터에서 제외된 건도 상세 화면에 나타날 수 있었습니다.</dd>
+        <dt>개선</dt><dd>목록과 상세에 같은 필터를 적용합니다. 납기까지 남은 일수와 지연 일수를 표시하고 등록된 납품처와 배송 방법도 함께 보여줍니다.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>2차 · 출하 지시와 위치별 가용재고</h2>
+      <ol class="rep__flow">
+        <li><strong>위치별 재고 확인</strong><small>SHP-010 · 의뢰 품목의 재고를 조회하고 창고와 위치별 가용 수량을 비교합니다.</small></li>
+        <li><strong>제품 LOT 선택</strong><small>INV-010 · 같은 LOT가 여러 위치에 있어도 선택한 행의 재고를 출하 지시 첫 줄에 표시합니다.</small></li>
+        <li><strong>할당 수량 검토</strong><small>SHP-010 · 다른 위치나 LOT까지 배분되면 안내합니다. 선택한 재고가 소진되면 자동 배분을 멈추고 다시 선택하도록 안내합니다.</small></li>
+      </ol>
+    </section>
+    <section class="panel"><h2>3차 · 출하 준비와 피킹 수량 확인</h2>
+      <ol class="rep__flow">
+        <li><strong>창고·위치 순으로 피킹</strong><small>SHP-020 · 출하 대기 건을 열고 창고, 보관 위치, LOT 순으로 실물을 찾습니다.</small></li>
+        <li><strong>위치별 재고 대조</strong><small>INV-010 · 해당 위치의 재고 상세를 새 탭에서 열어 피킹 화면을 유지합니다.</small></li>
+        <li><strong>행별 확인 후 확정</strong><small>LOT와 수량을 대조할 때마다 확인한 행 수가 표시됩니다. 모든 행과 거래처, 총수량을 확인해야 화면에서 확정할 수 있습니다. 체크 상태는 저장되지 않습니다.</small></li>
+      </ol>
+    </section>
+    <section class="panel"><h2>4차 · 출하 확정과 재고 차감 확인</h2>
+      <ol class="rep__flow">
+        <li><strong>출하 확정</strong><small>SHP-020 · 확정 직후 출하번호와 합계를 확인합니다. 현재고와 할당 수량이 함께 줄어 가용 수량은 유지됩니다.</small></li>
+        <li><strong>출하 이력 대조</strong><small>SHP-030 · 완료 안내에서 해당 출하 상세를 열어 LOT·위치별 출하 수량과 차감 기록을 비교합니다. 기록 누락과 수량 불일치는 구분해 표시합니다.</small></li>
+        <li><strong>현재 재고 확인</strong><small>INV-010 · 출하한 위치의 재고 상세에서 조회 시점의 현재고와 할당 수량을 확인합니다.</small></li>
+      </ol>
+    </section>
+    <section class="panel"><h2>5차 · 반품·정정과 재고 확인</h2>
+      <ol class="rep__flow">
+        <li><strong>반품 가능 수량 확인</strong><small>SHP-020 · 전체 누적 반품량을 확인하고 출하 전체 또는 특정 LOT를 선택합니다. 전체 잔량과 LOT 잔량 중 작은 값까지 반품할 수 있습니다.</small></li>
+        <li><strong>반품·정정 기록</strong><small>반품은 양수로 입력하면 감소로 기록됩니다. 정정은 증가·감소 부호를 직접 입력합니다. 두 기록 모두 현재고와 할당량을 바꾸지 않습니다.</small></li>
+        <li><strong>저장 후 이력 대조</strong><small>SHP-030 · 등록 화면에서 해당 출하 이력을 열어 대상과 사유를 확인합니다. 실제 재고는 위치별 재고 보기에서 확인합니다.</small></li>
+      </ol>
+    </section>
+    <section class="panel"><h2>6차 · 제품 LOT에서 원자재까지 역추적</h2>
+      <ol class="rep__flow">
+        <li><strong>제품 LOT 선택</strong><small>SHP-030 · 출하 상세에서 조사할 LOT를 선택합니다. 제품 LOT 조회에는 다른 출하와 분할 자식 LOT의 출하도 연결될 수 있습니다.</small></li>
+        <li><strong>생산·검사·불출 대조</strong><small>LOT-020 · 생산지시와 실제 불출 내역을 따라 원 입고 LOT를 찾습니다. 출하실에서는 원 제품 LOT 판정과 생산의뢰별 주문 진행 화면을 열 수 있습니다.</small></li>
+        <li><strong>해당 출하로 복귀</strong><small>확정 건의 이력을 열거나 출하 후 불합격 경고에서 해당 건의 반품·정정을 확인합니다.</small></li>
+      </ol>
+    </section>
+    <section class="rep__changes">
+      <article class="rep__card"><h3>7차 · 물류 마감 엑셀</h3><dl>
+        <dt>기존</dt><dd>출하번호로 한 건을 조회해도 엑셀에서 번호 조건이 빠져 다른 출하까지 포함될 수 있었습니다.</dd>
+        <dt>개선</dt><dd>조회한 출하번호를 유지합니다. 전체 월마감은 번호를 비우고 확정일 범위를 조회하세요. 20,000건을 넘으면 기간을 좁히도록 안내합니다.</dd>
+      </dl></article>
+      <article class="rep__card"><h3>8차 · 거래처별 출하와 수금 대조</h3><dl>
+        <dt>기존</dt><dd>출하 대비 수금의 월별 합계에서 출하 이력으로 이동할 때 거래처 조건이 사라졌습니다.</dd>
+        <dt>개선</dt><dd>선택한 월과 거래처를 함께 유지합니다. MES 출하와 ERP 매출·수금은 월별 합계로 비교하며 개별 입금과 출하를 연결하지 않습니다.</dd>
+      </dl></article>
+    </section>
+    <section class="panel"><h2>9차 · 출하실 메뉴와 이동 권한 점검</h2>
+      <p>출하실 계정으로 허용된 20개 메뉴의 기본 화면이 열리는지 확인하고, 본문에 표시된 화면 링크가 출하실 조회 권한 범위에 있는지 검사합니다.</p>
+    </section>
+    <section class="panel"><details><summary>기존 출하실 점검 기록 · {{ shipping_review.on }}</summary>
+      {% for change in shipping_review.changes %}<h3>{{ change.title }}</h3><p>{{ change.after }}</p>{% endfor %}
+    </details></section>
+  </div>
+  {% endif %}
+  <div class="rep__sales">
+  <header class="rep__hd">
+    <div>
+      <h1>{{ d.title }}</h1>
+      <p>엘컴화인 MES · 점검일 {{ d.on }} · 부서 코드 {{ g.role.code }}</p>
+    </div>
+    <p>점검 순서: {% for c in order %}<span class="uc-dept{% if c == g.role.code %} uc-dept--w{% endif %}">{{ role_name[c] }}</span>{% endfor %}</p>
+  </header>
+
+  <div class="rep__kpis">
+    <div class="rep__kpi"><b>{{ g.opened }}</b><span>{{ g.role.name }}가 여는 화면 (처리 {{ w_count }} · 조회 {{ g.opened - w_count }})</span></div>
+    <div class="rep__kpi"><b>{{ d.changes | length }}</b><span>고친 화면</span></div>
+    <div class="rep__kpi"><b>{{ d.new_next | length }}</b><span>새로 이은 「다음 화면」</span></div>
+    <div class="rep__kpi"><b>{{ d.tests.cases | length }}</b><span>새 테스트 (전부 통과)</span></div>
+  </div>
+
+  <section class="panel">
+    <h2>점검 범위</h2>
+    <p>{{ d.scope }}</p>
+    <ol class="rep__flow">
+      {% for f in d.flow %}<li><strong>{{ f.step }}</strong>{% for s in f.screens %}<span class="uc-dept">{{ screen_name[s] }}</span>{% endfor %}<small>{{ f.note }}</small></li>{% endfor %}
+    </ol>
+  </section>
+
+  <section class="panel">
+    <h2>찾은 문제</h2>
+    <ul class="rep__list">{% for x in d.findings %}<li>{{ x }}</li>{% endfor %}</ul>
+  </section>
+
+  <section class="panel">
+    <h2>화면별 변경</h2>
+    <div class="rep__changes">
+      {% for c in d.changes %}
+      <article class="rep__card">
+        <h3>{{ screen_name[c.screen] }} <code>{{ c.screen }}</code> — {{ c.title }}</h3>
+        <dl><dt>전</dt><dd>{{ c.before }}</dd><dt>후</dt><dd class="rep__after">{{ c.after }}</dd></dl>
+        <p class="rep__files">{% for f in c.files %}<code>{{ f }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>{{ g.role.name }} 지식그래프 <small class="muted">핵심 화면 {{ g.screens | length }}개 · 업무 객체 {{ g.entities | length }}개 · 다음 화면 {{ g.next | length }}개 (굵은 청록 = 이번에 새로 이음)</small></h2>
+    {{ kg.legend(new=new) }}
+    <div class="uc-scroll">{{ kg.graph(g, id="rep", link=false, new=new) }}</div>
+    <p class="muted uc-note">시스템의 「업무 온톨로지」 화면(<code>/guide/ontology?role={{ g.role.code }}</code>)에서 같은 그림을 누르며 화면으로 이동할 수 있습니다.</p>
+  </section>
+
+  <section class="panel panel--grid">
+    <h2>다음 화면 연결 <small class="muted">{{ g.next | length }}개</small></h2>
+    <div class="grid-wrap"><table class="grid">
+      <thead><tr><th>이 화면에서</th><th>바로가기</th><th>다음 화면</th><th></th></tr></thead>
+      <tbody>{% for e in g.next %}<tr><td>{{ screen_name[e.src] }} <code>{{ e.src }}</code></td><td>{{ e.label }}</td><td>{{ screen_name[e.dst] }} <code>{{ e.dst }}</code></td><td>{% if (e.src ~ '>' ~ e.dst) in new %}<span class="rep__new">새로 이음</span>{% endif %}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+
+  <section class="panel">
+    <h2>검증</h2>
+    <p><code>{{ d.tests.file }}</code></p>
+    <ul class="rep__list">{% for x in d.tests.cases %}<li>{{ x }}</li>{% endfor %}</ul>
+    <p><strong>{{ d.tests.result }}</strong></p>
+  </section>
+
+  <section class="panel">
+    <h2>알아둘 점</h2>
+    <ul class="rep__list">{% for x in d.notes %}<li>{{ x }}</li>{% endfor %}</ul>
+  </section>
+
+  <p class="rep__ft">이 문서는 <code>uv run python tools/dept_report.py {{ g.role.code }}</code> 가 <code>docs/changes/data/{{ g.role.code }}.json</code> 과 시스템의 온톨로지(<code>app/ontology.py</code> · 권한 표 · 기능 계약)에서 만들었습니다 · 생성 {{ made_at }}</p>
+  </div>
+</div>
+</body>
+</html>

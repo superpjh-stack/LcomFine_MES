@@ -98,7 +98,7 @@
   <details class="cockpit-details">
     <summary>다른 지표 더 보기 <small class="muted">스코어보드 · 위험 · 출하 · 품질 · 수금 · 재고</small></summary>
     <div class="cockpit-details__body">
-    <div class="cockpit-context"><div><span class="eyebrow">EXECUTIVE CONTROL TOWER</span><h2><strong>{{ data.kind }}</strong> 경영 스코어보드</h2></div><p><span data-period>{{ data.period[0] | dt }} ~ {{ data.period[1] | dt }}</span>{% if data.asof %} · {{ c.asof_chip(data.asof) }}{% endif %}</p></div>
+    <div class="cockpit-context"><div><span class="eyebrow">EXECUTIVE CONTROL TOWER</span><h2><strong>{{ data.kind }}</strong> 경영 스코어보드</h2></div><p><span data-period>{{ data.period[0] | dt }} ~ {{ data.period[1] | dt }}</span>{% if data.asof %} · {{ c.asof_chip(data.asof) }}{% endif %}{% if screen_visible('MGT-010') %} · <a href="{{ nav.path_of('MGT-010') }}" title="달성률의 기준이 되는 목표">경영목표</a>{% endif %}{% if screen_visible('MGT-020') %} · <a href="{{ nav.path_of('MGT-020') }}" title="주의 · 위험을 가르는 기준">경보기준</a>{% endif %}</p></div>
     <section class="cockpit-scoreboard">
       {{ d.executive_strip(data.executive.hero_kpis, data.executive.attainment) }}
       {{ d.executive_risks(data.executive.risks) }}
@@ -106,16 +106,16 @@
     {{ d.process_flow(data.executive.flow) }}
     <section class="cockpit-causes">
       <article class="cockpit-card" data-cause-chart="cumulative">
-        <header><div><span class="eyebrow">CUMULATIVE GAP</span><h2>수주 · 출하 · 수금 누계</h2></div></header>
+        <header><div><span class="eyebrow">CUMULATIVE GAP</span><h2>수주 · 출하 · 수금 누계</h2></div>{% if screen_visible('RPT-070') %}<a href="{{ nav.path_of('RPT-070') }}{% if form.customer %}?customer={{ form.customer }}{% endif %}">수주별 진행현황 →</a>{% endif %}</header>
         {{ ch.lines(data.executive.causes.cumulative, ["수주", "출하", "수금"], name="executive-cumulative", height=230) }}
       </article>
       <article class="cockpit-card" data-cause-chart="due_forecast">
-        <header><div><span class="eyebrow">NEXT 7 DAYS</span><h2>납기 위험 예측</h2></div></header>
+        <header><div><span class="eyebrow">NEXT 7 DAYS</span><h2>납기 위험 예측</h2></div>{% if screen_visible('TRK-020') %}<a href="{{ nav.path_of('TRK-020') }}">납기 현황 →</a>{% endif %}</header>
         {{ ch.columns(data.executive.causes.due_forecast, 230, tone={}) }}
         {{ ch.data_table("executive-due", data.executive.causes.due_forecast, "납기일", "위험 건") }}
       </article>
       <article class="cockpit-card" data-cause-chart="quality_pareto">
-        <header><div><span class="eyebrow">QUALITY LOSS</span><h2>품질 불량 Pareto</h2></div></header>
+        <header><div><span class="eyebrow">QUALITY LOSS</span><h2>품질 불량 Pareto</h2></div>{% if screen_visible('RPT-030') %}<a href="{{ nav.path_of('RPT-030') }}?date_from={{ data.period[0] }}&amp;date_to={{ data.period[1] }}">품질 리포트 →</a>{% endif %}</header>
         {{ ch.bars_h(data.executive.causes.quality_pareto, sort=true) }}
         {{ ch.data_table("executive-quality", data.executive.causes.quality_pareto, "불량 유형", "수량") }}
       </article>

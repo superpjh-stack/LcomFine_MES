@@ -51,3 +51,10 @@ def test_single_handle_keeps_contract(p):
 @pytest.mark.parametrize("role", ["sl", "pr", "sh", "ds", "ac", "st", "ex", "admin"])
 def test_inbox_opens_for_every_department(role):
     assert client(role).get("/home/notifications").status_code == 200
+
+
+@pytest.mark.fn("F-HOME-021")
+def test_grouped_alerts_keep_distinct_events_and_unlinked_rows():
+    rows = [{"id": i, "link": link, "event_key": event}
+            for i, (link, event) in enumerate([("/a", "due"), ("/a", "due"), ("/a", "new"), (None, "new"), (None, "new")], 1)]
+    assert [(r["id"], r["times"]) for r in notify.grouped(rows)] == [(1, 2), (3, 1), (4, 1), (5, 1)]

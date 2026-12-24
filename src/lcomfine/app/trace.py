@@ -92,23 +92,30 @@ def _material_lots(ids: list[int]) -> list[dict]:
     return rows
 
 
-def _judgements(ids: list[int]) -> dict[int, dict]:
-    """{제품 LOT id: 현재 판정 행} — 자기 → 원 LOT 순으로 판정이 있는 가장 가까운 LOT 의 최대 seq. 판정이 없으면 빠진다(미판정)."""
+def lot_judgements(kind: str, ids: list[int]) -> dict[int, dict]:
+    """각 LOT에서 가장 가까운 판정 기준 LOT와 최신 차수를 일괄 조회한다."""
     if not ids:
         return {}
+    table, inspection, fk = {
+        "원자재": ("material_lot", "incoming_inspection", "material_lot_id"),
+        "제품": ("product_lot", "product_inspection", "product_lot_id"),
+    }[kind]
     rows = conn.q(
-        """with recursive up as (
-               select id as start_id, id, parent_lot_id, 0 as depth from product_lot where id = any(%s)
+        f"""with recursive up as (
+               select id as start_id, id, parent_lot_id, lot_no, 0 as depth from {table} where id = any(%s)
                union all
-               select up.start_id, p.id, p.parent_lot_id, up.depth + 1
-                 from up join product_lot p on p.id = up.parent_lot_id
+               select up.start_id, p.id, p.parent_lot_id, p.lot_no, up.depth + 1
+                 from up join {table} p on p.id = up.parent_lot_id
            )
-           select distinct on (up.start_id) up.start_id, q.result, q.seq, q.inspected_at, q.product_lot_id
-             from up join product_inspection q on q.product_lot_id = up.id
-            order by up.start_id, up.depth, q.seq desc""",
-        (ids,),
-    )
+           select distinct on (up.start_id) up.start_id, q.result, q.seq, q.inspected_at, q.{fk},
+                  up.id as source_id, up.lot_no as source_no
+             from up join {inspection} q on q.{fk} = up.id
+            order by up.start_id, up.depth, q.seq desc""", (ids,))
     return {r["start_id"]: r for r in rows}
+
+
+def _judgements(ids: list[int]) -> dict[int, dict]:
+    return lot_judgements("제품", ids)
 
 
 def _product_lots(ids: list[int], shipped: dict[int, object] | None) -> list[dict]:

@@ -1,0 +1,9 @@
+{% if screen_id in ("INS-010", "INS-020") %}
+  {% set tab_queries = {"INS-010": {"date": f.date}, "INS-020": {"date": f.date},
+                        "INS-030": {"from": f.date, "to": f.date}, "INS-040": {"from": f.date, "to": f.date}} %}
+{% else %}
+  {% set scope = {} %}
+  {% for key in ("from", "to", "period", "wo", "item", "defect") if f[key] %}{% set _ = scope.update({key: f[key]}) %}{% endfor %}
+  {% set tab_queries = {"INS-030": scope, "INS-040": scope} %}
+  {% if f.from and f.from == f.to %}{% set _ = tab_queries.update({"INS-010": {"date": f.from}, "INS-020": {"date": f.from}}) %}{% endif %}
+{% endif %}

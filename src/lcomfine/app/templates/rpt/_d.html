@@ -58,7 +58,8 @@
 
 {# 표 — cols: [(key, label, digits | none)] · digits none = 글자, 수 = 숫자 열 #}
 {#   접힌 상세 표(D-532) — 그래프가 먼저다. open=true 는 바로 조치할 목록(미착수 · 불합격)에만 쓴다 #}
-{% macro table(name, title, cols, rows, empty_text="미수집", open=false) -%}
+{#   links: {열 key: (화면 ID, 쿼리 이름)} — 그 칸을 해당 화면 링크로(열 권한이 없으면 글자 그대로) #}
+{% macro table(name, title, cols, rows, empty_text="미수집", open=false, links={}, row_params={}, fragment="") -%}
 <details class="panel panel--grid panel--fold" data-table="{{ name }}"{% if open and rows %} open{% endif %}>
   <summary><h2>{{ title or "상세 표" }}</h2><small class="muted">{{ rows | length }}건</small></summary>
   {% if not rows %}
@@ -71,7 +72,7 @@
     <tr>
       {% for key, label, digits in cols %}
       {% set v = r[key] if key in r else none %}
-      <td{% if digits is not none %} class="num"{% endif %}>{% if digits is none %}{{ v | dt if (v is not string and v is not none and v.__class__.__name__ in ("date", "datetime")) else (v | txt) }}{% else %}{{ v | num(digits, "미수집") }}{% endif %}</td>
+      <td{% if digits is not none %} class="num"{% endif %}>{% if key in links and v and screen_visible(links[key][0]) %}{% set L = links[key] %}{% set lq = {L[1]: (r[L[2]] if (L | length) > 2 and L[2] else v)} %}{% if (L | length) > 3 %}{% set _ = lq.update(L[3]) %}{% endif %}{% for param, column in row_params.items() %}{% set _ = lq.update({param: r[column]}) %}{% endfor %}<a href="{{ nav.path_of(L[0]) }}?{{ lq | urlencode }}{% if fragment %}#{{ fragment }}{% endif %}">{{ v }}</a>{% elif digits is none %}{{ v | dt if (v is not string and v is not none and v.__class__.__name__ in ("date", "datetime")) else (v | txt) }}{% else %}{{ v | num(digits, "미수집") }}{% endif %}</td>
       {% endfor %}
     </tr>
     {% endfor %}
@@ -159,11 +160,11 @@
 
 {% macro executive_risks(rows) -%}
 <section class="cockpit-card cockpit-risks" data-executive-risks>
-  <header><div><span class="eyebrow">ACTION QUEUE</span><h2>경영 위험 Top 5</h2></div><a href="/mgt/issues">전체 보기</a></header>
+  <header><div><span class="eyebrow">ACTION QUEUE</span><h2>경영 위험 Top 5</h2></div><a href="{{ nav.path_of('MGT-030') }}">전체 보기</a></header>
   <ol>
     {% for r in rows %}<li>
       <span class="risk-rank num">{{ loop.index }}</span>
-      <span class="risk-copy"><strong>{{ r.title }}</strong><small>{{ r.source_screen }} · {{ r.owner_role | txt }}{% if r.due_date %} · {{ r.due_date | dt }}까지{% endif %}</small></span>
+      <span class="risk-copy"><strong>{% if screen_visible('MGT-030') %}<a href="{{ nav.path_of('MGT-030') }}#issue-{{ r.id }}" title="이 위험의 조치 배정 · 진행 보기">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}</strong><small>{% if screen_visible(r.source_screen) %}<a href="{{ nav.path_of(r.source_screen) }}" title="근거 화면 열기">근거 {{ r.source_screen }}</a>{% else %}{{ r.source_screen }}{% endif %} · {{ r.owner_role | txt }}{% if r.due_date %} · {{ r.due_date | dt }}까지{% endif %}</small></span>
       <span class="chip chip--{{ 'bad' if r.severity == '위험' else 'warn' }}">{{ r.severity }}</span>
     </li>{% else %}<li class="risk-empty">현재 열린 경영 위험이 없습니다.</li>{% endfor %}
   </ol>

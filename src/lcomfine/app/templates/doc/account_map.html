@@ -39,8 +39,8 @@
     <tbody>
     {% for r in rows %}
     <tr>
-      <td><code>{{ r.login_id }}</code></td><td>{{ r.user_name }}</td><td>{{ r.role_code }}</td><td>{{ ui.chip(r.status) }}</td>
-      <td><code>{{ r.account_id }}</code></td><td>{{ f.use_chip('Y' if r.active else 'N') }}</td><td>{{ r.token_n }}</td>
+      <td>{% if screen_visible('SYS-010') %}<a href="{{ nav.path_of('SYS-010') }}?q={{ r.login_id | urlencode }}" title="사용자 관리에서 보기"><code>{{ r.login_id }}</code></a>{% else %}<code>{{ r.login_id }}</code>{% endif %}</td><td>{{ r.user_name }}</td><td>{{ r.role_code }}</td><td>{{ ui.chip(r.status) }}</td>
+      <td><code>{{ r.account_id }}</code></td><td>{{ f.use_chip('Y' if r.active else 'N') }}</td><td>{% if r.token_n and screen_visible('SYS-040') %}<a href="{{ nav.path_of('SYS-040') }}?tab=sso&amp;login={{ r.login_id | urlencode }}" title="SSO 기록 보기">{{ r.token_n }}</a>{% else %}{{ r.token_n }}{% endif %}</td>
       <td>{{ (r.updated_at or r.created_at) | dt }} · {{ (r.updated_by or r.created_by) | txt }}</td>
       <td>{{ f.edit_link("F-DOC-022", "edit=" ~ r.id) }}
           {{ f.del_btn("/doc/account-map/" ~ r.id ~ "/delete", "F-DOC-023", confirm="삭제할까요? 발급 기록이 있으면 지우지 않고 사용 중지로 바꿉니다.") }}</td>
@@ -58,7 +58,7 @@
     <thead><tr><th>사번</th><th>이름</th><th>부서</th><th>사용자 상태</th><th>비고</th></tr></thead>
     <tbody>
     {% for u in unmapped %}
-    <tr><td><code>{{ u.login_id }}</code></td><td>{{ u.user_name }}</td><td>{{ u.role_code }}</td><td>{{ ui.chip(u.status) }}</td>
+    <tr><td>{% if screen_visible('SYS-010') %}<a href="{{ nav.path_of('SYS-010') }}?q={{ u.login_id | urlencode }}" title="사용자 관리에서 보기"><code>{{ u.login_id }}</code></a>{% else %}<code>{{ u.login_id }}</code>{% endif %}</td><td>{{ u.user_name }}</td><td>{{ u.role_code }}</td><td>{{ ui.chip(u.status) }}</td>
         <td>{% if u.inactive_account %}사용 중지 매핑 <code>{{ u.inactive_account }}</code>{% else %}매핑 없음{% endif %}</td></tr>
     {% endfor %}
     </tbody>

@@ -1,0 +1,5 @@
+{# 한 제품의 인쇄 기준 셋(사양 · 시안 · 판)을 서로 잇는다 — `{% import "std/_rel.html" as rel %}`. 스크립트 없음.
+   here = 지금 화면 ID(가리키지 않는다). 그 화면을 여는 부서에만 보인다. `item` 은 제품 id(세 화면 공통 조회 인자). #}
+{% macro item_links(item_id, here, name="") -%}
+{% for sid, label in [("STD-010", "사양"), ("STD-040", "시안"), ("STD-030", "판")] if sid != here and screen_visible(sid) %}<a class="btn btn-sm btn-ghost" href="{{ nav.path_of(sid) }}?item={{ item_id }}" aria-label="{{ name }} {{ label }} 보기">{{ label }}</a>{% endfor %}
+{%- endmacro %}

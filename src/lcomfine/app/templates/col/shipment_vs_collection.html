@@ -34,20 +34,23 @@
   <h2>월별 합 <small class="muted">MES 출하 · ERP 매출 · 수금</small></h2>
   <div class="grid-wrap"><table class="grid">
     <thead><tr><th>월</th><th class="num">출하 건수</th><th class="num">출하 수량</th><th class="num">매출액</th><th class="num">수금액</th></tr></thead>
-    <tbody>{% for m in data.monthly %}<tr data-month="{{ m.ym }}"><td>{{ m.ym }}</td><td class="num">{{ m.shipments | num }}</td><td class="num">{{ m.shipped_qty | num(3) }}</td><td class="num">{{ m.sales_amount | num }}</td><td class="num">{{ m.collected_amount | num }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for m in data.monthly %}<tr data-month="{{ m.ym }}"><td>{% if screen_visible('SHP-030') %}<a href="{{ nav.path_of('SHP-030') }}?date_from={{ month_range[m.ym][0] }}&amp;date_to={{ month_range[m.ym][1] }}{% if form.customer %}&amp;customer={{ form.customer | urlencode }}{% endif %}" title="{{ '선택한 거래처의 ' if form.customer else '' }}그 달 확정 출하 이력">{{ m.ym }}</a>{% else %}{{ m.ym }}{% endif %}</td><td class="num">{{ m.shipments | num }}</td><td class="num">{{ m.shipped_qty | num(3) }}</td><td class="num">{{ m.sales_amount | num }}</td><td class="num">{{ m.collected_amount | num }}</td></tr>{% endfor %}</tbody>
   </table></div>
 </section>
 <section class="panel panel--grid">
   <h2>월 · 거래처별 — MES 출하 수량·건수와 ERP 매출·수금 나란히</h2>
   {% if data.rows %}
   <div class="grid-wrap grid-wrap--tall"><table class="grid">
-    <thead><tr><th>월</th><th>거래처</th><th class="num">출하 건수 (MES)</th><th class="num">출하 수량 (MES)</th><th class="num">매출액 (ERP)</th><th class="num">수금액 (ERP)</th><th class="num">ERP 행</th></tr></thead>
+    <thead><tr><th>월</th><th>거래처</th><th class="num">출하 건수 (MES)</th><th class="num">출하 수량 (MES)</th><th class="num">매출액 (ERP)</th><th class="num">수금액 (ERP)</th><th class="num">ERP 행</th><th>그 달 내역</th></tr></thead>
     <tbody>
     {% for r in data.rows %}
     <tr data-month="{{ r.ym }}" data-customer="{{ r.customer_id }}">
-      <td>{{ r.ym }}</td><td>{{ r.customer_code }} · {{ r.customer_name }}</td>
+      {% set mr = month_range[r.ym] %}
+      <td>{{ r.ym }}</td><td>{% if screen_visible('COL-050') %}<a href="{{ nav.path_of('COL-050') }}?customer={{ r.customer_id }}#cust-{{ r.customer_id }}" title="이 거래처의 미수 잔액 보기">{{ r.customer_code }} · {{ r.customer_name }}</a>{% else %}{{ r.customer_code }} · {{ r.customer_name }}{% endif %}</td>
       <td class="num">{{ r.shipments | num }}</td><td class="num">{{ r.shipped_qty | num(3) }}</td>
       <td class="num">{{ r.sales_amount | num }}</td><td class="num">{{ r.collected_amount | num }}</td><td class="num">{{ r.erp_rows | num }}</td>
+      <td class="row-next">{% if screen_visible('SHP-030') %}<a class="btn btn-sm" href="{{ nav.path_of('SHP-030') }}?date_from={{ mr[0] }}&amp;date_to={{ mr[1] }}&amp;customer={{ r.customer_id }}">출하 이력</a>{% endif %}
+        {% if screen_visible('COL-040') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-040') }}?customer={{ r.customer_id }}&amp;date_from={{ mr[0] }}&amp;date_to={{ mr[1] }}">수금 내역</a>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>

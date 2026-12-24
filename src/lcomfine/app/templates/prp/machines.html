@@ -14,6 +14,9 @@
   {{ f.input("date_to", "종료일", form.date_to, type="date") }}
   <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button><a class="btn btn-ghost" href="{{ nav.path_of('PRP-020') }}">초기화</a></div>
 </form>
+{% if not notice and tab_queries.get("PRP-010") and screen_visible("PRP-010") %}
+<p class="muted">월별 가동률 탭은 종료일이 속한 {{ report_end.year }}년 {{ report_end.month }}월 전체를 보여줍니다.</p>
+{% endif %}
 </section>
 {% if not notice %}<p class="muted report-scope">조회 기간: {{ form.date_from }} ~ {{ form.date_to }} · 양끝 날짜 포함</p>{% endif %}
 
@@ -46,7 +49,8 @@
     <tbody>
     {% for r in rows %}
     <tr data-equipment="{{ r.equipment_code }}">
-      <td><code>{{ r.equipment_code }}</code></td><td>{{ r.equipment_name | txt("공통코드 밖") }}</td>
+      <td><code>{{ r.equipment_code }}</code>
+        {% if r.entries and screen_visible("PRD-030") %}<a class="btn btn-sm" href="{{ nav.path_of('PRD-030') }}?from={{ report_start }}&amp;to={{ report_end }}&amp;equipment={{ r.equipment_code | urlencode }}" aria-label="{{ r.equipment_code }} 생산일보 보기">일보 보기</a>{% endif %}</td><td>{{ r.equipment_name | txt("공통코드 밖") }}</td>
       <td class="num">{{ r.work_orders | num(blank="미수집") }}</td><td class="num">{{ r.entries | num(blank="미수집") }}</td>
       <td class="num">{{ r.produced_qty | num(3, "미수집") }}</td><td class="num">{{ r.good_qty | num(3, "미수집") }}</td>
       <td class="num">{{ r.loss_qty | num(3, "미수집") }}</td><td>{{ ui.undecided(loss_decision) }}</td>

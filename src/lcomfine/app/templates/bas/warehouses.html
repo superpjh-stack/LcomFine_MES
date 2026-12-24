@@ -30,11 +30,11 @@
   {{ f.textarea("initial_locations", "위치 일괄 등록 (선택)", rows=4, placeholder="한 줄에 위치코드=위치명 또는 엑셀 두 열 붙여넣기") }}
   {{ f.input("note", "비고") }}
 {% endcall %}
-{% call f.form_box("위치 등록", "/bas/warehouses", "F-BAS-031", open=err_back, id="loc-form") %}
+{% call f.form_box("위치 등록", "/bas/warehouses", "F-BAS-031", open=err_back or (selected_wh and not locations), id="loc-form") %}
   <input type="hidden" name="target" value="location">
   {% set opts = [] %}
   {% for w in warehouses if w.use_yn == "Y" %}{% set _ = opts.append((w.id, w.warehouse_code ~ " " ~ w.warehouse_name)) %}{% endfor %}
-  {{ f.select("warehouse_id", "창고", opts, "", required=true) }}
+  {{ f.select("warehouse_id", "창고", opts, selected_wh or "", required=true) }}
   {{ f.input("location_code", "위치 코드", required=true) }}
   {{ f.input("location_name", "위치명", required=true) }}
 {% endcall %}
@@ -48,9 +48,10 @@
     <tbody>
     {% for r in warehouses %}
     <tr>
-      <td><code>{{ r.warehouse_code }}</code></td><td>{{ r.warehouse_name }}</td><td class="num">{{ r.location_count | num }}</td>
+      <td><code>{{ r.warehouse_code }}</code></td><td>{{ r.warehouse_name }}</td><td class="num"><a href="?warehouse={{ r.id }}#locations" aria-label="{{ r.warehouse_name }} 위치 보기">{{ r.location_count | num }}곳 보기</a></td>
       <td>{{ f.use_chip(r.use_yn) }}</td><td>{{ r.note | txt }}</td>
-      <td>{% if fn_allowed.get("F-BAS-032") %}<a class="btn btn-sm" href="?edit={{ r.id }}">수정</a>{% endif %}
+      <td>{% if screen_visible("INV-010") %}<a class="btn btn-sm" href="{{ nav.path_of('INV-010') }}?{{ dict(warehouse=r.warehouse_code) | urlencode }}">LOT 재고</a>{% endif %}
+          {% if fn_allowed.get("F-BAS-032") %}<a class="btn btn-sm" href="?edit={{ r.id }}">수정</a>{% endif %}
           {{ f.del_btn("/bas/warehouses/" ~ r.id ~ "/delete", "F-BAS-033", hidden={"target": "warehouse"}) }}</td>
     </tr>
     {% endfor %}
@@ -59,7 +60,11 @@
   {% else %}{{ ui.empty() }}{% endif %}
 </section>
 
-<section class="panel panel--grid">
+<section class="panel panel--grid" id="locations">
+  <nav class="status-pills" aria-label="창고별 위치">
+    <a class="status-pill{{ ' is-active' if selected_wh is none }}" href="{{ nav.path_of('BAS-030') }}#locations">전체 창고</a>
+    {% for w in warehouses %}<a class="status-pill{{ ' is-active' if w.id == selected_wh }}" href="?warehouse={{ w.id }}#locations">{{ w.warehouse_name }} <b>{{ w.location_count }}</b></a>{% endfor %}
+  </nav>
   <h2>위치 (랙·구역) <small class="muted">{{ locations | length }}곳</small></h2>
   {% if locations %}
   <div class="grid-wrap"><table class="grid">
@@ -69,12 +74,12 @@
     <tr>
       <td><code>{{ r.warehouse_code }}</code></td><td><code>{{ r.location_code }}</code></td><td>{{ r.location_name }}</td>
       <td class="num">{{ r.stock_qty | num(3) }}</td><td>{{ f.use_chip(r.use_yn) }}</td>
-      <td>{% if fn_allowed.get("F-BAS-032") %}<a class="btn btn-sm" href="?edit_location={{ r.id }}">수정</a>{% endif %}
+      <td>{% if fn_allowed.get("F-BAS-032") %}<a class="btn btn-sm" href="?edit_location={{ r.id }}{% if selected_wh %}&amp;warehouse={{ selected_wh }}{% endif %}#loc-form">수정</a>{% endif %}
           {{ f.del_btn("/bas/warehouses/" ~ r.id ~ "/delete", "F-BAS-033", hidden={"target": "location"}, confirm="위치를 삭제할까요? 재고가 남은 위치는 삭제할 수 없고, 참조가 있으면 사용 중지로 바꿉니다.") }}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}{{ ui.empty() }}{% endif %}
+  {% else %}{{ ui.empty("등록된 위치가 없습니다.") }}{% endif %}
 </section>
 {% endblock %}

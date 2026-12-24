@@ -829,7 +829,8 @@ class Flow:
 
         # 9 출하 지시 (영업부 — 정본 영업부 흐름 · D-523) — 판정 알림 링크 화면에서 재고 행을 고른다
         html = self.get("SHP-010 판정 알림 링크로 열기", "sl", f"/shp/orders?lot={P1}").text
-        m = re.search(r'<option value="(\d+)" selected>' + re.escape(P1), html)
+        # 재고 선택지는 가용 수량 · 위치 · 상태를 data-* 로 함께 싣는다 — 값과 selected 사이의 다른 속성은 허용한다
+        m = re.search(r'<option value="(\d+)"[^>]*\sselected>' + re.escape(P1), html)
         self.expect(m is not None, f"SHP-010 ?lot={P1} 가 1번 줄에 그 LOT 재고를 골라 둔다")
         sid = m.group(1)
         v["P1sid"] = sid
@@ -1233,11 +1234,14 @@ class Flow:
         html = self.c("admin").get("/inv/stock").text
         screen = {}
         for m in re.finditer(r'<tr data-lot="([^"]+)">(.*?)</tr>', html, re.S):
+            # 창고 · 위치는 한 칸(창고 이름 · <small>창고 코드</small> · 「위치 <코드>」), 가용은 data-available 칸
             tds = re.findall(r"<td[^>]*>(.*?)</td>", m.group(2), re.S)
-            if len(tds) >= 9:
-                key = (m.group(1), _html.unescape(re.sub("<[^>]+>", "", tds[4])).strip(),
-                       _html.unescape(re.sub("<[^>]+>", "", tds[5])).strip())
-                screen[key] = num(re.sub("<[^>]+>", "", tds[8]))
+            wh = re.search(r"<small[^>]*>([^<]*)</small>", tds[2]) if len(tds) >= 6 else None
+            loc = re.search(r'class="stock-location">\s*위치\s*([^<]*)<', tds[2]) if len(tds) >= 6 else None
+            av = re.search(r"data-available>([^<]*)<", m.group(2))
+            if wh and loc and av:
+                key = (m.group(1), _html.unescape(wh.group(1)).strip(), _html.unescape(loc.group(1)).strip())
+                screen[key] = num(av.group(1))
         dbv = {(r["lot_no"], r["warehouse_code"], r["location_code"]): r["qty"] - r["allocated_qty"] for r in rows}
         mism = [f"{k}: 화면 {screen.get(k)} ≠ {dbv[k]}" for k in dbv if k in screen and screen[k] != dbv[k]]
         missing = [k for k in dbv if k not in screen]
@@ -1452,8 +1456,8 @@ class Flow:
 
     @staticmethod
     def row_cells(html: str, attrs: str) -> list[str] | None:
-        """`<tr {attrs}>` 한 행의 td 글자(태그 제거). 없으면 None."""
-        m = re.search(r"<tr " + attrs + r">(.*?)</tr>", html, re.S)
+        """`<tr {attrs} …>` 한 행의 td 글자(태그 제거). 없으면 None. 행에 붙는 다른 속성(id · class)은 허용한다."""
+        m = re.search(r"<tr " + attrs + r"(?:\s[^>]*)?>(.*?)</tr>", html, re.S)
         if not m:
             return None
         return [_html.unescape(re.sub("<[^>]+>", "", td)).strip() for td in re.findall(r"<td[^>]*>(.*?)</td>", m.group(1), re.S)]

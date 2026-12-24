@@ -2,7 +2,7 @@
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
 {% set path = nav.path_of('INS-030') %}
-{% set base = {} %}{% for k in ("period", "from", "to", "item", "defect") if f[k] %}{% set _ = base.update({k: f[k]}) %}{% endfor %}
+{% set base = {} %}{% for k in ("period", "from", "to", "item", "defect", "wo") if f[k] %}{% set _ = base.update({k: f[k]}) %}{% endfor %}
 {% macro href(extra={}, drop=()) %}{% set qd = {} %}{% for k, v in base.items() if k not in drop %}{% set _ = qd.update({k: v}) %}{% endfor %}{% for k, v in extra.items() if v %}{% set _ = qd.update({k: v}) %}{% endfor %}{{ path }}{% if qd %}?{{ qd | urlencode }}{% endif %}{% endmacro %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
@@ -13,6 +13,8 @@
 </nav>
 
 <form class="filters" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+  {% if f.wo %}<input type="hidden" name="wo" value="{{ f.wo }}"><strong>지시 {{ f.wo }}</strong>
+  <a class="btn btn-sm" href="{{ href(drop=('wo',)) }}">지시 필터 해제</a>{% endif %}
   <label class="field field--grow"><span>찾기</span><input type="search" name="item" value="{{ f.item }}" placeholder="제품 코드 · 제품명 · 지시번호 일부"></label>
   {% if f.defect %}<input type="hidden" name="defect" value="{{ f.defect }}">{% endif %}
   {% call ui.filters_more(open=(f.from or f.to), label="날짜 지정") %}
@@ -24,7 +26,7 @@
 </form>
 
 <section class="kpis">
-  {{ ui.kpi("검사일보", rows | length | num) }}{{ ui.kpi("지시", orders | num) }}{{ ui.kpi("검사 합", u.q(totals.inspected_qty) if rows else none) }}{{ ui.kpi("불량 합", u.q(totals.defect_qty) if rows else none) }}
+  {{ ui.kpi("검사일보", rows | length | num) }}{{ ui.kpi("지시", orders | num) }}{{ ui.kpi("검사 합", u.q(totals.inspected_qty) if rows else none) }}{% if f.defect %}{{ ui.kpi(defect_names.get(f.defect, f.defect) ~ " 수량", u.q(selected_qty)) }}{% endif %}{{ ui.kpi("해당 일보 전체 불량" if f.defect else "불량 합", u.q(totals.defect_qty) if rows else none) }}
 </section>
 
 {% if types or days %}
@@ -58,7 +60,7 @@
 {% endif %}
 
 <section class="panel panel--grid">
-  <h2>검사일보 현황 <small class="muted">{{ rows | length | num }}건{% if f.defect %} · {{ defect_names.get(f.defect, f.defect) }} 있는 일보{% endif %}{% if rows | length == 2000 %}(최근 2,000건까지 — 기간을 좁혀 주세요){% endif %}</small></h2>
+  <h2>검사일보 현황 <small class="muted">{{ rows | length | num }}건{% if f.defect %} · {{ defect_names.get(f.defect, f.defect) }} 있는 일보{% endif %}{% if rows | length == 2000 %}(최근 2,000건까지 — 기간을 좁혀 주세요){% endif %}</small>{% if screen_visible("INS-040") %} <a class="btn btn-sm" href="{{ nav.path_of('INS-040') }}?{% if d_from %}from={{ d_from }}&amp;{% endif %}{% if d_to %}to={{ d_to }}&amp;{% endif %}{% if not d_from and not d_to %}period=all&amp;{% endif %}{% if f.wo %}wo={{ f.wo | urlencode }}&amp;{% endif %}{% if f.item %}item={{ f.item | urlencode }}&amp;{% endif %}{% if f.defect %}defect={{ f.defect | urlencode }}&amp;{% endif %}state=all">지시 대비 검사 보기</a>{% endif %}</h2>
   {% if rows %}
   <div class="grid-wrap"><table class="grid item-grid">
     <thead><tr><th>제품 · 지시</th><th class="num">검사</th><th class="num">불량</th><th>불량유형</th></tr></thead>
@@ -68,10 +70,13 @@
       <tr class="hist-day"><th colspan="4">{% if screen_visible("INS-010") %}<a href="{{ nav.path_of('INS-010') }}?date={{ r.work_date }}">{{ r.work_date | dt }}</a>{% else %}{{ r.work_date | dt }}{% endif %} <small class="muted">{{ weekdays[r.work_date.weekday()] }}요일</small></th></tr>
       {% endif %}
       <tr>
-        <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small class="muted">지시 {{ r.work_order_no }} · {{ r.item_code }}{% if r.note %} · {{ r.note }}{% endif %}</small></td>
+        <td class="item-cell wo-wrap"><strong>{{ r.item_name }}</strong><small class="muted">지시 {{ r.work_order_no }} · {{ r.item_code }}{% if r.note %} · {{ r.note }}{% endif %}</small>
+          {% if screen_visible("INS-010") %}<a class="btn btn-sm" href="{{ nav.path_of('INS-010') }}?edit={{ r.id }}#daily-form" aria-label="{{ r.work_date }} {{ r.work_order_no }} 검사일보 보기">해당 일보 보기</a>{% endif %}
+        </td>
         <td class="num">{{ u.q(r.inspected_qty) }}</td>
-        <td class="num"><strong class="{{ 'prd-loss' if r.defect_qty and r.defect_qty > 0 }}">{{ u.q(r.defect_qty) }}</strong></td>
-        <td class="changed-cell">{% for k, v in r.defects.items() %}<span class="chip {{ 'chip--warn' if k == f.defect else 'chip--muted' }}" title="{{ defect_names.get(k, k) }}">{{ k }} {{ v }}</span> {% else %}<span class="muted">-</span>{% endfor %}</td>
+        <td class="num"><strong class="{{ 'prd-loss' if r.defect_qty and r.defect_qty > 0 }}">{{ u.q(r.defect_qty) }}</strong>
+          {% if r.defect_qty and screen_visible("INS-040") %}<br><a class="prd-detail-link" href="{{ nav.path_of('INS-040') }}?wo={{ r.work_order_no | urlencode }}&amp;from={{ r.work_date }}&amp;to={{ r.work_date }}&amp;state=all">당일 지시 비교</a>{% endif %}</td>
+        <td class="changed-cell">{% for k, v in r.defects.items() %}<span class="chip {{ 'chip--warn' if k == f.defect else 'chip--muted' }}" title="{{ k }}">{{ defect_names.get(k, k) }} {{ v }}</span> {% else %}<span class="muted">-</span>{% endfor %}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -81,7 +86,7 @@
 
 {% if legacy %}
 <details class="panel panel--grid ps-legacy" data-legacy{% if not rows and legacy.total.n %} open{% endif %}>
-  <summary><h2>기존 FINE MES 실적 <small class="muted">{{ legacy.total.n | num }}건{% if legacy.total.first %} · {{ legacy.total.first | dt }} ~ {{ legacy.total.last | dt }}{% endif %}{% if legacy.total.n > legacy.limit %} · 최근 {{ legacy.limit | num }}건만 표시{% endif %} · 조회 전용</small></h2></summary>
+  <summary><h2>기존 FINE MES 실적 <small class="muted">{% if f.defect %}불량유형 필터 미적용 · {% endif %}{{ legacy.total.n | num }}건{% if legacy.total.first %} · {{ legacy.total.first | dt }} ~ {{ legacy.total.last | dt }}{% endif %}{% if legacy.total.n > legacy.limit %} · 최근 {{ legacy.limit | num }}건만 표시{% endif %} · 조회 전용</small></h2></summary>
   {% if not legacy.rows %}{{ ui.empty("조건에 맞는 기존 실적이 없습니다.") }}{% else %}
   <div class="kpis">{{ ui.kpi("입고 수량 합", u.q(legacy.total.qty)) }}{{ ui.kpi("불량 합", u.q(legacy.total.defects)) }}</div>
   <div class="grid-wrap grid-wrap--tall"><table class="grid">

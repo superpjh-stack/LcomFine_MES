@@ -11,6 +11,7 @@
 {% macro pill(label, n, cond) %}
 {% set on = cond.get("item_type", "") == form.item_type and cond.get("use", "") == form.use and cond.get("missing", "") == form.missing %}
 {% set query = dict(cond, q=form.q) if form.q else cond %}
+{% if form.customer %}{% set query = dict(query, customer=form.customer) %}{% endif %}
 <a class="status-pill{{ ' is-active' if on }}" href="{{ path }}{% if query %}?{{ query | urlencode }}{% endif %}"{% if on %} aria-current="true"{% endif %}>{{ label }} <b class="num">{{ n | num }}</b></a>
 {% endmacro %}
 {% macro unit_input(value="") %}
@@ -52,6 +53,11 @@
 {% endcall %}
 {% endif %}
 
+{% if form.customer %}
+<p>거래처 <strong>{{ form.customer }}</strong>의 발주명이 등록된 품목
+  <a class="btn btn-sm" href="{{ path }}?{{ dict(keep, customer='') | urlencode }}">거래처 조건 해제</a>
+</p>
+{% endif %}
 <nav class="status-pills" aria-label="품목 빠른 필터">
   {{ pill("전체", counts.total, {}) }}
   {% for val, label in TYPES %}{{ pill(label, type_counts.get(val, 0), {"item_type": val}) }}{% endfor %}
@@ -61,7 +67,7 @@
 
 <form class="filters" method="get" role="search" aria-label="조회 조건">
   <label class="field field--grow"><span>품목 찾기</span><input type="search" name="q" value="{{ form.q }}" placeholder="품목명 · 품목 코드 · 규격 · 고객사 발주명 일부만 입력해도 됩니다"></label>
-  {% for k in ("item_type", "use", "missing") if form[k] %}<input type="hidden" name="{{ k }}" value="{{ form[k] }}">{% endfor %}
+  {% for k in ("item_type", "use", "missing", "customer") if form[k] %}<input type="hidden" name="{{ k }}" value="{{ form[k] }}">{% endfor %}
   <div class="filters__go"><button type="submit" class="btn btn-primary">찾기</button>{% if keep %}<a class="btn btn-ghost" href="{{ path }}">초기화</a>{% endif %}</div>
 </form>
 
@@ -69,14 +75,14 @@
   <h2>품목 목록 <small class="muted">{{ matched | num }}건{% if pages > 1 %} · {{ page }} / {{ pages }}쪽{% endif %}</small></h2>
   {% if rows %}
   <div class="grid-wrap"><table class="grid item-grid{% if pages > 1 %} plain{% endif %}"{% if pages == 1 %} data-server-page{% endif %}>
-    <thead><tr><th>품목</th><th>구분</th><th>단위</th><th>생산 준비</th><th>사용</th>{% if fn_allowed.get("F-BAS-012") or fn_allowed.get("F-BAS-013") %}<th>관리</th>{% endif %}</tr></thead>
+    <thead><tr><th>품목</th><th>구분</th><th>단위</th><th>생산 준비 · 재고</th><th>사용</th>{% if fn_allowed.get("F-BAS-012") or fn_allowed.get("F-BAS-013") %}<th>관리</th>{% endif %}</tr></thead>
     <tbody>
     {% for r in rows %}
     <tr class="{{ 'is-selected' if edit and edit.id == r.id }}{{ ' dim' if r.use_yn != 'Y' }}">
-      <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }}{% if r.spec %} · {{ r.spec }}{% endif %}</small>{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}{% for n in r.customer_names %}<small class="customer-name" title="{{ n.customer_name }} 발주명">{{ n.code }} 발주명 · {{ n.name }}</small>{% endfor %}</td>
+      <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }}{% if r.spec %} · {{ r.spec }}{% endif %}</small>{% if r.note %}<small class="muted">{{ r.note }}</small>{% endif %}{% for n in r.customer_names %}<small class="customer-name" title="{{ n.customer_name }} 발주명">{% if screen_visible("BAS-020") %}<a href="{{ nav.path_of('BAS-020') }}?{{ dict(q=n.code) | urlencode }}">{{ n.customer_name }} ({{ n.code }})</a>{% else %}{{ n.code }}{% endif %} 발주명 · {{ n.name }}</small>{% endfor %}</td>
       <td>{{ r.item_type }}{% if not r.inspection_required %}<small class="chip chip--warn">검사 생략</small>{% endif %}</td>
       <td>{% if r.unit and r.unit.strip() %}{{ r.unit }}{% else %}<span class="chip chip--warn">단위 미입력</span>{% endif %}</td>
-      <td>{% if r.item_type == "제품" %}<span class="item-ready">{{ ready("사양", r.spec_n, "STD-010", r.id) }}{{ ready("시안", r.artwork_n, "STD-040", r.id) }}{{ ready("판", r.plate_n, "STD-030", r.id) }}</span>{% else %}<span class="muted">-</span>{% endif %}</td>
+      <td>{% if r.item_type == "제품" %}<span class="item-ready">{{ ready("사양", r.spec_n, "STD-010", r.id) }}{{ ready("시안", r.artwork_n, "STD-040", r.id) }}{{ ready("판", r.plate_n, "STD-030", r.id) }}</span>{% else %}{% if screen_visible("INV-010") %}<a class="btn btn-sm" href="{{ nav.path_of('INV-010') }}?{{ dict(item=r.item_code) | urlencode }}">LOT 재고</a>{% else %}<span class="muted">해당 없음</span>{% endif %}{% endif %}</td>
       <td>{{ f.use_chip(r.use_yn) }}</td>
       {% if fn_allowed.get("F-BAS-012") or fn_allowed.get("F-BAS-013") %}
       <td><span class="item-actions">

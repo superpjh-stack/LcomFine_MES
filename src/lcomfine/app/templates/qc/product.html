@@ -5,6 +5,7 @@
 {% block body %}
 <div class="incoming">
 {{ ui.screen_head(screen.name) }}
+{% include "qc/_receipt.html" %}
 <div class="incoming-summary" aria-label="조회된 LOT 검사 현황">
   {% for label, count in counts.items() %}<div class="incoming-stat"><span>{{ '검사 대기' if label == '대기' else label }}</span><strong>{{ count }}<small>건</small></strong></div>{% endfor %}
 </div>
@@ -19,19 +20,33 @@
 {% if selected %}
 <section class="panel incoming-editor" id="inspection-editor" aria-labelledby="inspection-title" tabindex="-1">
   <div class="incoming-heading"><h2 id="inspection-title">{{ ('재판정' if selected.seq else '검사 결과 입력') if can_w and (selected.seq or not selected.parent_lot_id) else '제품 LOT 상세' }}</h2><a class="btn btn-ghost" href="{{ list_url }}">닫기</a></div>
-  <div class="incoming-lot"><code>{{ selected.lot_no }}</code>{{ u.stock_chips(selected.status, selected.allocated_qty) }}</div>
+  <div class="incoming-lot"><code>{{ selected.lot_no }}</code>{{ u.stock_chips(selected.status, selected.allocated_qty) }}
+    {% if (selected.seq or selected.inherited) and screen_visible("QC-030") %}<a class="btn btn-sm btn-ghost" href="{{ nav.path_of('QC-030') }}?lot={{ selected.source_no | urlencode }}&amp;kind=제품검사&amp;exact=1">판정 이력</a>{% endif %}
+    {% if screen_visible("INV-010") %}<a class="btn btn-sm btn-ghost" href="{{ nav.path_of('INV-010') }}?lot={{ selected.lot_no | urlencode }}&amp;exact=1">재고 보기</a>{% endif %}
+    {% if screen_visible('LOT-020') %}<a class="btn btn-sm" href="{{ nav.path_of('LOT-020') }}?product_lot_no={{ selected.lot_no | urlencode }}">출하·원자재 추적</a>{% endif %}
+  </div>
   <dl class="incoming-facts">
     <div><dt>품목</dt><dd>{{ selected.item_name }} <small>{{ selected.item_code }}</small></dd></div>
     <div><dt>제품 수량</dt><dd>{{ u.q(selected.qty) }}</dd></div>
-    <div><dt>작업지시</dt><dd>{{ selected.work_order_no }}</dd></div>
+    <div><dt>작업지시</dt><dd>{{ selected.work_order_no }}
+      {% if screen_visible("MAT-030") %}<a class="btn btn-sm" href="{{ nav.path_of('MAT-030') }}?wo={{ selected.work_order_no | urlencode }}#receipt-history">이 지시의 입고 내역</a>{% endif %}</dd></div>
     <div><dt>출하 할당 수량</dt><dd>{{ u.q(selected.allocated_qty) }}</dd></div>
     <div><dt>확정 출하</dt><dd>{{ selected.shipped_n }}건{% if selected.shipped_n and selected.result == '불합격' %} <span class="chip chip--bad">출하 후 불합격</span>{% endif %}</dd></div>
-    {% if selected.seq %}<div><dt>최근 판정 · {{ selected.seq }}차</dt><dd>{{ selected.result }} · {{ selected.inspected_at | dt }}{% if selected.inspected_qty is not none %}<small>검사 {{ selected.inspected_qty | num(3) }} · 양품 {{ (selected.inspected_qty - (selected.defect_qty or 0)) | num(3) }} · 불량 {{ (selected.defect_qty or 0) | num(3) }}{% for code, q in selected.defects.items() %} · {{ defect_names.get(code, code) }} {{ q }}{% endfor %}</small>{% elif selected.defect_qty is not none %}<small>불량 {{ selected.defect_qty | num(3) }}</small>{% endif %}</dd></div>{% endif %}
+    {% if selected.seq %}<div><dt>최근 판정 · {{ selected.seq }}차</dt><dd>{{ selected.result }} · {{ selected.inspected_at | dt }}{% if selected.inspected_qty is not none %}<small>검사 {{ selected.inspected_qty | num(3) }}{% if selected.defect_qty is not none %} · 양품 {{ (selected.inspected_qty - selected.defect_qty) | num(3) }} · 불량 {{ selected.defect_qty | num(3) }}{% else %} · 불량 수량 미입력{% endif %}{% for code, q in selected.defects.items() %} · {{ defect_names.get(code, code) }} {{ q }}{% endfor %}</small>{% elif selected.defect_qty is not none %}<small>불량 {{ selected.defect_qty | num(3) }}</small>{% endif %}</dd></div>{% endif %}
+    {% if selected.seq %}<div><dt>최근 판정 비고</dt><dd>{{ selected.note or '미입력' }}</dd></div>{% endif %}
   </dl>
-  {% if selected.shipped_n %}<p class="alert alert--warn">이미 확정된 출하가 {{ selected.shipped_n }}건 있습니다. 재판정은 남은 재고 상태에 적용되며, 확정된 출하는 변경되지 않습니다.</p>{% endif %}
+  {% if selected.impact %}
+  <div class="alert {{ 'alert--warn' if selected.impact.allocated or selected.impact.confirmed else '' }}">
+    <strong>재판정 적용 범위</strong> · 선택 LOT와 판정을 따르는 분할 LOT {{ selected.impact.children }}개
+    {% if selected.impact.allocated %}<p>출하 할당 {{ u.q(selected.impact.allocated) }} · 불합격으로 변경하면 해당 재고의 출하 확정이 차단됩니다.</p>{% endif %}
+    {% if selected.impact.confirmed %}<p>이미 확정된 출하가 {{ selected.impact.confirmed }}건 있습니다. 재판정은 남은 재고 상태에 적용되며, 확정된 출하는 변경되지 않습니다.</p>{% endif %}
+  </div>
+  {% elif selected.shipped_n %}<p class="alert alert--warn">이미 확정된 출하가 {{ selected.shipped_n }}건 있습니다.</p>{% endif %}
+  {% if selected.inherited %}<p>판정 기준 LOT <strong>{{ selected.source_no }}</strong> · {{ selected.inherited.seq }}차 {{ selected.inherited.result }}
+    <a class="btn btn-sm" href="{{ nav.path_of('QC-020') }}?lot={{ selected.source_no | urlencode }}&amp;edit={{ selected.inherited.product_lot_id }}#inspection-editor">판정 기준 LOT 보기</a></p>{% endif %}
   {% if selected.parent_lot_id and not selected.seq %}<p class="muted">분할 LOT입니다. 원 LOT 판정을 따르며, 현재 적용된 상태는 재고 상태에서 확인할 수 있습니다.</p>
   {% elif can_w %}
-  <form method="post" action="{{ nav.path_of('QC-020') }}{% if selected.seq %}/{{ selected.id }}{% endif %}" id="product-judge-{{ selected.id }}" data-unsaved-guard>
+  <form method="post" action="{{ nav.path_of('QC-020') }}{% if selected.seq %}/{{ selected.id }}{% if request.query_params.get('stock') %}?stock={{ request.query_params.get('stock') | urlencode }}{% endif %}{% endif %}" id="product-judge-{{ selected.id }}" data-unsaved-guard>
     {% if not selected.seq %}<input type="hidden" name="product_lot_id" value="{{ selected.id }}">{% endif %}
     <fieldset class="incoming-result"><legend>검사 판정 <span class="muted">(필수)</span></legend>
       <label><input type="radio" name="result" value="합격" required><span><strong>합격</strong><small>재고를 가용 상태로 변경</small></span></label>
@@ -49,6 +64,7 @@
         {% for d in defect_types %}<input type="hidden" name="defect_code" value="{{ d.code }}"><label class="field"><span>{{ d.code_name }}</span><input name="defect_code_qty" inputmode="decimal" autocomplete="off"></label>{% endfor %}
       </div>
     </fieldset>
+    <p class="prd-review" role="status" data-verdict-lot="{{ selected.lot_no }}">판정을 선택하면 저장 후 재고 상태를 확인할 수 있습니다.</p>
     <div class="incoming-save">{% if selected.seq %}<span class="muted">기존 판정은 보존하고 {{ selected.seq + 1 }}차 판정으로 저장합니다.</span>{% endif %}<button class="btn btn-primary">{{ '재판정 저장' if selected.seq else '검사 결과 저장' }}</button></div>
   </form>
   {% else %}<p class="muted">조회 전용 계정입니다.</p>{% endif %}

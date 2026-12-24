@@ -82,6 +82,12 @@
   {% if live %}<div class="grid-wrap"><table class="grid"><thead><tr><th>회차 / 파일</th><th>기준 기간</th><th class="num">반영 / 전체 행</th><th class="num">오류·미매핑</th><th>업로드 일시 / 담당자</th><th>확인</th></tr></thead><tbody>
   {% for b in live %}<tr data-batch="{{ b.id }}" data-status="{{ b.status }}"{% if shown and shown.id == b.id %} class="is-selected"{% endif %}><td><code>{{ b.batch_no }}</code><div class="erp-filename">{{ b.source_file }}</div><small class="muted">{{ b.round_no }}회차 · {{ b.status }}</small></td><td>{{ b.period_from | dt }} ~ {{ b.period_to | dt }}</td><td class="num">{{ b.applied_count | num }} / {{ b.row_count | num }}</td><td class="num">{{ b.error_count | num }}<div class="muted">미연결 {{ b.unmapped_count | num }}</div></td><td>{{ b.uploaded_at | dt }}<div class="muted">{{ b.created_by | txt }}</div></td><td><a class="btn btn-sm" href="{{ nav.path_of('COL-010') }}?batch={{ b.id }}#erp-batch-errors">오류 행 확인</a></td></tr>{% endfor %}
   </tbody></table></div>{% else %}{{ ui.empty('아직 반영된 회차가 없습니다. 엑셀 파일을 선택해 검증해 주세요.') }}{% endif %}
+  <nav class="next-steps" data-next-steps aria-label="반영한 뒤 다음 단계">
+    <span class="next-steps__label">반영한 뒤</span>
+    {% if screen_visible('COL-030') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-030') }}">① 미연결 거래처 코드 정리{% if unmapped %} ({{ unmapped | length }}){% endif %}</a>{% endif %}
+    {% if screen_visible('COL-040') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-040') }}">② 수금 현황 확인</a>{% endif %}
+    {% if screen_visible('COL-050') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-050') }}">③ 거래처별 미수 확인</a>{% endif %}
+  </nav>
 </section>
 
 <section class="panel" id="erp-batch-errors" tabindex="-1">
@@ -89,4 +95,5 @@
   {% if shown %}<p class="erp-selected-batch">선택한 회차: <strong>{{ shown.batch_no }}</strong> · {{ shown.status }} · {{ shown.source_file }}</p><p class="muted">거래처 미연결 {{ shown.unmapped_count }}행 · 그 외 입력 오류 {{ shown.error_count - shown.unmapped_count }}행. 미연결은 거래처 코드 매핑에서, 입력 오류는 ERP 원본에서 수정합니다.</p>{% if screen_visible('COL-030') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-030') }}">거래처 코드 연결</a>{% endif %}{{ c.row_table(error_rows, fields, cmap, limit) }}{% else %}{{ ui.empty("미수집 — 올라온 회차가 없습니다") }}{% endif %}
 </section>
 </div>
+{% call ui.basis() %}ERP 원본의 열 구성은 {{ ui.undecided("D-516") }} 상태입니다. 매출액 열이 연결되지 않으면 미수 잔액을 계산할 수 없습니다.{% endcall %}
 {% endblock %}

@@ -46,7 +46,8 @@
     <tbody>
     {% for r in data.rows %}
     <tr data-equipment="{{ r.equipment_code }}">
-      <td><code>{{ r.equipment_code }}</code></td><td>{{ r.equipment_name | txt("공통코드 밖") }}</td>
+      <td><code>{{ r.equipment_code }}</code>
+        {% if r.entries and screen_visible("PRD-030") %}<a class="btn btn-sm" href="{{ nav.path_of('PRD-030') }}?from={{ report_start }}&amp;to={{ report_end }}&amp;equipment={{ r.equipment_code | urlencode }}" aria-label="{{ r.equipment_code }} 생산일보 보기">일보 보기</a>{% endif %}</td><td>{{ r.equipment_name | txt("공통코드 밖") }}</td>
       <td class="num">{{ r.days | num(blank="미수집") }}</td><td class="num">{{ r.entries | num(blank="미수집") }}</td>
       <td class="num">{{ r.run_minutes | num(blank="미수집") }}</td><td class="num">{{ r.stop_minutes | num(blank="미수집") }}</td>
       <td class="num">{{ r.rate | num(1, "미수집") }}</td>

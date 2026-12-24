@@ -24,3 +24,13 @@ def test_print_groups_filters_split_and_near(world, pr):  # noqa: F811
     assert split.count('class="sheet print-sheet prd-sheet"') >= 2 and "/ " in split
     empty = _get(pr, date="2026-10-22").text
     assert "미수집" in empty and "일보가 있는 가까운 날" in empty and "2026-10-20" in empty
+
+
+def test_print_scope_and_missing_equipment(world, pr):  # noqa: F811
+    world.daily(pr, 40)
+    page = _get(pr, date="2026-10-20", equipment="EQ01").text
+    assert "인쇄 대상 · 2026-10-20" in page and "생산일보 업무 선택" in page
+    assert "/prd/status?from=2026-10-20&amp;to=2026-10-20" in page
+    missing = _get(pr, date="2026-10-20", equipment="NO-DAILY").text
+    assert "다른 설비 일보" in missing and "data-print disabled" in missing
+    assert "에 입력한 생산일보가 없습니다" not in missing

@@ -16,6 +16,9 @@
   {{ f.select("customer", "거래처", cust_opts, form.customer) }}
   <div class="filters__go"><button type="submit" class="btn btn-primary">조회</button><a class="btn btn-ghost" href="{{ nav.path_of('PRP-030') }}">초기화</a></div>
 </form>
+{% if not notice and tab_queries.get("PRP-010") and screen_visible("PRP-010") %}
+<p class="muted">월별 가동률 탭은 종료일이 속한 {{ report_end.year }}년 {{ report_end.month }}월 전체를 보여줍니다.</p>
+{% endif %}
 </section>
 {% if not notice %}<p class="muted report-scope">조회 기간: {{ form.date_from }} ~ {{ form.date_to }} · 양끝 날짜 포함</p>{% endif %}
 
@@ -39,8 +42,8 @@
     <tbody>
     {% for r in data.rows %}
     <tr data-customer="{{ r.customer_id }}">
-      <td>{{ r.customer_name }}</td><td><code>{{ r.item_code }}</code></td><td>{{ r.item_name }}</td>
-      <td class="num">{{ r.work_orders | num }}</td><td class="num">{{ r.receipts | num }}</td><td class="num">{{ r.qty | num(3) }}</td>
+      <td>{% if screen_visible('TRK-030') %}<a href="{{ nav.path_of('TRK-030') }}?customer={{ r.customer_id }}" title="이 거래처의 주문 · 출하 · 수금 보기">{{ r.customer_name }}</a>{% else %}{{ r.customer_name }}{% endif %}</td><td><code>{{ r.item_code }}</code></td><td>{{ r.item_name }}</td>
+      <td class="num">{{ r.work_orders | num }}</td><td class="num">{% if screen_visible("MAT-040") %}<a href="{{ nav.path_of('MAT-040') }}?from={{ report_start }}&amp;to={{ report_end }}&amp;completion={{ r.customer_id }}&amp;product={{ r.item_code | urlencode }}" aria-label="{{ r.customer_name }} {{ r.item_code }} 입고 내역">{{ r.receipts | num }}건 보기</a>{% else %}{{ r.receipts | num }}{% endif %}</td><td class="num">{{ r.qty | num(3) }}</td>
     </tr>
     {% endfor %}
     </tbody>

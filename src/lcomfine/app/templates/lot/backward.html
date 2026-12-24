@@ -31,8 +31,14 @@
 {% if r.rejected_after_shipment %}
 <section class="panel alert alert--bad" role="alert">
   <h2>출하 후 불합격 — 확인이 필요합니다</h2>
-  <p>확정된 출하에 포함된 제품 LOT이 이후 재판정에서 불합격되었습니다. 기존 출하 기록은 유지됩니다.{% if screen_visible('SHP-020') %} 반품·정정은 <a href="{{ nav.path_of('SHP-020') }}">출하 확정 화면</a>에서 확인하세요.{% endif %}</p>
-  <ul>{% for x in r.rejected_after_shipment %}<li data-flag="rejected-after-shipment"><strong>{{ x.product_lot_no }}</strong> · 출하 {{ x.shipment_no }} · 확정 {{ x.confirmed_at | dt }} · {{ x.seq }}차 불합격 {{ x.inspected_at | dt }}</li>{% endfor %}</ul>
+  <p>확정된 출하에 포함된 제품 LOT이 이후 재판정에서 불합격되었습니다. 기존 출하 기록은 유지됩니다.</p>
+  <ul>{% for x in r.rejected_after_shipment %}<li data-flag="rejected-after-shipment"><strong>{{ x.product_lot_no }}</strong> · 출하 {{ x.shipment_no }} · 확정 {{ x.confirmed_at | dt }} · {{ x.seq }}차 불합격 {{ x.inspected_at | dt }}
+    {% if screen_visible('SHP-020') %}
+      {% for ship in r.shipments if ship.shipment_no == x.shipment_no and ship.status == '확정' %}
+      <a class="btn btn-sm" href="{{ nav.path_of('SHP-020') }}?no={{ ship.shipment_no | urlencode }}&amp;adjust={{ ship.id }}&amp;overview=1#shipment-adjustment">이 출하의 반품·정정 확인</a>
+      {% endfor %}
+    {% endif %}
+  </li>{% endfor %}</ul>
 </section>
 {% endif %}
 <section class="panel" id="origin-lots">
@@ -55,6 +61,27 @@
 <section class="panel" id="step-{{ st.key }}" tabindex="-1">
   <div class="trace-step-head"><h2>{{ loop.index }}. {{ st.label }} <small class="muted">{{ r[st.key] | length }}건</small></h2><a class="btn btn-sm btn-ghost" href="#trace-summary">요약으로</a></div>
   <p class="muted">{{ notes[st.key] }}</p>
+  {% if st.key == 'shipments' and screen_visible('SHP-030') %}
+    {% for ship in r.shipments if ship.status == '확정' %}
+    <a class="btn btn-sm" href="{{ nav.path_of('SHP-030') }}?no={{ ship.shipment_no | urlencode }}&amp;detail={{ ship.id }}#shipment-history-detail">{{ ship.shipment_no }} 출하 이력</a>
+    {% endfor %}
+  {% elif st.key == 'product_lots' and screen_visible('QC-030') %}
+    {% for lot in r.product_lots | unique(attribute='root_lot_no') %}
+    <a class="btn btn-sm" href="{{ nav.path_of('QC-030') }}?lot={{ lot.root_lot_no | urlencode }}&amp;kind=제품검사">{{ lot.root_lot_no }} 원 LOT 검사 이력</a>
+    {% endfor %}
+  {% elif st.key == 'product_lots' and screen_visible('QC-020') %}
+    {% for lot in r.product_lots | unique(attribute='root_lot_no') %}
+    <a class="btn btn-sm" href="{{ nav.path_of('QC-020') }}?lot={{ lot.root_lot_no | urlencode }}&amp;edit={{ lot.root_lot_id }}#inspection-editor">{{ lot.root_lot_no }} 원 LOT 판정 보기</a>
+    {% endfor %}
+  {% elif st.key == 'work_orders' and screen_visible('WO-020') %}
+    {% for wo in r.work_orders %}
+    <a class="btn btn-sm" href="{{ nav.path_of('WO-020') }}?q={{ wo.work_order_no | urlencode }}">{{ wo.work_order_no }} 생산지시서</a>
+    {% endfor %}
+  {% elif st.key == 'work_orders' and screen_visible('TRK-010') %}
+    {% for wo in r.work_orders | unique(attribute='request_no') %}
+    <a class="btn btn-sm" href="{{ nav.path_of('TRK-010') }}?request={{ wo.request_no | urlencode }}">{{ wo.request_no }} 주문 진행 보기</a>
+    {% endfor %}
+  {% endif %}
   {% if r[st.key] %}{{ t.step_table(st.key, r[st.key], friendly=true) }}{% else %}{{ ui.empty('연결된 ' ~ st.label ~ ' 기록이 없습니다. 해당 업무의 등록 및 연결 여부를 확인하세요.') }}{% endif %}
 </section>
 {% endfor %}

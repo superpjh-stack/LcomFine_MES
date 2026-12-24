@@ -140,6 +140,7 @@ def orders(request: Request, q: str | None = None, customer: str | None = None, 
                               "detail_outside": bool(detail and not any(r["id"] == detail["id"] for r in rows)),
                               "items": _items(), "stages": STAGES,
                               "can_edit_request": rbac.can_do(user, "F-WO-012"),
+                              "can_design": rbac.can(user, "STD-040", "W"),
                               "can_create_shipment": rbac.can_do(user, "F-SHP-011"),
                               "form": {"q": q or "", "customer": customer or "", "item": item or "",
                                        "request": request_no or ""}}, screen_id="TRK-010")
@@ -200,6 +201,7 @@ def due(request: Request, bucket: str | None = None, customer: str | None = None
                               "by_customer": sorted(by_customer.values(), key=lambda g: g["code"]),
                               "by_item": sorted(by_item.values(), key=lambda g: g["code"]),
                               "customers": _customers(), "items": _items(), "compliance": compliance, "period": ym,
+                              "can_ship": rbac.can(user, "SHP-010", "W"), "can_request": rbac.can(user, "WO-010"),
                               "form": {"customer": customer or "", "item": item or "", "period": ym}}, screen_id="TRK-020")
 
 

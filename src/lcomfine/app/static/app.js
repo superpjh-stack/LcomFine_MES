@@ -934,7 +934,7 @@
     hint.setAttribute("role", "status");
     part.after(hint);
     function update() {
-      var a = total.value.trim(), b = part.value.trim();
+      var a = total.value.trim().replace(/,/g, ""), b = part.value.trim().replace(/,/g, "");
       var diff = Math.round((Number(a) - Number(b)) * 1000) / 1000;
       hint.hidden = !a || !b || !Number.isFinite(diff) || Number(a) < 0 || Number(b) < 0;
       hint.classList.toggle("over", diff < 0);
@@ -986,32 +986,91 @@
     var loss = form.querySelector('input[name="loss_qty"]');
     quantityHint(prod, good, "생산 수량", "예상 로스");
     if (prod && good && loss) {
-      function syncLoss() {
-        var p = parseFloat(prod.value);
-        var g = parseFloat(good.value);
-        if (!isNaN(p) && !isNaN(g) && p >= g) {
-          var diff = Math.round((p - g) * 1000) / 1000;
-          loss.value = String(diff);
-        }
+      var review = form.querySelector("[data-daily-review]");
+      function milli(field) {
+        var raw = field.value.trim();
+        var valid = /^(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{0,3})?|\.\d{1,3})$/.test(raw);
+        var value = valid ? Math.round(Number(raw.replace(/,/g, "")) * 1000) : NaN;
+        field.setCustomValidity(!raw || value < 1e14 ? "" : "0 이상, 정수 11자리와 소수 3자리 이내로 입력하세요.");
+        return value;
       }
-      prod.addEventListener("input", syncLoss);
-      good.addEventListener("input", syncLoss);
+      function displayQty(value) { return (value / 1000).toLocaleString("ko-KR"); }
+      function syncLoss(event) {
+        var p = milli(prod), g = milli(good);
+        var complete = Number.isFinite(p) && Number.isFinite(g);
+        if (complete && p < g) good.setCustomValidity("양품 수량이 생산 수량보다 많습니다. 두 수량을 확인하세요.");
+        if (event && (event.target === prod || event.target === good) && complete && p >= g) {
+          loss.value = String((p - g) / 1000);
+        }
+        var l = milli(loss);
+        if (!review) return;
+        var note = "생산과 양품을 입력하면 로스가 자동 계산됩니다.";
+        var warning = false;
+        if (complete && g > p) {
+          note = "양품이 생산보다 " + displayQty(g - p) + " 많습니다. 수량을 확인하세요.";
+          warning = true;
+        } else if (complete) {
+          var after = Math.round(Number(review.dataset.before) * 1000) + g;
+          var left = Math.round(Number(review.dataset.target) * 1000) - after;
+          note = "저장 후 양품 누계 " + displayQty(after) + " · " +
+            (left < 0 ? "목표 초과 " + displayQty(-left) : "남은 목표 " + displayQty(left));
+          warning = left < 0 || l !== p - g;
+          if (l !== p - g) note += " · 계산한 로스는 " + displayQty(p - g) + "입니다. 입력값을 확인하세요.";
+        }
+        review.classList.toggle("is-warning", warning);
+        review.textContent = note;
+      }
+      [prod, good, loss].forEach(function (field) { field.addEventListener("input", syncLoss); });
+      syncLoss();
     }
     var defectTotal = form.querySelector('input[name="defect_qty"]');
     quantityHint(form.querySelector('input[name="inspected_qty"]'), defectTotal, "검사 수량", "검사 − 불량");
     var defectCodes = form.querySelectorAll('input[name="defect_code_qty"]');
-    if (defectTotal && defectCodes.length) {
-      defectCodes.forEach(function (inp) {
-        inp.addEventListener("input", function () {
-          var sum = 0;
-          var any = false;
-          defectCodes.forEach(function (c) {
-            var v = parseFloat(c.value);
-            if (!isNaN(v) && v > 0) { sum += v; any = true; }
-          });
-          defectTotal.value = any ? String(Math.round(sum * 1000) / 1000) : "0";
+    if (defectTotal && (defectCodes.length || form.id === "ins-daily-form")) {
+      var reviewBox = form.querySelector("[data-ins-review]");
+      var inspected = form.querySelector('input[name="inspected_qty"]');
+      function validateInspectionQuantity(field) {
+        var raw = field.value.trim();
+        var valid = !raw || /^(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:[.][0-9]{0,3})?|[.][0-9]{1,3})$/.test(raw);
+        field.setCustomValidity(valid ? "" : "검사·불량 수량은 0 이상, 소수점 세 자리까지 입력하세요.");
+      }
+      function validateDefects(event) {
+        var sum = 0;
+        defectCodes.forEach(function (input) {
+          var raw = input.value.trim().replace(/,/g, "");
+          var valid = !raw || /^(?:[0-9]+(?:[.][0-9]{0,3})?|[.][0-9]{1,3})$/.test(raw);
+          input.setCustomValidity(valid ? "" : "0 이상의 수량을 소수점 세 자리까지 입력하세요.");
+          if (valid && raw) sum += Math.round(Number(raw) * 1000);
         });
-      });
+        if (event && event.target.name === "defect_code_qty") defectTotal.value = String(sum / 1000);
+        var rawQty = defectTotal.value.trim().replace(/,/g, "");
+        var qty = rawQty ? Number(rawQty) : sum / 1000;
+        var limit = inspected && inspected.value.trim().replace(/,/g, "");
+        var error = "";
+        if (sum && qty !== sum / 1000) error = "불량유형 합계 " + (sum / 1000) + "와 불량 수량이 다릅니다.";
+        else if (limit && qty > Number(limit)) error = "불량 수량은 검사 수량을 넘을 수 없습니다.";
+        if (reviewBox) {
+          validateInspectionQuantity(inspected);
+          defectCodes.forEach(validateInspectionQuantity);
+          validateInspectionQuantity(defectTotal);
+          var left = Math.round(Number(reviewBox.dataset.good) * 1000) -
+            Math.round(Number(reviewBox.dataset.before) * 1000) - Math.round(Number(limit) * 1000);
+          var invalid = [inspected, defectTotal].concat(Array.from(defectCodes)).find(function (field) {
+            return field.value && !field.validity.valid;
+          });
+          var warning = invalid ? invalid.validationMessage : error;
+          reviewBox.classList.toggle("is-warning", Boolean(warning || (limit && left < 0)));
+          reviewBox.textContent = warning || (!limit ? "검사 수량을 입력하세요." :
+            "검사 후 정상 수량 " + (Math.round((Number(limit) - qty) * 1000) / 1000).toLocaleString("ko-KR") +
+            (left < 0 ? " · 생산 양품보다 누적 검사가 많습니다. 초과 " : " · 검사 남음 ") +
+            (Math.abs(left) / 1000).toLocaleString("ko-KR"));
+          if (!error && !defectTotal.validity.valid) return;
+        }
+        defectTotal.setCustomValidity(error);
+      }
+      form.addEventListener("input", validateDefects, true);
+      form.addEventListener("reset", function () { requestAnimationFrame(function () { validateDefects(); }); });
+      validateDefects();
     }
   });
 
@@ -1064,11 +1123,17 @@
   });
 
   /* 작업 변경·새로고침 전에 아직 저장하지 않은 생산 입력을 확인한다. */
-  document.querySelectorAll("form[data-unsaved-guard]").forEach(function (form) {
+  document.querySelectorAll('form[data-unsaved-guard], main form[method="post"]:not([data-auto-submit]):has(textarea, input[type="file"], input[type="password"], .form-grid), #roles-form').forEach(function (form) {
     var dirty = !!form.querySelector(".form-errors");
-    form.addEventListener("input", function () { dirty = true; });
-    form.addEventListener("change", function () { dirty = true; });
-    form.addEventListener("submit", function (e) { if (!e.defaultPrevented) dirty = false; });
+    function markChanged(event) {
+      if (event.target.type !== "search" && event.target.name) dirty = true;
+    }
+    form.addEventListener("input", markChanged);
+    form.addEventListener("change", markChanged);
+    form.addEventListener("reset", function () { dirty = false; });
+    window.addEventListener("submit", function (e) {
+      if (e.target === form && !e.defaultPrevented && !form.target) dirty = false;
+    });
     window.addEventListener("beforeunload", function (e) {
       if (dirty) { e.preventDefault(); e.returnValue = ""; }
     });
@@ -1519,12 +1584,16 @@
       var alt = keys(code).toLowerCase(), want = code.toLowerCase();
       var hit = rows().filter(function (r) { var l = r.dataset.lot.toLowerCase(); return l === want || l === alt; });
       if (!hit.length) {
+        if (form.hasAttribute("data-issue-source")) {
+          say("선택한 재고와 다른 바코드입니다. LOT와 위치를 확인하세요.", "bad"); return;
+        }
         if (!chosen().length) { location.href = bar.action + "?wo=" + encodeURIComponent(/[ㄱ-ㅣ가-힣]/.test(code) ? keys(code).toUpperCase() : code); return; }
         say("이 화면에 없는 LOT 입니다: " + code + " (재고가 없거나 취소된 LOT)", "bad"); return;
       }
-      var ok = hit.filter(function (r) { return r.dataset.status === "가용"; });
+      var ok = hit.filter(function (r) { return !!qty(r); });
       if (!ok.length) {
         var st = hit[0].dataset.status;
+        if (st === "가용") { say("이 LOT은 불출 가능한 잔량이 없습니다.", "bad"); return; }
         say(hit[0].dataset.lot + " 은(는) " + st + " LOT 이라 불출할 수 없습니다" + (st === "보류" ? " (입고검사 불합격)" : " — 입고검사 합격 뒤 불출합니다"), "bad"); return;
       }
       filter.value = ""; rows().forEach(function (r) { r.hidden = false; });
@@ -1572,5 +1641,205 @@
     var first = document.querySelector("main input:not([type=hidden]):not([disabled]), main select:not([disabled]), main textarea:not([disabled])");
     if (first) first.focus({ preventScroll: true });
   }
+  /* 현재 권한으로 렌더된 내용만 대상으로 이동한다. 미리보기와 저장은 실행하지 않는다. */
+  (function workNavigation() {
+    var guide = document.querySelector("[data-work-guide]");
+    if (!guide) return;
+    var main = guide.closest("main"), tools = guide.querySelector(".work-guide__tools");
+    function reveal(el) {
+      for (var node = el; node && node !== main; node = node.parentElement) {
+        if (node.tagName === "DETAILS") node.open = true;
+      }
+      el.classList.add("work-target");
+      if (el.tabIndex < 0) el.tabIndex = -1;
+      el.focus({preventScroll: true});
+      el.scrollIntoView({block: "center"});
+    }
+    function button(label, handler) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-sm";
+      b.textContent = label;
+      b.addEventListener("click", handler);
+      tools.appendChild(b);
+      return b;
+    }
+    function available(el) {
+      return !el.disabled && !el.closest("[hidden], [inert], dialog, template, .sr-only");
+    }
+    /* 저장 대상의 식별값을 버튼 옆에도 노출한다. 비밀번호 값은 요약에 넣지 않는다. */
+    main.querySelectorAll("#map-form, #user-form, #item-form, #cust-form, #loc-form, #wh-form").forEach(function (form) {
+      if (!(form instanceof HTMLFormElement) || form.method !== "post") return;
+      var fields = ["user_id", "login_id", "account_id", "user_name", "role_code", "status",
+        "customer_code", "customer_name", "item_code", "item_name", "item_type", "unit",
+        "warehouse_id", "warehouse_code", "warehouse_name", "location_code", "location_name", "use_yn"]
+        .map(function (key) { return form.elements.namedItem(key); })
+        .filter(function (field) { return field && field.type && field.type !== "hidden"; });
+      var actions = form.querySelector(".actions");
+      if (!fields.length || !actions) return;
+      var summary = document.createElement("p");
+      summary.className = "prd-review";
+      summary.setAttribute("role", "status");
+      actions.before(summary);
+      function review() {
+        var parts = fields.map(function (field) {
+          if (!field.value.trim()) return "";
+          return field.tagName === "SELECT" ? field.selectedOptions[0].textContent.trim() : field.value.trim();
+        }).filter(Boolean);
+        var password = form.querySelector('input[type=password]:not([required])');
+        if (password && password.value) parts.push("비밀번호 초기화 예정");
+        summary.hidden = !parts.length;
+        summary.textContent = "저장 대상 · " + parts.join(form.id === "map-form" ? " → " : " · ");
+        summary.classList.toggle("is-warning", Boolean(password && password.value));
+      }
+      form.addEventListener("input", review);
+      form.addEventListener("change", review);
+      review();
+    });
+
+    var closing = main.querySelector(".month-close__form");
+    if (closing) {
+      var closeButton = closing.querySelector("[data-confirm]");
+      var promptText = closeButton.dataset.confirm;
+      function updateClosingMonth() {
+        var month = closing.elements.month.value;
+        closeButton.dataset.confirm = month ? promptText.replace("선택한 월", month) : promptText;
+      }
+      closing.addEventListener("input", updateClosingMonth);
+      updateClosingMonth();
+    }
+    var months = main.querySelector('input[name="ym_from"]');
+    if (months && months.form && months.form.elements.ym_to) {
+      var endMonth = months.form.elements.ym_to;
+      function verifyMonths() {
+        endMonth.setCustomValidity(months.value && endMonth.value && months.value > endMonth.value ?
+          "끝 월은 시작 월과 같거나 이후여야 합니다." : "");
+      }
+      months.form.addEventListener("input", verifyMonths);
+      verifyMonths();
+    }
+    var xlsx = main.querySelector('form[action="/doc/account-map"] input[type=file]');
+    if (xlsx) xlsx.addEventListener("change", function () {
+      var file = xlsx.files[0];
+      xlsx.setCustomValidity(file && (!/\.xlsx$/i.test(file.name) || !file.size) ?
+        "내용이 있는 .xlsx 파일을 선택하세요." : "");
+      if (!xlsx.validity.valid) xlsx.reportValidity();
+    });
+    var upload = main.querySelector("[data-erp-upload]");
+    if (upload) {
+      var apply = upload.querySelector('button[value="apply"]');
+      if (apply) {
+        var original = apply.dataset.confirm;
+        function reviewUpload() {
+          var file = upload.elements.file.files[0];
+          apply.dataset.confirm = file ? file.name + " · " + upload.elements.period_from.value +
+            " ~ " + upload.elements.period_to.value + "\n" + original : original;
+        }
+        upload.addEventListener("change", reviewUpload);
+      }
+    }
+    var search = Array.from(main.querySelectorAll('input[type=search], form[role=search] input:not([type=hidden])')).find(available);
+    if (search) button("검색으로", function () { reveal(search); });
+    var editor = Array.from(main.querySelectorAll('form[method=post]')).find(function (form) {
+      return available(form) && !form.closest("tr") && !form.matches("[data-auto-submit]") &&
+        Array.from(form.querySelectorAll('input:not([type=hidden]):not([readonly]), textarea, select')).some(available);
+    });
+    if (editor) button("입력으로", function () {
+      var field = Array.from(editor.elements).find(function (el) {
+        return el.willValidate && !el.validity.valid && available(el);
+      });
+      reveal(field || editor.querySelector("fieldset, .field, .form-grid") || editor);
+    });
+    var sections = Array.from(main.querySelectorAll("h2, details > summary")).filter(function (el) {
+      return available(el) && !el.closest("tr, .print-sheet, .sheet, .grid-wrap") &&
+        !(el.tagName === "H2" && el.closest("summary"));
+    });
+    if (sections.length > 1) {
+      var picker = document.createElement("select");
+      picker.setAttribute("aria-label", "화면 내 이동");
+      picker.add(new Option("항목 바로가기", ""));
+      sections.forEach(function (el, i) {
+        var copy = el.cloneNode(true);
+        copy.querySelectorAll("button, small, form, .btn, .sr-only").forEach(function (n) { n.remove(); });
+        var text = copy.textContent.trim().replace(/\s+/g, " ");
+        if (text) picker.add(new Option(text.slice(0, 56), String(i)));
+      });
+      picker.addEventListener("change", function () {
+        if (!picker.value) return;
+        reveal(sections[Number(picker.value)]);
+        picker.value = "";
+      });
+      if (picker.options.length > 1) tools.appendChild(picker);
+    }
+    var tables = main.querySelectorAll("details[data-table]");
+    if (tables.length) {
+      var toggle = button("", function () {
+        var open = Array.from(tables).some(function (table) { return !table.open; });
+        tables.forEach(function (table) { table.open = open; });
+        label();
+      });
+      function label() {
+        toggle.textContent = Array.from(tables).every(function (table) { return table.open; }) ? "수치표 접기" : "수치표 펼치기";
+      }
+      tables.forEach(function (table) { table.addEventListener("toggle", label); });
+      label();
+    }
+    main.querySelectorAll("[data-verdict-lot]").forEach(function (box) {
+      var form = box.closest("form");
+      function showVerdict() {
+        var selected = form.querySelector('input[name="result"]:checked');
+        if (!selected) return;
+        var pass = selected.value === "합격";
+        box.classList.toggle("is-warning", !pass);
+        box.textContent = "LOT " + box.dataset.verdictLot + " · " + selected.value +
+          (pass ? " → 가용 재고" : " → 보류 재고") + " · 저장 전 LOT와 판정을 확인하세요.";
+      }
+      form.addEventListener("change", showVerdict);
+      showVerdict();
+    });
+  }());
+
+  /* 접힌 입력란의 오류도 보이게 하고 첫 오류와 해결 방법을 표시한다. */
+  var firstProblem;
+  document.addEventListener("invalid", function (e) {
+    var field = e.target;
+    if (!field.closest("main") || field.disabled) return;
+    for (var node = field.parentElement; node; node = node.parentElement) {
+      if (node.tagName === "DETAILS") node.open = true;
+    }
+    if (firstProblem || !field.form) return;
+    firstProblem = field;
+    setTimeout(function () { firstProblem = null; }, 0);
+    var problem = field.form.querySelector(".work-problem");
+    if (!problem) {
+      problem = document.createElement("p");
+      problem.className = "work-problem";
+      problem.setAttribute("role", "alert");
+      field.form.prepend(problem);
+    }
+    var title = field.dataset.errorName || field.getAttribute("aria-label");
+    var label = field.labels && field.labels[0];
+    if (!title && label) {
+      var copy = label.cloneNode(true);
+      copy.querySelectorAll("input, select, textarea, small, button").forEach(function (el) { el.remove(); });
+      title = copy.textContent.trim().replace(/\s+/g, " ").slice(0, 48);
+    }
+    problem.textContent = (title || "입력값 확인") + " · " + field.validationMessage;
+    field.form.addEventListener("input", function () { problem.remove(); }, {once:true});
+  }, true);
+
+  /* 같은 저장 요청이 연속으로 전송되지 않게 한다. 제출 단추의 name/value는 유지한다. */
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (event.defaultPrevented || form.method !== "post" || !form.closest("main") ||
+        form.target || form.hasAttribute("data-auto-submit") || (event.submitter && event.submitter.formTarget)) return;
+    if (form.hasAttribute("data-saving")) { event.preventDefault(); return; }
+    form.setAttribute("data-saving", "");
+    function unlock() { form.removeAttribute("data-saving"); }
+    setTimeout(unlock, 3500);
+  });
+  window.addEventListener("pageshow", function () {
+    document.querySelectorAll("form[data-saving]").forEach(function (form) { form.removeAttribute("data-saving"); });
+  });
   });
 })();

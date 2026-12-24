@@ -44,11 +44,15 @@ def _defects_in(codes: list[str], qtys: list[str]) -> dict:
     for c, q in zip(codes, qtys):
         c = (c or "").strip()
         v = num_in(q, f"불량 {c} 수량", required=False, allow_zero=True)
+        if not c and v:
+            raise _bad("불량유형", "수량을 입력한 불량유형을 선택하세요")
         if not c or v is None:
             continue
         if c not in known:
             raise _bad("불량유형", f"공통코드(불량유형)에 없는 코드입니다: {c[:30]}")
         if v:
+            if c in out:
+                raise _bad("불량유형", f"같은 유형의 수량을 한 칸에 합쳐 주세요: {c}")
             out[c] = str(v)
     return out
 
@@ -70,8 +74,8 @@ def _rows(f: dict) -> list[dict]:
         sql += " and (i.item_code ilike %s or i.item_name ilike %s or w.work_order_no ilike %s)"
         params += [f"%{f['item']}%"] * 3
     if f.get("wo"):
-        sql += " and w.work_order_no ilike %s"
-        params.append(f"%{f['wo']}%")
+        sql += " and w.work_order_no = %s"
+        params.append(f["wo"])
     return conn.q(sql + " order by d.work_date desc, w.work_order_no limit 2000", params)
 
 
@@ -253,7 +257,7 @@ def daily_print(request: Request, user: rbac.User = rbac.require_screen("INS-020
 def status(request: Request, user: rbac.User = rbac.require_screen("INS-030")):
     """F-INS-031 — 기간의 검사일보를 모아 본다: 합계 · 불량유형별 합(누르면 그 유형이 있는 일보만) · 일자별 검사/불량 막대
     · 일보 목록(날짜 묶음) · 기존 FINE MES 실적(접힘). `period`(기본 최근 3개월) 또는 `from`/`to` · `item`(제품 · 지시번호) · `defect`."""
-    f = {k: qs(request, k) for k in ("from", "to", "item", "period", "defect")}
+    f = {k: qs(request, k) for k in ("from", "to", "item", "period", "defect", "wo")}
     d_from, d_to = date_in(f["from"], "시작일"), date_in(f["to"], "종료일")
     if d_from and d_to and d_from > d_to:
         raise _bad("기간", "시작일이 종료일보다 늦습니다")
@@ -262,7 +266,7 @@ def status(request: Request, user: rbac.User = rbac.require_screen("INS-030")):
         d_from, d_to = _status_period(f["period"])
     else:
         f["period"] = ""
-    all_rows = _rows({"from": d_from.isoformat() if d_from else "", "to": d_to.isoformat() if d_to else "", "item": f["item"]})
+    all_rows = _rows({"from": d_from.isoformat() if d_from else "", "to": d_to.isoformat() if d_to else "", "item": f["item"], "wo": f["wo"]})
     names = {d["code"]: d["code_name"] for d in defect_types()}
     by_type: dict[str, dict] = {}
     for r in all_rows:
@@ -282,9 +286,10 @@ def status(request: Request, user: rbac.User = rbac.require_screen("INS-030")):
         start = d_from or days[0][0]
         days = [(start + timedelta(days=k), by_day.get(start + timedelta(days=k), [Decimal(0), Decimal(0)]))
                 for k in range((d_to - start).days + 1)]
-    legacy = fine_mes.inspection(d_from, d_to, f["item"])
+    legacy = None if f["wo"] else fine_mes.inspection(d_from, d_to, f["item"])
     return templating.render(request, "ins/status.html", {
         "legacy": legacy, "rows": rows, "f": f, "d_from": d_from, "d_to": d_to, "periods": STATUS_PERIODS,
+        "selected_qty": by_type.get(f["defect"], {}).get("qty", 0),
         "types": types, "type_max": max((g["qty"] for g in types), default=0), "defect_names": names,
         "days": days, "day_max": max((v[0] for _, v in days), default=0), "weekdays": "월화수목금토일",
         "orders": len({r["work_order_id"] for r in rows}),
@@ -299,7 +304,7 @@ INS_LOSS_SORTS = (("defect", "불량 많은 순"), ("left", "검사 덜 한 순"
 def loss_rate(request: Request, user: rbac.User = rbac.require_screen("INS-040")):
     """F-INS-041 — 지시별 지시 · 생산 양품 · 검사 · 불량 원 수량과 많은 불량유형(검사 로스율 산식은 미확정 D-519 — 비율을 만들지 않는다).
     `period`(기본 최근 3개월) 또는 `from`/`to`(검사일보 일자) · `wo`/`q` 지시번호 · 제품 · 거래처 · `state` · `sort`."""
-    f = {k: qs(request, k) for k in ("from", "to", "wo", "q", "period", "state", "sort")}
+    f = {k: qs(request, k) for k in ("from", "to", "wo", "q", "period", "state", "sort", "item", "defect")}
     d_from, d_to = date_in(f["from"], "시작일"), date_in(f["to"], "종료일")
     if d_from and d_to and d_from > d_to:
         raise _bad("기간", "시작일이 종료일보다 늦습니다")
@@ -313,24 +318,34 @@ def loss_rate(request: Request, user: rbac.User = rbac.require_screen("INS-040")
     if f["state"] not in dict(LOSS_STATES) or f["sort"] not in dict(INS_LOSS_SORTS):
         raise _bad("조건", "상태 · 정렬 값이 목록에 없습니다")
     order = {"defect": "defect_qty desc nulls last, last_day desc",
-             "left": "coalesce(max(p.good), 0) - sum(d.inspected_qty) desc, last_day desc",
+             "left": "coalesce(max(p.good), 0) - coalesce(max(a.inspected), 0) desc, last_day desc",
              "recent": "last_day desc, w.work_order_no desc"}[f["sort"]]
-    p = {"from": d_from, "to": d_to, "wo": f"%{f['wo']}%" if f["wo"] else None, "q": f"%{f['q']}%" if f["q"] else None}
+    p = {"from": d_from, "to": d_to, "wo": f["wo"] or None, "q": f"%{f['q']}%" if f["q"] else None}
     where = """(%(from)s::date is null or d.work_date >= %(from)s) and (%(to)s::date is null or d.work_date <= %(to)s)
-                and (%(wo)s::text is null or w.work_order_no ilike %(wo)s)
+                and (%(wo)s::text is null or w.work_order_no = %(wo)s)
                 and (%(q)s::text is null or w.work_order_no ilike %(q)s or i.item_code ilike %(q)s or i.item_name ilike %(q)s
                      or c.customer_name ilike %(q)s)"""
+    if f["item"]:
+        p["item"] = f"%{f['item']}%"
+        where += " and (w.work_order_no ilike %(item)s or i.item_code ilike %(item)s or i.item_name ilike %(item)s)"
+    if f["defect"]:
+        p["defect"] = f["defect"]
+        where += " and d.defects ? %(defect)s"
     base = f"""from work_order w join item i on i.id = w.item_id
                join production_request r on r.id = w.request_id join customer c on c.id = r.customer_id
-               join inspection_daily d on d.work_order_id = w.id
-              where {where}"""
+               join inspection_daily d on d.work_order_id = w.id"""
     counts = {r["k"]: r["n"] for r in conn.q(f"""select case when w.status in ('발행', '진행') then 'open' when w.status = '완료'
-                                                       then 'done' else 'other' end as k, count(distinct w.id) as n {base} group by 1""", p)}
+                                                       then 'done' else 'other' end as k, count(distinct w.id) as n {base} where {where} group by 1""", p)}
     state_sql = {"open": " and w.status in ('발행', '진행')", "done": " and w.status = '완료'", "all": ""}[f["state"]]
+    # 잔량은 기간·불량유형과 무관한 지시 전체의 생산 양품과 검사 누계를 비교한다.
+    joined = base + """
+        left join lateral (select sum(good_qty) as good from production_daily x where x.work_order_id = w.id) p on true
+        left join lateral (select sum(inspected_qty) as inspected from inspection_daily x where x.work_order_id = w.id) a on true"""
     rows = conn.q(f"""select w.id, w.work_order_no, w.qty as order_qty, w.status, w.equipment_code, i.item_code, i.item_name, i.unit,
                              c.customer_name, count(d.id) as days, sum(d.inspected_qty) as inspected_qty, sum(d.defect_qty) as defect_qty,
-                             max(d.work_date) as last_day, coalesce(max(p.good), 0) as good_total
-                        {base.replace("join inspection_daily d", "left join lateral (select sum(good_qty) as good from production_daily x where x.work_order_id = w.id) p on true join inspection_daily d")}{state_sql}
+                             max(d.work_date) as last_day, coalesce(max(p.good), 0) as good_total,
+                             coalesce(max(a.inspected), 0) as inspected_total
+                        {joined} where {where}{state_sql}
                        group by w.id, i.id, c.id order by {order} limit 1000""", p)
     types: dict[int, list] = {}
     if rows:
@@ -340,12 +355,14 @@ def loss_rate(request: Request, user: rbac.User = rbac.require_screen("INS-040")
                               join production_request r on r.id = w.request_id join customer c on c.id = r.customer_id
                               cross join lateral jsonb_each_text(d.defects) e
                              where {where} and d.work_order_id = any(%(ids)s)
-                             group by 1, 2 order by 1, 3 desc""", {**p, "ids": [r["id"] for r in rows]}):
+                             group by 1, 2 order by 1, 3 desc, 2""", {**p, "ids": [r["id"] for r in rows]}):
             types.setdefault(t["id"], []).append({"code": t["code"], "name": names.get(t["code"], t["code"]), "qty": t["qty"]})
     for r in rows:
         r["scale"] = max(r["order_qty"] or 0, r["good_total"] or 0, r["inspected_qty"] or 0) or 1
-        r["left"] = (r["good_total"] or 0) - (r["inspected_qty"] or 0)
+        r["left"] = r["good_total"] - r["inspected_total"]
         r["types"] = types.get(r["id"], [])
+        if f["defect"]:
+            r["types"].sort(key=lambda t: t["code"] != f["defect"])
     return templating.render(request, "ins/loss_rate.html", {
         "rows": rows, "f": f, "decision": "D-519", "d_from": d_from, "d_to": d_to, "periods": STATUS_PERIODS,
         "sorts": INS_LOSS_SORTS, "states": LOSS_STATES,

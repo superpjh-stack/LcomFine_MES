@@ -6,6 +6,7 @@
 <div class="prd-print-bar">
   {% call ui.screen_head(screen.name) %}
     <button type="button" class="btn btn-primary" data-print{% if not rows %} disabled{% endif %}>인쇄하기</button>
+    {% if screen_visible("INS-030") %}<a class="btn" href="{{ nav.path_of('INS-030') }}?from={{ f.date }}&amp;to={{ f.date }}">당일 불량유형 보기</a>{% endif %}
     {% if screen_visible("INS-010") %}<a class="btn" href="{{ nav.path_of('INS-010') }}?date={{ f.date }}">일보 입력으로</a>{% endif %}
   {% endcall %}
   <nav class="prd-day" aria-label="일자">
@@ -14,7 +15,7 @@
     <strong>{{ weekdays[day.weekday()] }}요일</strong>{% if f.date == today %} <span class="chip chip--ok">오늘</span>{% endif %}
     <a class="btn btn-sm" href="{{ path }}?date={{ next_day }}" aria-label="다음 날">▶</a>
     {% if f.date != today %}<a class="btn btn-sm btn-ghost" href="{{ path }}?date={{ today }}">오늘로</a>{% endif %}
-    {% if rows %}<span class="prd-day__sum">검사일보 <b class="num">{{ rows | length }}</b> · 검사 <b class="num">{{ u.q(totals.inspected_qty) }}</b> · 불량 <b class="num">{{ u.q(totals.defect_qty) }}</b></span>{% endif %}
+    {% if rows %}<span class="prd-day__sum">인쇄 대상 {{ f.date }} · 검사일보 <b class="num">{{ rows | length }}</b> · 검사 <b class="num">{{ u.q(totals.inspected_qty) }}</b> · 불량 <b class="num">{{ u.q(totals.defect_qty) }}</b></span>{% endif %}
   </nav>
 </div>
 

@@ -9,13 +9,18 @@
 {{ f.notice(notice) }}
 {{ d.filters(form, customers, with_customer) }}
 {% if data %}
+<nav class="item-actions" aria-label="같은 기간 실적">
+  {% if screen_visible("PRD-040") %}<a class="btn btn-sm" href="{{ nav.path_of('PRD-040') }}?from={{ form.date_from }}&amp;to={{ form.date_to }}">지시별 생산 로스</a>{% endif %}
+  {% if screen_visible("RPT-030") %}<a class="btn btn-sm" href="{{ nav.path_of('RPT-030') }}?date_from={{ form.date_from }}&amp;date_to={{ form.date_to }}">품질 리포트 · 불량유형 분석</a>{% endif %}
+</nav>
+<p class="muted">생산 로스는 생산일보의 생산 수량에서 양품 수량을 뺀 값입니다. 검사 불량은 검사일보에서 별도로 집계합니다.</p>
 {{ d.kpis(data.kpis, sparks={"produced_qty": data.series.produced_qty, "good_qty": data.series.good_qty}, lead=4) }}
 {% call ch.grid() %}
 {{ d.chart_table("produced_qty", "기간별 생산 수량", data.series.produced_qty, "구간", "생산 수량", 3, "line", wide=true) }}
 {{ d.chart_table("good_qty", "기간별 양품 수량", data.series.good_qty, "구간", "양품 수량", 3) }}
 {{ d.chart_table("by_equipment", "기계별 양품 수량", data.series.by_equipment, "설비", "양품 수량", 3, "donut") }}
 {% endcall %}
-{{ d.table("by_work_order", "지시 대비 생산 실적", [("work_order_no", "지시번호", none), ("item_name", "제품", none), ("equipment_code", "설비", none), ("order_qty", "지시 수량", 3), ("produced_qty", "생산", 3), ("good_qty", "양품", 3), ("loss_qty", "로스", 3), ("run_minutes", "가동(분)", 0), ("stop_minutes", "정지(분)", 0)], data.tables.by_work_order) }}
+{{ d.table("by_work_order", "지시 대비 생산 실적", [("work_order_no", "지시번호", none), ("item_name", "제품", none), ("equipment_code", "설비", none), ("order_qty", "지시 수량", 3), ("produced_qty", "생산", 3), ("good_qty", "양품", 3), ("loss_qty", "로스", 3), ("run_minutes", "가동(분)", 0), ("stop_minutes", "정지(분)", 0)], data.tables.by_work_order, links={"work_order_no": ("PRD-030", "wo", none, {"from": data.period[0], "to": data.period[1]})}) }}
 {{ d.table("by_equipment", "기계별 통계", [("equipment_code", "설비 코드", none), ("equipment_name", "설비", none), ("work_orders", "지시 수", 0), ("entries", "일보 행", 0), ("produced_qty", "생산", 3), ("good_qty", "양품", 3), ("loss_qty", "로스", 3), ("run_minutes", "가동(분)", 0), ("stop_minutes", "정지(분)", 0)], data.tables.by_equipment) }}
 {% endif %}
 {% call ui.basis() %}생산 로스율 {{ ui.undecided("D-519") }} · 가동률 = 가동 시간 ÷ (가동 + 정지 시간) (임시 산식){% endcall %}

@@ -28,8 +28,14 @@
 {% if r.rejected_after_shipment %}
 <section class="panel alert alert--bad" role="alert">
   <h2>출하 후 불합격 — 확인이 필요합니다</h2>
-  <p>확정된 출하에 포함된 제품 LOT이 이후 재판정에서 불합격되었습니다. 기존 출하 기록은 유지됩니다.{% if screen_visible('SHP-020') %} 반품·정정은 <a href="{{ nav.path_of('SHP-020') }}">출하 확정 화면</a>에서 확인하세요.{% endif %}</p>
-  <ul>{% for x in r.rejected_after_shipment %}<li data-flag="rejected-after-shipment"><strong>{{ x.product_lot_no }}</strong> · 출하 {{ x.shipment_no }} · 확정 {{ x.confirmed_at | dt }} · {{ x.seq }}차 불합격 {{ x.inspected_at | dt }}</li>{% endfor %}</ul>
+  <p>확정된 출하에 포함된 제품 LOT이 이후 재판정에서 불합격되었습니다. 기존 출하 기록은 유지됩니다.</p>
+  <ul>{% for x in r.rejected_after_shipment %}<li data-flag="rejected-after-shipment"><strong>{{ x.product_lot_no }}</strong> · 출하 {{ x.shipment_no }} · 확정 {{ x.confirmed_at | dt }} · {{ x.seq }}차 불합격 {{ x.inspected_at | dt }}
+    {% if screen_visible('SHP-020') %}
+      {% for ship in r.shipments if ship.shipment_no == x.shipment_no and ship.status == '확정' %}
+      <a class="btn btn-sm" href="{{ nav.path_of('SHP-020') }}?no={{ ship.shipment_no | urlencode }}&amp;adjust={{ ship.id }}&amp;overview=1#shipment-adjustment">이 출하의 반품·정정 확인</a>
+      {% endfor %}
+    {% endif %}
+  </li>{% endfor %}</ul>
 </section>
 {% endif %}
 {{ t.chain(r) }}

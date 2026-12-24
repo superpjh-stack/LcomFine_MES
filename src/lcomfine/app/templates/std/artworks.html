@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
+{% import "std/_rel.html" as rel %}
 {% set path = nav.path_of('STD-040') %}
 {% set keep = {"view": view} %}{% for k, v in form.items() if v %}{% set _ = keep.update({k: v}) %}{% endfor %}
 {% set back = path ~ "?" ~ (keep | urlencode) %}
@@ -73,12 +74,13 @@
   <h2>등록할 제품 <small class="muted">{% if form.q or form.item %}시안이 없는 제품{% else %}생산의뢰가 있는데 시안이 없는 제품 · 납기 빠른 순{% endif %} {{ counts.todo | num }}건{% if counts.todo > todo | length %} (앞 {{ todo | length }}건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
   {% if todo %}
   <div class="grid-wrap"><table class="grid item-grid">
-    <thead><tr><th>제품</th><th>납기</th><th class="num">생산의뢰</th>{% if can_new %}<th>등록</th>{% endif %}</tr></thead>
+    <thead><tr><th>제품</th><th>납기</th><th class="num">생산의뢰</th><th>같은 제품</th>{% if can_new %}<th>등록</th>{% endif %}</tr></thead>
     <tbody>
     {% for r in todo %}
     <tr class="{{ 'is-selected' if new and new.id == r.id }}">
       <td class="item-cell"><strong>{{ r.item_name }}</strong><small class="muted">{{ r.item_code }}{% if r.spec %} · {{ r.spec }}{% endif %}</small></td>
-      <td>{{ r.due | dt if r.due else "-" }}</td><td class="num">{{ r.request_n | num }}건</td>
+      <td>{{ r.due | dt if r.due else "-" }}</td><td class="num">{% if r.request_n and screen_visible('WO-010') %}<a href="{{ nav.path_of('WO-010') }}?q={{ r.item_code | urlencode }}" title="이 제품의 생산의뢰 보기">{{ r.request_n | num }}건</a>{% else %}{{ r.request_n | num }}건{% endif %}</td>
+      <td><span class="item-actions">{{ rel.item_links(r.id, "STD-040", r.item_name) }}</span></td>
       {% if can_new %}<td><span class="item-actions">{{ act("시안 등록", "new:" ~ r.id, r.item_name, "btn-primary") }}</span></td>{% endif %}
     </tr>
     {% endfor %}
@@ -101,6 +103,7 @@
       {% if r.note %}<p>{{ r.note }}</p>{% endif %}
       <small class="muted">{{ (r.updated_at or r.created_at) | dt }}</small>
       <div class="item-actions">
+        {{ rel.item_links(r.item_id, "STD-040", r.title) }}
         {% if r.prev_id %}<a class="btn btn-sm" href="{{ path }}?{{ keep | urlencode }}&amp;compare={{ r.prev_id }}&amp;compare={{ r.id }}#art-compare">이전과 비교</a>{% endif %}
         {% if can_new and r.use_yn == "Y" and r.item_use == "Y" %}{{ act("새 차수", "new:" ~ r.item_id, r.title) }}{% endif %}
         {% if can_edit %}{{ act("수정", r.id, r.title) }}{% endif %}

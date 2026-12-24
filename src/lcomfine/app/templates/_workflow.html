@@ -1,0 +1,8 @@
+<nav class="workflow-steps" aria-label="{{ step_label }}">
+  {% for sid, title, hint in steps if screen_visible(sid) %}
+    {% set current = path == nav.path_of(sid) %}
+    <a href="{{ nav.path_of(sid) }}{{ (step_query | default({})).get(sid, "") }}"{% if current %} aria-current="page"{% endif %}>
+      <b>{{ loop.index }}</b><span>{{ title }}<small>{{ hint }}</small></span>
+    </a>
+  {% endfor %}
+</nav>

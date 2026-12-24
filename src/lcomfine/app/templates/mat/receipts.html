@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set has_workflow = true %}
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
 {% block head %}<link rel="stylesheet" href="/static/mat-receipts.css?v={{ asset_v }}">{% endblock %}
@@ -6,19 +7,25 @@
 {% set keep = {} %}{% for k, v in f.items() if v %}{% set _ = keep.update({k: v}) %}{% endfor %}
 {% macro pill(label, n, state="") %}
 {% set query = {} %}{% if state %}{% set _ = query.update({"state": state}) %}{% endif %}{% for k in ("q", "supplier", "lot", "price") if f[k] %}{% set _ = query.update({k: f[k]}) %}{% endfor %}
-<a class="status-pill{{ ' is-active' if f.state == state and not f.receipt }}" href="{{ receipt_url(tab, **query) }}">{{ label }} <b class="num">{{ n | num }}</b></a>
+<a class="status-pill{{ ' is-active' if f.state == state and not f.receipt }}" href="{{ receipt_url(tab, **query) }}#material-list">{{ label }} <b class="num">{{ n | num }}</b></a>
 {% endmacro %}
 {% block body %}
 {% call ui.screen_head(receipt_kinds[tab]) %}
   {% if tab == "raw" and (items or locations) %}<a class="btn" href="{{ receipt_url(tab, codes=1) }}" target="_blank" rel="noopener">바코드표 인쇄</a>{% endif %}
 {% endcall %}
+{% include "mat/_steps.html" %}
 {% include "mat/_receipt_tabs.html" %}
+<nav class="mat-jump" aria-label="입고 바로가기">
+  {% if can_w and items and locations and not edit %}<a class="btn btn-sm" href="#receipt-form">새 입고 등록</a>{% endif %}
+  <a class="btn btn-sm" href="#material-list">입고 목록 · 검색</a>
+  {% if counts.get("검사대기") %}<a class="btn btn-sm" href="{{ receipt_url(tab, state='검사대기') }}#material-list">검사대기 목록</a>{% endif %}
+</nav>
 
 {% if f.receipt and rows %}
 <section class="panel receipt-done"{% if not from_corrections %} data-receipt-done="{{ f.receipt }}"{% endif %}>
   <strong>입고 {{ rows | length }}개 LOT</strong> <span class="muted">{{ rows[0].supplier_name }} · {{ rows[0].received_on | dt }}</span>
   <span class="item-actions"><a class="btn btn-primary" href="{{ receipt_url(tab, label=f.receipt) }}" target="_blank" rel="noopener">라벨 인쇄</a>
-  {% if screen_visible("QC-010") and rows | selectattr("inspection_required") | list %}<a class="btn" href="{{ nav.path_of('QC-010') }}?receipt={{ f.receipt }}">입고검사 하러 가기</a>{% endif %}
+  {% if screen_visible("QC-010") and rows | selectattr("inspection_required") | selectattr("state", "equalto", "검사대기") | list %}<a class="btn" href="{{ nav.path_of('QC-010') }}?receipt={{ f.receipt }}">입고검사 하러 가기</a>{% endif %}
   <a class="btn" href="{{ receipt_url(tab) }}">전체 목록</a></span>
 </section>
 {% endif %}
@@ -65,7 +72,7 @@
   </div>
 
   <fieldset class="receipt-step">
-    <legend>거래 정보</legend>
+    <legend>① 거래 정보</legend>
     <div class="form-grid">
       <label class="field"><span>공급사 <b aria-hidden="true">*</b></span><input name="supplier_name" form="receipt-new" required list="receipt-suppliers" autocomplete="off" placeholder="거래명세서의 공급사"></label>
       <label class="field"><span>입고일</span><input type="date" name="received_on" form="receipt-new" value="{{ today }}"></label>
@@ -75,7 +82,7 @@
   </fieldset>
 
   <fieldset class="receipt-step">
-    <legend>입고 품목</legend>
+    <legend>② 입고 품목</legend>
     <form class="scanner-bar" method="get" action="{{ path }}" aria-label="입고 바코드 스캔" data-barcode-form data-receipt-scan>
       <div class="scanner-bar__icon" aria-hidden="true">▦</div>
       <label class="field field--grow"><span>바코드</span><input name="q" placeholder="품목 · 공급사 LOT · 위치 바코드를 찍으세요" autocomplete="off" autocapitalize="off" spellcheck="false" data-scan data-barcode-input></label>
@@ -114,10 +121,10 @@
 {% endif %}
 {% endif %}
 
-<section class="panel panel--grid receipt-list">
+<section class="panel panel--grid receipt-list" id="material-list">
   <div class="receipt-list__head">
     <h2>입고 목록 <small class="muted">{{ rows | length | num }}건{% if rows | length == 500 %}(최대 500건 — 검색으로 좁혀 주세요){% endif %}</small></h2>
-    <form class="receipt-search" method="get" action="{{ path }}" role="search" aria-label="조회 조건">
+    <form class="receipt-search" method="get" action="{{ path }}#material-list" role="search" aria-label="조회 조건">
       {% if tab != "raw" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
       <label class="field field--grow"><span class="sr-only">입고 찾기</span><input type="search" name="q" value="{{ f.q }}" placeholder="{{ '품목 · 외주업체 · 의뢰번호 · 공정 · LOT' if tab == 'outsourcing' else 'LOT · 품목 · 공급사 · 공급사 LOT' }}" aria-label="입고 찾기"></label>
       {% for k in ("state", "supplier", "lot", "price") if f[k] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
@@ -129,8 +136,8 @@
       {{ pill("전체", total) }}{% for s in states %}{{ pill(s, counts[s], s) }}{% endfor %}
     </nav>
     {% set price_q = {} %}{% for k in ("q", "state", "supplier", "lot") if f[k] %}{% set _ = price_q.update({k: f[k]}) %}{% endfor %}
-    {% if f.price %}<a class="status-pill is-active" href="{{ receipt_url(tab, **price_q) }}" aria-label="단가 미입력 필터 해제">단가 미입력만 ✕</a>
-    {% else %}{% set _ = price_q.update({"price": "missing"}) %}<a class="status-pill" href="{{ receipt_url(tab, **price_q) }}">단가 미입력만</a>{% endif %}
+    {% if f.price %}<a class="status-pill is-active" href="{{ receipt_url(tab, **price_q) }}#material-list" aria-label="단가 미입력 필터 해제">단가 미입력만 ✕</a>
+    {% else %}{% set _ = price_q.update({"price": "missing"}) %}<a class="status-pill" href="{{ receipt_url(tab, **price_q) }}#material-list">단가 미입력만</a>{% endif %}
   </div>
   {% if rows %}
   <div class="grid-wrap"><table class="grid item-grid">
@@ -144,7 +151,8 @@
       <td class="changed-cell">{{ r.supplier_name }} <small class="muted">{{ r.received_on | dt }}</small>{% if r.month_closed %} <span class="chip">월마감</span>{% endif %}</td>
       <td class="changed-cell">{% if r.state in ("취소", "소진") %}{{ ui.chip(r.state) }}{% else %}{{ u.stock_chips(r.stock_status) }} <small class="muted">{{ r.locations }}</small>{% endif %}</td>
       <td><span class="item-actions receipt-actions">
-        {% if not r.canceled_at and r.state == "검사대기" and screen_visible("QC-010") %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of('QC-010') }}?lot={{ r.lot_no | urlencode }}" aria-label="{{ r.lot_no }} 입고검사">입고검사</a>{% endif %}
+        {% if not r.canceled_at and r.state == "검사대기" and screen_visible("QC-010") %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of('QC-010') }}?lot={{ r.lot_no | urlencode }}&amp;edit={{ r.lot_id }}#inspection-editor" aria-label="{{ r.lot_no }} 입고검사">입고검사</a>
+        {% elif r.state in ("가용", "보류") and screen_visible("INV-010") %}<a class="btn btn-sm" href="{{ nav.path_of('INV-010') }}?kind={{ '원자재' | urlencode }}&amp;lot={{ r.lot_no | urlencode }}&amp;exact=1">위치별 재고</a>{% endif %}
         <a class="btn btn-sm" href="{{ receipt_url(tab, label=r.id) }}" target="_blank" rel="noopener" aria-label="{{ r.lot_no }} 라벨">라벨</a>
         {% if r.month_closed %}<a class="btn btn-sm" href="{{ receipt_url('corrections', receipt=r.id) }}">변경이력</a>{% endif %}
         {% if can_w and not r.canceled_at and (is_admin or not r.month_closed) %}

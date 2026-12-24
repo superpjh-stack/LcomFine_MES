@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
-{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/system-screens.css?v={{ asset_v }}"><script src="/static/system-screens.js?v={{ asset_v }}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/system-screens.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
 <div class="incoming system-screen system-logs">
 {# 탭 = 정본 L3 「접속 로그 · 변경 감사 로그 · 업로드·AI 호출 로그」 — 업로드 로그는 ERP 업로드 표로, SSO 는 W4 의 구분 SSO 행(D-609). AI 호출 · 데이터 질의 탭은 D-529 로 없앴다 #}
@@ -51,6 +51,13 @@
 </section>
 {% endif %}
 
+{% if form.login or tab == "erp" %}
+<nav class="next-steps" aria-label="이 조건으로 다음 확인"><span class="next-steps__label">다음 확인</span>
+  {% if form.login and screen_visible('SYS-010') %}<a class="btn btn-sm" href="{{ nav.path_of('SYS-010') }}?q={{ form.login | urlencode }}">사용자 관리에서 보기</a>{% endif %}
+  {% if form.login and screen_visible('DOC-020') %}<a class="btn btn-sm" href="{{ nav.path_of('DOC-020') }}?q={{ form.login | urlencode }}">문서관리 계정 매핑</a>{% endif %}
+  {% if tab == "erp" and screen_visible('COL-010') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-010') }}">ERP 업로드 화면</a>{% endif %}
+</nav>
+{% endif %}
 <section class="panel system-log-results"><h2>조회 결과 <small class="muted">표시 {{ rows|length }}행 · 최대 {{ limit }}행</small></h2>
 {% if not rows %}{{ ui.empty("조회 조건에 맞는 로그가 없습니다. 사용자·기간·구분을 확인하세요.") }}{% else %}
   {% if tab == "access" %}

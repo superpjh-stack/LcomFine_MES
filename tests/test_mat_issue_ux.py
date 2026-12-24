@@ -40,3 +40,34 @@ def test_pick_order_scan_table_and_done(world, pr):  # noqa: F811
 def test_order_print_has_barcode(world, pr):  # noqa: F811
     page = pr.get(f"/wo/orders/{world.wo}/print", headers=HTML).text
     assert f"바코드 {world.wo_no}" in page
+
+
+@pytest.mark.fn("F-MAT-021", "F-MAT-023", "F-WO-023", "F-HOME-011")
+def test_issue_round_trip_and_pending_after_cancel(world, pr):  # noqa: F811
+    assert '/mat/issues?pending=1' in pr.get("/", headers=HTML).text
+    orders = pr.get("/wo/orders", params={"q": world.wo_no}, headers=HTML).text
+    assert f'/mat/issues?wo={world.wo_no}' in orders
+    page = _get(pr, wo=world.wo_no).text
+    assert f'/wo/orders?q={world.wo_no}' in page
+    lot, = world.receive(pr, 10)
+    world.pass_incoming(pr, lot)
+    iid = world.issue(pr, lot, 4).json()["issue_id"]
+    link = f'?wo={world.wo_no}"'
+    pending = _get(pr, pending="1", pq=world.p).text
+    assert link not in pending and f'?wo={world.wo2_no}"' in pending
+    assert "추가 불출" in _get(pr, pq=world.wo_no).text
+    assert "불출했습니다" not in _get(pr, wo=world.wo2_no, done=iid).text
+    assert pr.post(f"{URL}/{iid}", data={"cancel": "1"}).status_code == 200
+    assert link in _get(pr, pending="1", pq=world.p).text
+    assert "불출했습니다" not in _get(pr, wo=world.wo_no, done=iid).text
+
+
+@pytest.mark.fn("F-MAT-023")
+def test_only_blocked_stock(world, pr, monkeypatch):  # noqa: F811
+    from lcomfine.app.routers import mat
+    lot, = world.receive(pr, 5)
+    stock = [s for s in mat._issuable() if s["lot_no"] == lot]
+    monkeypatch.setattr(mat, "_issuable", lambda: stock)
+    page = _get(pr, wo=world.wo_no).text
+    assert "입고검사 대기 보기" in page and "data-issue-blocked" in page
+    assert "data-issue-scan" not in page and "불출 등록" not in page

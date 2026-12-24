@@ -1,0 +1,18 @@
+{% set step_label = "생산일보 업무 선택" %}
+{% set steps = [
+  ("PRD-010", "일보 입력", "작업 선택과 실적 등록"),
+  ("PRD-020", "일보 출력", "날짜와 설비 확인 후 인쇄"),
+  ("PRD-030", "생산 현황", "설비별·일자별 실적 조회"),
+  ("PRD-040", "생산 로스율", "지시 수량과 실적 비교")
+] %}
+{% set step_query = {} %}
+{% if f.date is defined %}
+  {% set step_query = {"PRD-010": "?date=" ~ f.date, "PRD-020": "?date=" ~ f.date,
+                       "PRD-030": "?from=" ~ f.date ~ "&to=" ~ f.date,
+                       "PRD-040": "?from=" ~ f.date ~ "&to=" ~ f.date} %}
+{% else %}
+  {% set scope = {} %}
+  {% for key in ("from", "to", "period", "wo") if f[key] %}{% set _ = scope.update({key: f[key]}) %}{% endfor %}
+  {% set step_query = {"PRD-030": "?" ~ (scope | urlencode), "PRD-040": "?" ~ (scope | urlencode)} %}
+{% endif %}
+{% include "_workflow.html" %}

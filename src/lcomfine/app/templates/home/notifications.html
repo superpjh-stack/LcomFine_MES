@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
-{% import "home/_forms.html" as f with context %}
+{% block head %}<link rel="stylesheet" href="/static/home.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
-{{ ui.screen_head(screen.name, [(nav.path_of('HOME-030'), "알림 설정")], sub=user.role_name) }}
+{{ ui.screen_head(screen.name, [(nav.path_of('HOME-010'), '내 할 일'), (nav.path_of('HOME-030'), "알림 설정")], sub=user.role_name) }}
 
 {% macro note_row(n) %}
 <li class="note" id="note-{{ n.id }}">
   <span class="note__main"><strong>{{ n.message }}</strong>
     <span class="muted">{{ n.ago }}{% if n.times > 1 %} · 같은 알림 {{ n.times }}번{% endif %}</span></span>
   <span class="note__go">
-    {% if n.href %}<a class="btn btn-sm" href="{{ n.href }}">{{ n.screen_name }} 열기 →</a>{% endif %}
-    {% if fn_allowed.get("F-HOME-022") %}<form method="post" action="/home/notifications/{{ n.id }}/handle" class="inline">{% if n.times > 1 %}<input type="hidden" name="upto" value="same">{% endif %}<button type="submit" class="btn btn-sm">확인 완료</button></form>{% endif %}
+    {% if n.href %}<a class="btn btn-primary btn-sm" href="{{ n.href }}">{{ n.screen_name }} 열기 →</a>{% endif %}
+    {% if fn_allowed.get("F-HOME-022") %}<form method="post" action="/home/notifications/{{ n.id }}/handle" class="inline" data-confirm="이 알림{% if n.times > 1 %} {{ n.times }}개를 함께{% else %}을{% endif %} 부서 전체에서 확인 완료로 옮길까요?">{% if n.times > 1 %}<input type="hidden" name="upto" value="same">{% endif %}<button type="submit" class="btn btn-sm">{% if n.times > 1 %}{{ n.times }}개 함께 {% endif %}확인 완료</button></form>{% endif %}
   </span>
 </li>
 {% endmacro %}
@@ -20,7 +20,7 @@
   <span><strong>확인할 알림 {{ total | num }}건</strong>{% if raw_total > total %} <small class="muted">받은 알림 {{ raw_total | num }}개를 같은 건끼리 묶음</small>{% endif %}</span>
   <span class="note-jump__links">{% for g in kinds %}<a class="btn btn-sm" href="#kind-{{ g.key }}">{{ g.title }} {{ g.rows | length | num }}</a>{% endfor %}</span>
 </nav>
-<p class="muted">「확인 완료」를 누르면 우리 부서 모두에게서 닫힙니다.</p>
+<p class="home-info">업무 화면을 열어도 알림은 남습니다. <strong>확인 완료</strong>를 누르면 부서 전체의 알림이 처리됨으로 이동합니다.</p>
 
 {% for g in kinds %}
 <section class="panel note-kind{% if g.key == 'due_d3_unshipped' or g.key == 'erp_upload_error' %} note-kind--urgent{% endif %}" id="kind-{{ g.key }}">
@@ -37,7 +37,7 @@
 <section class="panel">{{ ui.empty("확인할 알림이 없습니다. 모두 처리했습니다." if receives else "이 부서는 받는 알림이 없습니다.") }}</section>
 {% endif %}
 
-<details class="panel panel--fold">
+<details class="panel panel--fold" id="handled">
   <summary><h2>처리됨</h2><small class="muted">최근 {{ done | length }}건</small></summary>
   <div class="fold-body">
   {% if done %}

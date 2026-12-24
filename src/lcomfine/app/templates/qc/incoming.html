@@ -2,9 +2,13 @@
 {% import "_macros.html" as ui %}
 {% import "inv/_ui.html" as u %}
 {% block head %}<link rel="stylesheet" href="/static/incoming.css?v={{ asset_v }}">{% endblock %}
+{% macro stock_link(row) %}{% if (row.seq or row.inherited) and screen_visible("INV-010") %}
+  <a class="btn btn-sm" href="{{ nav.path_of('INV-010') }}?kind={{ '원자재' | urlencode }}&amp;lot={{ row.lot_no | urlencode }}&amp;exact=1" aria-label="{{ row.lot_no }} 위치별 재고">위치별 재고</a>
+{% endif %}{% endmacro %}
 {% block body %}
 <div class="incoming">
 {{ ui.screen_head(screen.name) }}
+{% include "qc/_receipt.html" %}
 <div class="incoming-summary" aria-label="조회된 LOT 검사 현황">
   {% for label, count in counts.items() %}<div class="incoming-stat"><span>{{ '검사 대기' if label == '대기' else label }}</span><strong>{{ count }}<small>건</small></strong></div>{% endfor %}
 </div>
@@ -19,8 +23,11 @@
 {% if selection_missing %}<p role="status">선택한 LOT가 현재 조회 결과에 없습니다. 조회 조건을 확인해 주세요.</p>{% endif %}
 {% if selected %}
 <section class="panel incoming-editor" id="inspection-editor" aria-labelledby="inspection-title" tabindex="-1">
-  <div class="incoming-heading"><h2 id="inspection-title">{{ '재판정' if selected.seq else '검사 결과 입력' }}</h2><a class="btn btn-ghost" href="{{ list_url }}">닫기</a></div>
-  <div class="incoming-lot"><code>{{ selected.lot_no }}</code>{{ u.stock_chips(selected.status) }}</div>
+  <div class="incoming-heading"><h2 id="inspection-title">{{ ('재판정' if selected.seq else '검사 결과 입력') if can_w and not selected.inherited else '입고 LOT 상세' }}</h2><a class="btn btn-ghost" href="{{ list_url }}">닫기</a></div>
+  <div class="incoming-lot"><code>{{ selected.lot_no }}</code>{{ u.stock_chips(selected.status) }} {{ stock_link(selected) }}
+    {% if selected.seq and screen_visible('QC-030') %}<a class="btn btn-sm" href="{{ nav.path_of('QC-030') }}?lot={{ selected.lot_no | urlencode }}&amp;kind=입고검사&amp;exact=1">판정 이력</a>{% endif %}
+    {% if selected.seq and screen_visible('LOT-010') %}<a class="btn btn-sm" href="{{ nav.path_of('LOT-010') }}?lot_no={{ selected.lot_no | urlencode }}">사용처 추적</a>{% endif %}
+  </div>
   <dl class="incoming-facts">
     <div><dt>품목</dt><dd>{{ selected.item_name }} <small>{{ selected.item_code }}</small></dd></div>
     <div><dt>입고 수량</dt><dd>{{ u.q(selected.qty) }}</dd></div>
@@ -28,9 +35,15 @@
     <div><dt>입고일</dt><dd>{{ selected.received_on | dt }}</dd></div>
     <div><dt>공급사 LOT</dt><dd>{{ selected.supplier_lot_no | txt }}</dd></div>
     {% if selected.seq %}<div><dt>최근 판정 · {{ selected.seq }}차</dt><dd>{{ selected.result }} · {{ selected.inspected_at | dt }}</dd></div>{% endif %}
+    {% if selected.seq %}<div><dt>최근 판정 비고</dt><dd>{{ selected.note or '미입력' }}</dd></div>{% endif %}
   </dl>
-  {% if can_w %}
-  <form method="post" action="{{ nav.path_of('QC-010') }}{% if selected.seq %}/{{ selected.id }}{% endif %}" id="incoming-judge-{{ selected.id }}" data-unsaved-guard>
+  {% if selected.inherited %}
+    {% set j = selected.inherited %}
+    <p>분할 LOT입니다. 판정 기준 LOT {{ j.source_no }} · {{ j.seq }}차 {{ j.result }}
+      <a class="btn btn-sm" href="{{ nav.path_of('QC-010') }}?lot={{ j.source_no | urlencode }}&amp;edit={{ j.source_id }}#inspection-editor">판정 기준 LOT 보기</a>
+    </p>
+  {% elif can_w %}
+  <form method="post" action="{{ nav.path_of('QC-010') }}{% if selected.seq %}/{{ selected.id }}{% if request.query_params.get('stock') %}?stock={{ request.query_params.get('stock') | urlencode }}{% endif %}{% endif %}" id="incoming-judge-{{ selected.id }}" data-unsaved-guard>
     {% if not selected.seq %}<input type="hidden" name="material_lot_id" value="{{ selected.id }}">{% endif %}
     <fieldset class="incoming-result"><legend>검사 판정 <span class="muted">(필수)</span></legend>
       <label><input type="radio" name="result" value="합격" required><span><strong>합격</strong><small>재고를 가용 상태로 변경</small></span></label>
@@ -41,12 +54,13 @@
       <label class="field"><span>검사 값 <small class="muted">선택</small></span><input name="item_value" maxlength="200" placeholder="예: 이상 없음, 0.25 mm"></label>
       <label class="field incoming-note"><span>비고 <small class="muted">선택</small></span><textarea name="note" rows="3" maxlength="500" placeholder="특이사항이나 판정 사유를 입력하세요"></textarea></label>
     </div>
+    <p class="prd-review" role="status" data-verdict-lot="{{ selected.lot_no }}">판정을 선택하면 저장 후 재고 상태를 확인할 수 있습니다.</p>
     <div class="incoming-save">{% if selected.seq %}<span class="muted">기존 판정은 보존하고 {{ selected.seq + 1 }}차 판정으로 저장합니다.</span>{% endif %}<button class="btn btn-primary">{{ '재판정 저장' if selected.seq else '검사 결과 저장' }}</button></div>
   </form>
   {% else %}<p class="muted">조회 전용 계정입니다.</p>{% endif %}
 </section>
 {% endif %}
-{% for title, rows in [('검사 대기 LOT', pending), ('판정 완료 LOT', judged)] %}
+{% for title, rows in [('검사 대기 LOT', pending), ('판정 완료 LOT', judged), ('상위 LOT 판정 적용 · 분할 LOT', inherited)] %}
 <section class="panel panel--grid">
   <h2>{{ title }} <small class="muted">{{ rows | length }}건</small></h2>
   {% if not rows %}{{ ui.empty('조회 조건에 맞는 ' ~ title ~ '가 없습니다') }}{% else %}
@@ -56,7 +70,7 @@
       <td><a href="{{ r.select_url }}"><code>{{ r.lot_no }}</code></a><div class="incoming-item">{{ r.item_name }}</div><small class="muted">{{ r.item_code }}</small></td>
       <td>{{ r.supplier_name | txt }}</td><td class="num">{{ u.q(r.qty) }}</td><td>{{ r.received_on | dt }}</td>
       {% if r.seq %}<td>{{ ui.chip(r.result) }} <small class="muted">{{ r.seq }}차</small></td><td>{{ r.inspected_at | dt }}<div class="muted">{{ r.inspector | txt }}</div></td>{% endif %}
-      <td>{{ u.stock_chips(r.status) }}</td><td><a class="btn btn-sm{% if not r.seq and can_w %} btn-primary{% endif %}" href="{{ r.select_url }}" aria-label="{{ r.lot_no }} {{ '재판정' if r.seq else '검사 입력' }}">{{ ('재판정' if r.seq else '검사 입력') if can_w else '상세 보기' }}</a></td>
+      <td>{{ u.stock_chips(r.status) }}</td><td><a class="btn btn-sm{% if not r.seq and not r.inherited and can_w %} btn-primary{% endif %}" href="{{ r.select_url }}" aria-label="{{ r.lot_no }} {{ ('재판정' if r.seq else '검사 입력') if can_w and not r.inherited else '상세 보기' }}">{{ ('재판정' if r.seq else '검사 입력') if can_w and not r.inherited else '상세 보기' }}</a> {{ stock_link(r) }}</td>
     </tr>{% endfor %}</tbody>
   </table></div>{% endif %}
 </section>

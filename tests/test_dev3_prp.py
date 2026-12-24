@@ -135,3 +135,37 @@ def test_stats_request_shipments(w):
     got = stats.request_shipments([w.request_id])[w.request_id]
     assert (got["ordered_qty"], got["shipped_qty"]) == (Decimal("2"), Decimal("3")) and got["last_confirmed_at"] is not None
     assert w.request_id not in stats.request_shipments([-1])
+
+
+@pytest.mark.fn("F-PRP-011", "F-PRP-021", "F-PRP-031", "F-PRD-031", "F-MAT-041")
+def test_production_tabs_and_source_rows(c, w, daily):
+    from html import unescape
+    from tests.test_history_ux import Links
+
+    pr = c["pr"]
+    eq, _ = daily
+    span = "date_from=2001-03-01&date_to=2001-03-31"
+    month = unescape(pr.get("/prp/utilization?year=2001&month=3").text)
+    machines = "/prp/machines?" + span
+    assert machines in month
+    stats_page = unescape(pr.get(machines).text)
+    assert "/prp/utilization?year=2001&month=3" in stats_page
+    assert "/prp/completion?" + span in stats_page
+    evidence = f"/prd/status?from=2001-03-01&to=2001-03-31&equipment={eq}"
+    assert evidence in month and evidence in stats_page
+    assert ">140<" in pr.get(evidence).text
+    assert "year=2001&amp;month=4" in pr.get("/prp/machines?date_from=2001-03-15&date_to=2001-04-02").text
+
+    valid = w.lot("10", received_on=date(2001, 3, 10))
+    canceled = w.lot("5", received_on=date(2001, 3, 12))
+    conn.x("update product_receipt set canceled_at=now(), canceled_by='test' where product_lot_id=%s", (canceled["id"],))
+    outside = w.lot("8", received_on=date(2001, 4, 1))
+    report = f"/prp/completion?{span}&customer={w.customer_id}"
+    stock = next(a["href"] for a in Links(pr.get(report).text).links if "completion=" in a.get("href", ""))
+    assert stock.startswith("/mat/history?") and f"product={w.tag}-I1" in stock
+    page = unescape(pr.get(stock).text)
+    assert report in page and valid["lot_no"] in page
+    assert canceled["lot_no"] not in page and outside["lot_no"] not in page
+    csv = pr.get(stock + "&format=csv").text
+    assert valid["lot_no"] in csv and canceled["lot_no"] not in csv and outside["lot_no"] not in csv
+    assert valid["lot_no"] not in pr.get(stock + "X").text

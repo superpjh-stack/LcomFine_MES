@@ -1,6 +1,11 @@
 document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('[data-shipment-allocation]').forEach(function (form) {
     var rows = Array.from(form.querySelectorAll('[data-allocation-row]'));
+    if (!rows.length) {
+      // 가용 재고가 없을 때는 폼 안에서 Enter를 눌러도 빈 지시를 등록하지 않는다.
+      form.addEventListener('submit', function (event) { event.preventDefault(); });
+      return;
+    }
     var editing = form.dataset.editing === 'true';
     function update() {
       var counts = {}, total = 0, count = 0;

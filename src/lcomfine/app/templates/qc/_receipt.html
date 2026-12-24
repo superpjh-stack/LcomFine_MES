@@ -1,0 +1,17 @@
+{% if flash and flash.get('inspection') %}
+  {% set receipt = flash.inspection %}
+  <section class="panel" role="status">
+    <h2>{{ receipt.no }} · {{ receipt.seq }}차 {{ receipt.result }}</h2>
+    <p>판정 적용 {{ receipt.affected }}개 LOT · 재고 상태 {{ receipt.status }}
+      {% if receipt.status == '보류' %} · 보류 중에는 불출·출하할 수 없습니다.
+      {% elif receipt.kind == '원자재' %} · 위치별 수량을 확인한 뒤 자재를 불출하세요.
+      {% else %} · 출하 전 위치별 할당과 가용 수량을 확인하세요.{% endif %}
+    </p>
+    <div class="item-actions">
+      {% if screen_visible('INV-010') %}
+      <a class="btn btn-primary" href="{{ nav.path_of('INV-010') }}?kind={{ receipt.kind | urlencode }}&amp;lot={{ (receipt.stock.lot_no if receipt.stock else receipt.no) | urlencode }}&amp;exact=1{% if receipt.stock %}&amp;detail={{ receipt.stock.id }}#stock-detail{% endif %}">{{ '선택한 위치 재고 확인' if receipt.stock else '위치별 재고 확인' }}</a>
+      {% endif %}
+      {% if screen_visible('QC-030') %}<a class="btn" href="{{ nav.path_of('QC-030') }}?lot={{ receipt.no | urlencode }}&amp;kind={{ '제품검사' if receipt.kind == '제품' else '입고검사' }}&amp;exact=1">판정 이력 확인</a>{% endif %}
+    </div>
+  </section>
+{% endif %}

@@ -16,7 +16,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
 from ...db import conn
-from .. import nav, notify, rbac, templating
+from .. import nav, notify, rbac, templating, trace
 from ..util import audit, http
 from ..util.forms import _bad, date_in, id_in, num_in, path_id, qs, text_in
 from .ins import _check as _defect_total, _defects_in, defect_types
@@ -114,14 +114,14 @@ def _judge(cur, kind: str, lot: dict, result: str, items: dict, note: str | None
 def incoming(request: Request, user: rbac.User = rbac.require_screen("QC-010")):
     f = {k: qs(request, k) for k in ("receipt", "lot", "status")}
     _status_in(f["status"])
-    sql = """select m.id, m.lot_no, m.qty, m.supplier_lot_no, r.id as receipt_id, r.supplier_name, r.received_on,
+    sql = """select m.id, m.parent_lot_id, m.lot_no, m.qty, m.supplier_lot_no, r.id as receipt_id, r.supplier_name, r.received_on,
                     i.item_code, i.item_name,
                     (select string_agg(distinct s.status, '·') from lot_stock s where s.lot_kind = '원자재' and s.lot_id = m.id) as status,
-                    q.seq, q.result, q.inspected_at, q.inspector
+                    q.seq, q.result, q.inspected_at, q.inspector, q.note
                from material_lot m
                join material_receipt r on r.id = m.receipt_id
                join item i on i.id = m.item_id
-               left join lateral (select seq, result, inspected_at, inspector from incoming_inspection
+               left join lateral (select seq, result, inspected_at, inspector, note from incoming_inspection
                                    where material_lot_id = m.id order by seq desc limit 1) q on true
               where m.canceled_at is null and m.inspection_required"""
     params: list = []
@@ -137,16 +137,37 @@ def incoming(request: Request, user: rbac.User = rbac.require_screen("QC-010")):
     rows = conn.q(sql + " order by q.seq is not null, r.received_on desc, m.lot_no limit 500", params)
     edit = qs(request, "edit")
     selected = next((r for r in rows if str(r["id"]) == edit), None)
+    inherited = trace.lot_judgements("원자재", [r["id"] for r in rows if r["parent_lot_id"] and not r["seq"]])
+    for row in rows:
+        row["inherited"] = inherited.get(row["id"])
+    direct = [r for r in rows if not r["inherited"]]
     list_url = nav.path_of("QC-010") + "?" + urlencode({k: v for k, v in f.items() if v})
     for row in rows:
         row["select_url"] = list_url + ("&" if not list_url.endswith("?") else "") + urlencode({"edit": row["id"]}) + "#inspection-editor"
     return templating.render(request, "qc/incoming.html", {
         "selected": selected, "selection_missing": bool(edit and not selected), "list_url": list_url,
-        "counts": {"대기": sum(r["seq"] is None for r in rows),
+        "counts": {"대기": sum(r["seq"] is None for r in direct),
                    "합격": sum(r["result"] == "합격" for r in rows),
                    "불합격": sum(r["result"] == "불합격" for r in rows)},
-        "pending": [r for r in rows if r["seq"] is None], "judged": [r for r in rows if r["seq"] is not None],
+        "pending": [r for r in direct if r["seq"] is None], "inherited": [r for r in rows if r["inherited"]], "judged": [r for r in rows if r["seq"] is not None],
         "f": f, "results": RESULTS, "can_w": rbac.can(user, "QC-010", "W")}, screen_id="QC-010")
+
+
+def _inspection_receipt(request, kind, lot, out, result):
+    """보류 재고에서 왔다면 실제 판정 적용 대상인 위치에만 복귀한다."""
+    if not http.wants_html(request) or not hasattr(request, "session"):
+        return
+    receipt = {"kind": kind, "no": lot["lot_no"], "seq": out["seq"], "result": result,
+               "status": out["status"], "affected": len(out["lots"])}
+    stock = qs(request, "stock")
+    if stock.isascii() and stock.isdigit() and len(stock) <= 18:
+        table = KIND[kind][0]
+        row = conn.q1(f"""select s.id, l.lot_no from lot_stock s join {table} l on l.id = s.lot_id
+                          where s.id = %s and s.lot_kind = %s and s.lot_id = any(%s)""",
+                      (int(stock), kind, out["lots"]))
+        if row:
+            receipt["stock"] = row
+    request.session[http.FLASH_KEY]["inspection"] = receipt
 
 
 def _incoming_write(request, user, fn_id: str, lot_id: int | None, lot_no: str | None, result: str, items: dict,
@@ -164,6 +185,7 @@ def _incoming_write(request, user, fn_id: str, lot_id: int | None, lot_no: str |
     resp = http.saved(request, f"{lot['lot_no']} 입고검사 {verb}: {result} → 재고 {out['status']}",
                       back=nav.path_of("QC-010"),
                       data={"lot_no": lot["lot_no"], "seq": out["seq"], "status": out["status"]})
+    _inspection_receipt(request, "원자재", lot, out, result)
     audit.log_change(request, user, fn_id, f"incoming_inspection:{lot['lot_no']}#{out['seq']}", f"입고검사 {verb} {result}")
     return resp
 
@@ -199,13 +221,13 @@ def product(request: Request, user: rbac.User = rbac.require_screen("QC-020")):
     sql = """select p.id, p.lot_no, p.qty, p.parent_lot_id, w.work_order_no, i.item_code, i.item_name,
                     (select string_agg(distinct s.status, '·') from lot_stock s where s.lot_kind = '제품' and s.lot_id = p.id) as status,
                     (select coalesce(sum(s.allocated_qty), 0) from lot_stock s where s.lot_kind = '제품' and s.lot_id = p.id) as allocated_qty,
-                    q.seq, q.result, q.inspected_at, q.inspector, q.inspected_qty, q.defect_qty, q.defects,
-                    (select count(*) from shipment_line sl join shipment_order so on so.id = sl.shipment_order_id
+                    q.seq, q.result, q.inspected_at, q.inspector, q.note, q.inspected_qty, q.defect_qty, q.defects,
+                    (select count(distinct so.id) from shipment_line sl join shipment_order so on so.id = sl.shipment_order_id
                       where sl.product_lot_id = p.id and so.status = '확정') as shipped_n
                from product_lot p
                join work_order w on w.id = p.work_order_id
                join item i on i.id = p.item_id
-               left join lateral (select seq, result, inspected_at, inspector, inspected_qty, defect_qty, defects from product_inspection
+               left join lateral (select seq, result, inspected_at, inspector, note, inspected_qty, defect_qty, defects from product_inspection
                                    where product_lot_id = p.id order by seq desc limit 1) q on true
               where not exists (select 1 from product_receipt pr where pr.product_lot_id = p.id and pr.canceled_at is not null)"""
     params: list = []
@@ -221,6 +243,27 @@ def product(request: Request, user: rbac.User = rbac.require_screen("QC-020")):
     rows = conn.q(sql + " order by q.seq is not null, p.created_at desc, p.lot_no limit 500", params)
     edit = qs(request, "edit")
     selected = next((r for r in rows if str(r["id"]) == edit), None)
+    if selected:
+        selected["source_no"] = selected["lot_no"]
+        if selected["parent_lot_id"] and not selected["seq"]:
+            inherited = trace.lot_judgements("제품", [selected["id"]]).get(selected["id"])
+            if inherited:
+                selected["source_no"] = inherited["source_no"]
+                selected["inherited"] = inherited
+        if selected["seq"]:
+            # 재판정과 같은 범위로 계산한다. 자체 판정이 있는 분할 LOT 아래는 제외한다.
+            selected["impact"] = conn.q1("""with recursive affected as (
+                    select id from product_lot where id = %s
+                    union all
+                    select p.id from affected a join product_lot p on p.parent_lot_id = a.id
+                     where not exists (select 1 from product_inspection q where q.product_lot_id = p.id)
+                )
+                select (select count(*) - 1 from affected) as children,
+                       (select coalesce(sum(allocated_qty), 0) from lot_stock
+                         where lot_kind = '제품' and lot_id in (select id from affected)) as allocated,
+                       count(distinct o.id) as confirmed
+                  from shipment_line l join shipment_order o on o.id = l.shipment_order_id
+                 where o.status = '확정' and l.product_lot_id in (select id from affected)""", (selected["id"],))
     list_url = nav.path_of("QC-020") + "?" + urlencode({k: v for k, v in f.items() if v})
     for row in rows:
         row["select_url"] = list_url + ("&" if not list_url.endswith("?") else "") + urlencode({"edit": row["id"]}) + "#inspection-editor"
@@ -263,14 +306,15 @@ def _product_write(request, user, fn_id: str, lot_id: int | None, lot_no: str | 
                     dedupe_key=f"judged:{lot['lot_no']}:{out['seq']}",
                     text=f"제품검사 {verb} {lot['lot_no']} {result}" + (" — 출하 확정 불가" if result == "불합격" else " — 출하 가능"))
         notify.handle_by_link(cur, f"{nav.path_of('QC-020')}?lot={lot['lot_no']}", user)
-        cur.execute("""select count(*) as n from shipment_line sl join shipment_order so on so.id = sl.shipment_order_id
-                        where sl.product_lot_id = %s and so.status = '확정'""", (lot["id"],))
+        cur.execute("""select count(distinct so.id) as n from shipment_line sl join shipment_order so on so.id = sl.shipment_order_id
+                        where sl.product_lot_id = any(%s) and so.status = '확정'""", (out["lots"],))
         shipped = cur.fetchone()["n"]
     msg = f"{lot['lot_no']} 제품검사 {verb}: {result} → 재고 {out['status']}"
     if shipped and result == "불합격":
-        msg += " — 이미 확정된 출하는 바꾸지 않습니다(D-515 · 반품·정정은 SHP-020)"
+        msg += f" — 이미 확정된 출하 {shipped}건은 유지됩니다. 반품·정정 여부를 확인하세요."
     resp = http.saved(request, msg, back=nav.path_of("QC-020"), data={"lot_no": lot["lot_no"], "seq": out["seq"], "status": out["status"],
                                           "shipped_after": bool(shipped)})
+    _inspection_receipt(request, "제품", lot, out, result)
     audit.log_change(request, user, fn_id, f"product_inspection:{lot['lot_no']}#{out['seq']}", f"제품검사 {verb} {result}")
     return resp
 
@@ -307,13 +351,13 @@ def rejudge_product(request: Request, id: str, result: str = Form(""),
 # ── QC-030 검사 이력 ──────────────────────────────────────────────────────
 HISTORY_SQL = """
 select * from (
-  select '입고검사' as kind, q.id as inspection_id, m.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector, q.note, q.items,
+  select '입고검사' as kind, q.id as inspection_id, m.id as lot_id, null::numeric as inspected_qty, null::numeric as defect_qty, null::jsonb as defects, m.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector, q.note, q.items,
          lag(q.result) over (partition by q.material_lot_id order by q.seq) as prev_result,
          lag(q.inspected_at) over (partition by q.material_lot_id order by q.seq) as prev_at,
          q.seq = max(q.seq) over (partition by q.material_lot_id) as is_latest
     from incoming_inspection q join material_lot m on m.id = q.material_lot_id join item i on i.id = m.item_id
   union all
-  select '제품검사', q.id, p.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector, q.note, q.items,
+  select '제품검사', q.id, p.id, q.inspected_qty, q.defect_qty, q.defects, p.lot_no, i.item_code, i.item_name, q.seq, q.result, q.inspected_at, q.inspector, q.note, q.items,
          lag(q.result) over (partition by q.product_lot_id order by q.seq),
          lag(q.inspected_at) over (partition by q.product_lot_id order by q.seq),
          q.seq = max(q.seq) over (partition by q.product_lot_id)
@@ -323,7 +367,7 @@ select * from (
 
 @router.get(nav.path_of("QC-030"), response_class=HTMLResponse)
 def history(request: Request, user: rbac.User = rbac.require_screen("QC-030")):
-    f = {k: qs(request, k) for k in ("from", "to", "item", "result", "kind", "lot")}
+    f = {k: qs(request, k) for k in ("from", "to", "item", "result", "kind", "lot", "exact")}
     d_from, d_to = date_in(f["from"], "시작일"), date_in(f["to"], "종료일")
     if d_from and d_to and d_from > d_to:
         raise _bad("조회 기간", "종료일은 시작일과 같거나 이후여야 합니다")
@@ -348,8 +392,9 @@ def history(request: Request, user: rbac.User = rbac.require_screen("QC-030")):
         sql += " and h.kind = %s"
         params.append(f["kind"])
     if f["lot"]:
-        sql += " and h.lot_no ilike %s"
-        params.append(f"%{f['lot']}%")
+        exact = f["exact"] == "1"
+        sql += " and h.lot_no = %s" if exact else " and h.lot_no ilike %s"
+        params.append(f["lot"] if exact else f"%{f['lot']}%")
     rows = conn.q(sql + " order by h.inspected_at desc, h.lot_no, h.seq desc limit 1000", params)
     base = nav.path_of("QC-030")
     filters = {k: v for k, v in f.items() if v}
@@ -364,6 +409,7 @@ def history(request: Request, user: rbac.User = rbac.require_screen("QC-030")):
     result_links = {result: base + "?" + urlencode({**filters, "result": result}) for result in ("", *RESULTS)}
     return templating.render(request, "qc/history.html", {
         "rows": rows, "f": f, "results": RESULTS, "result_links": result_links,
+        "defect_names": {d["code"]: d["code_name"] for d in defect_types()} if selected and selected["defects"] else {},
         "selected": selected, "selection_missing": bool(detail and not selected), "list_url": list_url,
         "counts": {"전체 이력": len(rows), "합격": sum(r["result"] == "합격" for r in rows),
                    "불합격": sum(r["result"] == "불합격" for r in rows)},

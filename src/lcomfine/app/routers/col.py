@@ -22,7 +22,7 @@ COL-050 거래처별 미수 조회 · COL-060 미수 연령 조회 · COL-070 �
 from __future__ import annotations
 
 import io
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
@@ -103,6 +103,19 @@ def _ym(raw: str | None, label: str, default: str) -> str:
     if not ok:
         raise _bad(label, text[:40], f"{label} 형식이 올바르지 않습니다 (YYYY-MM)")
     return text
+
+
+def _month_range(ym: str) -> tuple[date, date]:
+    """'YYYY-MM' → (그 달 1일, 말일) — 다른 화면에 기간을 넘길 때 쓴다."""
+    y, m = int(ym[:4]), int(ym[5:7])
+    nxt = date(y + 1, 1, 1) if m == 12 else date(y, m + 1, 1)
+    return date(y, m, 1), nxt - timedelta(days=1)
+
+
+def _pick(customer: str | None, rows: list[dict]) -> dict:
+    """`?customer=<id>` 로 넘어온 거래처 — 목록을 거르지 않고 그 행만 강조한다(합계는 그대로). 목록에 없으면 그 사실을 알린다."""
+    cid = _opt_id(customer, "거래처")
+    return {"picked": cid, "picked_missing": cid is not None and all(r["customer_id"] != cid for r in rows)}
 
 
 def _period(date_from: str | None, date_to: str | None, default_from: date, default_to: date) -> tuple[date, date]:
@@ -538,7 +551,7 @@ def collections(request: Request, date_from: str | None = None, date_to: str | N
 # ── COL-050 거래처별 미수 조회 ────────────────────────────────────────────
 
 @router.get(P_RECEIVABLES, response_class=HTMLResponse)
-def receivables(request: Request, asof: str | None = None, show_zero: str | None = None,
+def receivables(request: Request, asof: str | None = None, show_zero: str | None = None, customer: str | None = None,
                 user: rbac.User = rbac.require_screen("COL-050")) -> HTMLResponse:
     """F-COL-051 거래처별 미수 조회 — 기준일 · 매출 · 수금 · 미수 잔액. 매출액 열이 매핑되지 않으면 `미확정 (D-516)`. 미수 0 은 기본 숨김."""
     erp_asof = stats.erp_asof()
@@ -546,6 +559,7 @@ def receivables(request: Request, asof: str | None = None, show_zero: str | None
     ctx: dict = {"form": form, "data": None, "notice": None, "erp_asof": erp_asof, "decision": erp_upload.DECISION}
     try:
         d = _date(asof, "기준일", erp_asof or date.today())
+        _opt_id(customer, "거래처")
     except HTTPException as exc:
         if exc.status_code != 422:
             raise
@@ -553,6 +567,7 @@ def receivables(request: Request, asof: str | None = None, show_zero: str | None
     form["asof"] = d.isoformat()
     data = stats.receivables(d, include_zero=bool(show_zero))
     ctx["data"] = data
+    ctx.update(_pick(customer, data["rows"]), year_from=d.replace(month=1, day=1).isoformat())
     ctx["series"] = [] if data["undecided"] else [{"label": r["customer_code"], "value": r["receivable_amount"]} for r in data["rows"][:30]]
     return templating.render(request, "col/receivables.html", ctx, screen_id="COL-050")
 
@@ -560,13 +575,14 @@ def receivables(request: Request, asof: str | None = None, show_zero: str | None
 # ── COL-060 미수 연령 조회 ────────────────────────────────────────────────
 
 @router.get(P_AGING, response_class=HTMLResponse)
-def aging(request: Request, asof: str | None = None, user: rbac.User = rbac.require_screen("COL-060")) -> HTMLResponse:
+def aging(request: Request, asof: str | None = None, customer: str | None = None, user: rbac.User = rbac.require_screen("COL-060")) -> HTMLResponse:
     """F-COL-061 미수 연령 조회 — 기준일 · 매출일 경과일 30 · 60 · 90 · 90 초과 구간 금액(가설 D-803). 매출 열 미매핑 → `미확정 (D-516)`."""
     erp_asof = stats.erp_asof()
     form = {"asof": asof or ""}
     ctx: dict = {"form": form, "data": None, "notice": None, "erp_asof": erp_asof, "decision": erp_upload.DECISION}
     try:
         d = _date(asof, "기준일", erp_asof or date.today())
+        _opt_id(customer, "거래처")
     except HTTPException as exc:
         if exc.status_code != 422:
             raise
@@ -574,6 +590,7 @@ def aging(request: Request, asof: str | None = None, user: rbac.User = rbac.requ
     form["asof"] = d.isoformat()
     data = stats.aging(d)
     ctx["data"] = data
+    ctx.update(_pick(customer, data["rows"]), year_from=d.replace(month=1, day=1).isoformat())
     ctx["series"] = [] if data["undecided"] else [{"label": b, "value": data["totals"][b]["net"]} for b in data["buckets"]]
     return templating.render(request, "col/aging.html", ctx, screen_id="COL-060")
 
@@ -609,6 +626,8 @@ def shipment_vs_collection(request: Request, ym_from: str | None = None, ym_to: 
     form.update(ym_from=yf, ym_to=yt)
     data = stats.shipment_vs_collection(yf, yt, cid)
     ctx["data"] = data
+    ctx["month_range"] = {ym: tuple(x.isoformat() for x in _month_range(ym))
+                          for ym in {m["ym"] for m in data["monthly"]} | {r["ym"] for r in data["rows"]}}
     ctx["series_ship"] = [{"label": m["ym"], "value": m["shipped_qty"]} for m in data["monthly"]]
     ctx["series_coll"] = [{"label": m["ym"], "value": m["collected_amount"]} for m in data["monthly"]]
     return templating.render(request, "col/shipment_vs_collection.html", ctx, screen_id="COL-070")

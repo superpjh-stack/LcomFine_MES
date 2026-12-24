@@ -227,23 +227,59 @@ def _bad_request_screen(request: Request, template: str, ctx: dict, screen_id: s
 
 # ── SHP-010 출하 지시 ───────────────────────────────────────────────────────
 
+def _shippable_requests(keep_no: str = "") -> list[dict]:
+    """출하 지시 등록 STEP 1 의 의뢰 목록 — 취소가 아니고 아직 출하할 수량이 남은 의뢰만.
+    남은 수량 = 의뢰 수량 − (지시 할당 + 확정 출하) (`stats.request_shipments`). 할당 가능 = 그 제품의 가용 재고 합.
+    할당할 재고가 있는 의뢰가 먼저, 그다음 납기 순. `keep_no` 는 남은 수량이 없어도 목록에 남긴다(불러온 의뢰가 사라지지 않게)."""
+    reqs = conn.q("""select q.id, q.request_no, q.qty, q.due_date, c.customer_name, i.item_code, i.item_name
+                       from production_request q join customer c on c.id = q.customer_id
+                       join item i on i.id = q.item_id
+                      where q.status <> '취소' order by q.due_date, q.id desc limit 500""")
+    shipped = stats.request_shipments([r["id"] for r in reqs]) if reqs else {}
+    free: dict[str, Decimal] = {}
+    for s in _available_stock():
+        free[s["item_code"]] = free.get(s["item_code"], Decimal(0)) + s["available"]
+    out = []
+    for r in reqs:
+        sh = shipped.get(r["id"], {})
+        r["remaining_qty"] = max(r["qty"] - (sh.get("ordered_qty") or 0) - (sh.get("shipped_qty") or 0), Decimal(0))
+        r["available_qty"] = free.get(r["item_code"], Decimal(0))
+        if r["remaining_qty"] > 0 or r["request_no"] == keep_no:
+            out.append(r)
+    out.sort(key=lambda r: (r["available_qty"] <= 0, r["due_date"]))
+    return out[:200]
+
+
+def _suggest_lines(stock: list[dict], remaining: Decimal) -> list[dict]:
+    """의뢰를 불러왔을 때 남은 수량을 가용 LOT 에 LOT 번호 순으로 나눠 담은 **제안** — 저장은 사용자가 확인하고 누른다."""
+    out, left = [], remaining
+    for s in stock:
+        if left <= 0 or len(out) >= LINE_SLOTS:
+            break
+        q = min(left, s["assignable"])
+        if q > 0:
+            out.append({"stock_id": s["id"], "qty": q})
+            left -= q
+    return out
+
+
 @router.get(P_ORDERS, response_class=HTMLResponse)
 def orders_screen(request: Request, customer: str | None = None, status: str | None = None,
                   due_from: str | None = None, due_to: str | None = None, request_no: str | None = None,
-                  edit: str | None = None, lot: str | None = None,
+                  edit: str | None = None, lot: str | None = None, stock_id: str | None = None,
                   user: rbac.User = rbac.require_screen("SHP-010")) -> HTMLResponse:
     """F-SHP-013 출하 지시 조회 — 거래처 · 납기 · 상태로 검색. `?request_no=` 는 의뢰의 거래처 · 제품 · 수량 · 납기를 채운다.
-    `?lot=<제품 LOT>`(판정 완료 알림 `judged` 의 link) 는 그 LOT 의 가용 재고를 1번 줄에 골라 둔다."""
+    `?lot=<제품 LOT>`(판정 완료 알림 `judged` 의 link) 는 그 LOT 의 가용 재고를 1번 줄에 골라 두고,
+    의뢰번호가 없으면 그 LOT 를 만든 생산지시의 의뢰를 함께 불러온다. 의뢰를 불러오면 남은 수량을 할당 제안으로 채운다."""
     form = {"customer": customer or "", "status": status or "", "due_from": due_from or "", "due_to": due_to or "",
             "request_no": (request_no or "").strip(), "lot": (lot or "").strip()}
     ctx: dict = {"form": form, "customers": _customers(), "rows": [], "lines": {}, "prefill": None, "edit": None,
-                 "stock": [], "slots": LINE_SLOTS, "notice": None, "preselect": None,
-                 "requests": conn.q("""select q.request_no, c.customer_name, i.item_name, q.due_date
-                                          from production_request q join customer c on c.id = q.customer_id
-                                          join item i on i.id = q.item_id
-                                         where q.status <> '취소' order by q.id desc limit 200"""),
+                 "stock": [], "slots": LINE_SLOTS, "notice": None, "preselect": None, "suggest": [],
+                 "requests": _shippable_requests(form["request_no"]),
                  "ship_tos": _ship_tos(), "methods": _methods()}
     filters = {k: v for k, v in form.items() if v}
+    if form["lot"] and stock_id is not None:
+        filters["stock_id"] = stock_id
     ctx["status_links"] = {s: P_ORDERS + "?" + urlencode({**filters, "status": s}) for s in ("", "지시", "확정", "취소")}
     if edit is not None:
         oid = _path_id(edit)
@@ -261,6 +297,19 @@ def orders_screen(request: Request, customer: str | None = None, status: str | N
         t = _date(due_to, "납기 끝", required=False)
         if status and status not in ("지시", "확정", "취소"):
             raise http.validation_error("상태 값이 올바르지 않습니다", fields=[{"name": "상태", "reason": status}])
+        if form["lot"]:
+            hit = conn.q1("""select s.id, q.request_no
+                               from lot_stock s join product_lot p on s.lot_kind = '제품' and p.id = s.lot_id
+                               left join work_order w on w.id = p.work_order_id
+                               left join production_request q on q.id = w.request_id and q.status <> '취소'
+                              where p.lot_no = %s order by (s.status = '가용') desc, s.qty - s.allocated_qty desc limit 1""",
+                          (form["lot"],))
+            if hit is None:
+                raise http.validation_error("없는 제품 LOT 번호입니다", fields=[{"name": "LOT", "reason": form["lot"][:60]}])
+            ctx["preselect"] = hit["id"] if stock_id is None else _opt_id(stock_id, "재고 위치")
+            if not form["request_no"] and hit["request_no"] and edit is None:   # LOT 의 생산의뢰를 함께 불러온다(거래처 · 납기 · 남은 수량)
+                form["request_no"] = hit["request_no"]
+                ctx["requests"] = _shippable_requests(form["request_no"])
         if form["request_no"]:
             req = conn.q1("""select q.id, q.request_no, q.customer_id, q.item_id, q.qty, q.due_date, q.status,
                                     c.customer_name, i.item_code, i.item_name
@@ -274,13 +323,6 @@ def orders_screen(request: Request, customer: str | None = None, status: str | N
             req["already_qty"] = done
             req["remaining_qty"] = max(req["qty"] - done, Decimal(0))
             ctx["prefill"] = req
-        if form["lot"]:
-            hit = conn.q1("""select s.id from lot_stock s join product_lot p on s.lot_kind = '제품' and p.id = s.lot_id
-                              where p.lot_no = %s order by (s.status = '가용') desc, s.qty - s.allocated_qty desc limit 1""",
-                          (form["lot"],))
-            if hit is None:
-                raise http.validation_error("없는 제품 LOT 번호입니다", fields=[{"name": "LOT", "reason": form["lot"][:60]}])
-            ctx["preselect"] = hit["id"]
     except HTTPException as exc:   # 조회 조건 오류(422)만 화면으로 되그린다 — 그 밖은 그대로 올린다
         if exc.status_code != 422:
             raise
@@ -291,6 +333,15 @@ def orders_screen(request: Request, customer: str | None = None, status: str | N
     own_allocations = {ln["stock_id"]: ln["qty"] for ln in ctx["edit"]["lines"]} if ctx["edit"] else {}
     for stock in ctx["stock"]:
         stock["assignable"] = stock["available"] + own_allocations.get(stock["id"], Decimal(0))
+    if form["lot"] and not ctx["edit"]:
+        ctx["source"] = next((s for s in ctx["stock"]
+                              if s["id"] == ctx["preselect"] and s["lot_no"] == form["lot"]), None)
+        if not ctx["source"]:
+            ctx["preselect"] = None
+            ctx["source_unavailable"] = True
+    if ctx["prefill"] and not ctx["edit"] and not ctx.get("source_unavailable"):
+        first = sorted(ctx["stock"], key=lambda st: st["id"] != ctx["preselect"])
+        ctx["suggest"] = _suggest_lines(first, ctx["prefill"]["remaining_qty"])
     rows = conn.q(
         """select o.id, o.shipment_no, o.status, o.due_date, o.confirmed_at, o.created_at, o.note,
                   c.customer_code, c.customer_name, q.request_no,
@@ -454,18 +505,40 @@ def confirmation_reasons(line: dict, judgement: dict | None) -> list[str]:
     return reasons
 
 
+_RETURN_TOTALS = """select product_lot_id, -sum(qty) as returned from shipment_adjust
+                    where shipment_order_id = %s and kind = '반품' group by product_lot_id"""
+
+
+def _return_limits(lines, totals):
+    """전체 반품은 특정 LOT에 임의 배분하지 않고 출하 전체 한도에서 차감한다."""
+    returned = {row["product_lot_id"]: row["returned"] for row in totals}
+    shipped = {}
+    for line in lines:
+        key = line["product_lot_id"]
+        shipped[key] = shipped.get(key, Decimal(0)) + line["qty"]
+    total = sum(returned.values(), Decimal(0))
+    remaining = max(Decimal(0), sum(shipped.values(), Decimal(0)) - total)
+    limits = {key: max(Decimal(0), min(remaining, qty - returned.get(key, 0)))
+              for key, qty in shipped.items()}
+    limits[None] = remaining
+    return total, limits
+
+
 @router.get(P_CONFIRM, response_class=HTMLResponse)
 def confirm_screen(request: Request, no: str | None = None,
                    user: rbac.User = rbac.require_screen("SHP-020")) -> HTMLResponse:
     """F-SHP-022 출하 확정 대상 조회 — 지시 상태의 출하와 LOT 별 판정 · 재고 상태. 아래에 최근 확정(반품·정정 등록 대상)."""
     q = (no or "").strip() or None
+    queue = request.query_params.get("queue") == "1"
     pending = conn.q(
-        """select o.id, o.shipment_no, o.due_date, o.created_at, o.note, c.customer_code, c.customer_name, q.request_no
+        """select o.id, o.shipment_no, o.due_date, o.created_at, o.note, c.customer_code, c.customer_name, q.request_no,
+                  t.ship_to_name, o.delivery_method
              from shipment_order o join customer c on c.id = o.customer_id
              left join production_request q on q.id = o.request_id
+             left join customer_ship_to t on t.id = o.ship_to_id
             where o.status = '지시' and (%(no)s::text is null or o.shipment_no = %(no)s::text)
             order by o.due_date, o.id""", {"no": q})
-    confirmed = conn.q(
+    confirmed = [] if queue else conn.q(
         """select o.id, o.shipment_no, o.due_date, o.confirmed_at, o.confirmed_by, c.customer_name, q.request_no
              from shipment_order o join customer c on c.id = o.customer_id
              left join production_request q on q.id = o.request_id
@@ -473,7 +546,9 @@ def confirm_screen(request: Request, no: str | None = None,
             order by o.confirmed_at desc limit 50""", {"no": q})
     lines = _order_lines([r["id"] for r in pending] + [r["id"] for r in confirmed])
     judge = _judgements([ln["product_lot_id"] for r in pending for ln in lines.get(r["id"], [])])
+    today = date.today()
     for r in pending:
+        r["d_day"] = (r["due_date"] - today).days if r["due_date"] else None
         blockers = []
         for ln in lines.get(r["id"], []):
             j = judge.get(ln["product_lot_id"])
@@ -487,6 +562,10 @@ def confirm_screen(request: Request, no: str | None = None,
     readiness = request.query_params.get("readiness", "")
     if readiness not in ("", "ready", "blocked"):
         raise http.validation_error("출하 구분은 전체·확정 가능·확인 필요 중에서 선택해 주세요")
+    counts = {"all": len(pending), "ready": sum(r["ready"] for r in pending),
+              "blocked": sum(not r["ready"] for r in pending)}
+    if readiness:
+        pending = [r for r in pending if r["ready"] == (readiness == "ready")]
     review_id = request.query_params.get("review")
     review = None
     if review_id:
@@ -494,23 +573,25 @@ def confirm_screen(request: Request, no: str | None = None,
         review = next((r for r in pending if r["id"] == review_key), None)
     elif q and len(pending) == 1 and request.query_params.get("overview") != "1":
         review = pending[0]
-    counts = {"all": len(pending), "ready": sum(r["ready"] for r in pending),
-              "blocked": sum(not r["ready"] for r in pending)}
-    if readiness:
-        pending = [r for r in pending if r["ready"] == (readiness == "ready")]
-    adjust_id = request.query_params.get("adjust")
+    adjust_id = None if queue else request.query_params.get("adjust")
     adjustment = next((r for r in confirmed if str(r["id"]) == adjust_id), None) if adjust_id else None
+    if adjustment:
+        totals = conn.q(_RETURN_TOTALS, (adjustment["id"],))
+        adjustment["returned"], adjustment["limits"] = _return_limits(lines.get(adjustment["id"], []), totals)
     list_url = request.url.remove_query_params(["review", "adjust"]).include_query_params(overview="1").replace(fragment="confirm-targets")
+    if queue:
+        list_url = list_url.remove_query_params("no")
     return templating.render(request, "shp/confirm.html",
-                             {"pending": pending, "confirmed": confirmed, "lines": lines, "form": {"no": q or ""},
+                             {"queue": queue, "pending": pending, "confirmed": confirmed, "lines": lines, "form": {"no": q or ""},
                               "adjust_kinds": ADJUST_KINDS, "readiness": readiness, "counts": counts,
                               "review": review, "review_missing": bool(review_id and not review),
-                              "adjustment": adjustment, "adjustment_missing": bool(adjust_id and not adjustment), "list_url": list_url},
+                              "adjustment": adjustment, "adjustment_missing": bool(adjust_id and not adjustment), "list_url": list_url,
+                              "can_edit_order": rbac.can(user, "SHP-010", "W")},
                              screen_id="SHP-020")
 
 
 @router.post(P_CONFIRM + "/{id}/confirm")
-def confirm_order(request: Request, id: str, user: rbac.User = rbac.require_fn("F-SHP-021")):
+def confirm_order(request: Request, id: str, queue: str = Form(""), user: rbac.User = rbac.require_fn("F-SHP-021")):
     """F-SHP-021 출하 확정 — 미판정 · 불합격 LOT 가 하나라도 있으면 422. 확정하면 LOT 라인마다 재고 qty · allocated_qty 를
     출하 수량만큼 함께 줄이고(가용은 그대로) `stock_move`(출하) 한 행씩. 알림 shipment_confirmed → 영업부 · 회계부."""
     order_id = _path_id(id)
@@ -561,7 +642,13 @@ def confirm_order(request: Request, id: str, user: rbac.User = rbac.require_fn("
         notify.emit(cur, "shipment_confirmed", link=f"{P_HISTORY}?no={o['shipment_no']}",
                     dedupe_key=f"shipment_confirmed:{o['shipment_no']}",
                     text=f"출하 확정 {o['shipment_no']} — LOT {len(lines)}줄 · 합 {sum(ln['qty'] for ln in lines):,}")
-    resp = http.saved(request, f"출하 {o['shipment_no']} 를 확정했습니다", data={"id": order_id, "shipment_no": o["shipment_no"]})
+    resp = http.saved(request, f"출하 {o['shipment_no']} 를 확정했습니다",
+                      back=f"{P_CONFIRM}?queue=1" if queue == "1" else f"{P_CONFIRM}?overview=1",
+                      data={"id": order_id, "shipment_no": o["shipment_no"]})
+    if http.wants_html(request) and hasattr(request, "session"):
+        request.session[http.FLASH_KEY]["shipment"] = {
+            "id": order_id, "no": o["shipment_no"], "count": len(lines), "qty": str(sum(ln["qty"] for ln in lines))
+        }
     audit.log_change(request, user, "F-SHP-021", f"shipment_order:{o['shipment_no']}", f"출하 확정 · LOT {len(lines)}줄")
     return resp
 
@@ -600,20 +687,18 @@ def adjust_order(request: Request, id: str, kind: str | None = Form(None), qty: 
                 raise http.validation_error("이 출하에 없는 LOT 입니다", fields=[{"name": "LOT", "reason": lot}])
             lot_id = hit[0]["product_lot_id"]
         if k == "반품":
-            scope = [r for r in shipped if lot_id is None or r["product_lot_id"] == lot_id]
-            out_qty = sum((r["qty"] for r in scope), Decimal(0))
-            cur.execute("""select coalesce(sum(qty), 0) as n from shipment_adjust
-                            where shipment_order_id = %s and kind = '반품'
-                              and (%s::bigint is null or product_lot_id = %s::bigint)""", (order_id, lot_id, lot_id))
-            returned = -cur.fetchone()["n"]
-            if returned + abs(v) > out_qty:
+            cur.execute(_RETURN_TOTALS, (order_id,))
+            returned, limits = _return_limits(shipped, cur.fetchall())
+            if abs(v) > limits[lot_id]:
                 raise http.validation_error("반품 수량이 출하 수량을 넘습니다",
-                                            fields=[{"name": "수량", "reason": f"출하 {out_qty:,} · 이미 반품 {returned:,} · 이번 {abs(v):,}"}])
+                                            fields=[{"name": "수량", "reason": f"전체 누적 반품 {returned:,} · 선택 대상 반품 가능 {limits[lot_id]:,} · 이번 {abs(v):,}"}])
         cur.execute(
             """insert into shipment_adjust (shipment_order_id, kind, qty, reason, product_lot_id, created_by)
                values (%s, %s, %s, %s, %s, %s) returning id""", (order_id, k, stored, why, lot_id, user.login_id))
         aid = cur.fetchone()["id"]
-    resp = http.saved(request, f"출하 {o['shipment_no']} 에 {k} 행을 남겼습니다 — 재고는 바뀌지 않습니다 (D-515)",
+    target = P_CONFIRM + "?" + urlencode({"no": o["shipment_no"], "adjust": order_id, "overview": 1})
+    resp = http.saved(request, f"출하 {o['shipment_no']} · {lot or '출하 전체'} · {k} {stored:+,} 기록 완료 — 재고는 바뀌지 않습니다",
+                      back=target + "#shipment-adjustment",
                       data={"id": aid, "qty": str(stored)})
     audit.log_change(request, user, "F-SHP-023", f"shipment_adjust:{o['shipment_no']}", f"{k} {stored:,} · {why}")
     return resp
@@ -649,7 +734,7 @@ def history_screen(request: Request, date_from: str | None = None, date_to: str 
             raise
         return _bad_request_screen(request, "shp/history.html", ctx, "SHP-030", exc)
     rows = conn.q(
-        """select o.id, o.shipment_no, o.due_date, o.confirmed_at, o.confirmed_by, c.customer_code, c.customer_name,
+        """select o.id, o.shipment_no, o.due_date, o.confirmed_at, o.confirmed_by, o.customer_id, c.customer_code, c.customer_name,
                   q.request_no, (select sum(l.qty) from shipment_line l where l.shipment_order_id = o.id) as shipped_qty,
                   (select sum(a.qty) from shipment_adjust a where a.shipment_order_id = o.id) as adjust_qty,
                   o.delivery_method, o.delivery_ref, o.delivery_fee, t.ship_to_name, coalesce(t.address, c.address) as ship_address
@@ -666,8 +751,11 @@ def history_screen(request: Request, date_from: str | None = None, date_to: str 
                                                      where l.shipment_order_id = o.id and p.item_id = %(i)s::bigint))
             order by o.confirmed_at desc, o.id desc limit %(lim)s""",
         {"f": f, "t": t, "c": cid, "i": iid, "no": form["no"] or None, "m": form["method"] or None,
-         "lim": 20000 if format == "xlsx" else 500})
+         "lim": 20001 if format == "xlsx" else 500})
     if format == "xlsx":
+        if len(rows) > 20000:
+            exc = http.validation_error("엑셀 조회 결과가 20,000건을 넘습니다. 확정일 또는 거래처 범위를 좁혀 주세요.")
+            return _bad_request_screen(request, "shp/history.html", ctx, "SHP-030", exc)
         heads = ["확정 일시", "출하 번호", "거래처 코드", "거래처", "납품처", "배송지 주소", "배송 방법", "송장 번호", "운임 (원)",
                  "출하 수량", "반품·정정 수량", "생산의뢰"]
         body = [[r["confirmed_at"], r["shipment_no"], r["customer_code"], r["customer_name"], r["ship_to_name"], r["ship_address"],
@@ -692,7 +780,17 @@ def history_screen(request: Request, date_from: str | None = None, date_to: str 
         row["detail_url"] = P_HISTORY + "?" + urlencode({**filters, "detail": row["id"]}) + "#shipment-history-detail"
         row["return_count"] = sum(a["kind"] == "반품" for a in adjusts.get(row["id"], []))
         row["correction_count"] = sum(a["kind"] == "정정" for a in adjusts.get(row["id"], []))
-    ctx.update(rows=rows, lines=_order_lines(ids), adjusts=adjusts, selected=selected,
+    lines = _order_lines(ids)
+    if selected:
+        moves = conn.q("""select lot_id, from_location_id, sum(qty) as deducted
+                            from stock_move
+                           where ref_table = 'shipment_order' and ref_id = %s
+                             and move_kind = '출하' and lot_kind = '제품'
+                           group by lot_id, from_location_id""", (selected["id"],))
+        deducted = {(m["lot_id"], m["from_location_id"]): m["deducted"] for m in moves}
+        for line in lines.get(selected["id"], []):
+            line["deducted"] = deducted.get((line["product_lot_id"], line["location_id"]))
+    ctx.update(rows=rows, lines=lines, adjusts=adjusts, selected=selected, can_adjust=rbac.can(user, "SHP-020", "W"),
                list_url=list_url, selection_missing=bool(detail and not selected),
                counts={"확정 출하": len(rows), "반품 기록": sum(r["return_count"] for r in rows),
                        "정정 기록": sum(r["correction_count"] for r in rows)})

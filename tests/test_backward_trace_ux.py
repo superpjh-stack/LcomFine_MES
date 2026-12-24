@@ -26,3 +26,25 @@ def test_backward_invalid_inputs_are_preserved_and_escaped(sh):
     assert 'value="&lt;출하&gt;"' in both.text and 'value="&lt;LOT&gt;"' in both.text
     initial = sh.get('/lot/backward',headers=H)
     assert initial.status_code == 200 and '번호 하나를 입력해 주세요' in initial.text
+
+
+def test_shipping_trace_round_trip(world, pr, sh, monkeypatch):
+    from lcomfine.app import trace
+    s = _spine(world, pr)
+    result = trace.backward(shipment_no=s['shp'])
+    ship = result['shipments'][0]
+    result['rejected_after_shipment'] = [dict(product_lot_no=s['pchild'], shipment_no=s['shp'],
+                                               confirmed_at=None, seq=2, inspected_at=None)]
+    monkeypatch.setattr(trace, 'backward', lambda **kw: result)
+    page = sh.get('/lot/backward', params={'shipment_no': s['shp']}, headers=H)
+    urls = [a.get('href', '') for a in Links(page.text).links]
+    history = next(url for url in urls if url.endswith(f"detail={ship['id']}#shipment-history-detail"))
+    assert '/lot/backward?product_lot_no=' + s['pchild'] in sh.get(history, headers=H).text
+    adjust = next(url for url in urls if url.endswith('#shipment-adjustment'))
+    assert 'id="shipment-adjustment"' in sh.get(adjust, headers=H).text
+    assert not any(url.startswith(('/qc/history?lot=', '/wo/orders?q=')) for url in urls)
+    quality = next(url for url in urls if url.startswith('/qc/product?lot=' + s['plot'] + '&edit='))
+    assert 'id="inspection-editor"' in sh.get(quality, headers=H).text
+    request_no = result['work_orders'][0]['request_no']
+    progress = '/trk/orders?request=' + request_no
+    assert progress in urls and request_no in sh.get(progress, headers=H).text

@@ -1,0 +1,73 @@
+{# /guide/ontology 업무 온톨로지 (D-539) — 공통 참고 페이지. 정본 화면이 아니다(nav · 권한 칸 · 기능 목록 밖 · /guide/usecases 와 같다).
+   데이터는 `app/ontology.py` 한 곳 — 부서→화면은 권한 표, 화면→객체는 기능의 쓰는 테이블 · 영역 · READS, 다음 화면은 NEXT, 객체 관계는 RELATIONS(FK).
+   그림은 `_kg.html` · 표가 같은 내용을 글자로 다시 보인다. 스크립트 없음 · 색은 CSS 토큰. #}
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% import "_kg.html" as kg %}
+{% set g = graph %}
+{% macro sref(id, name, link) -%}
+{% if link %}<a href="{{ nav.path_of(id) }}" data-screen-link="{{ id }}">{{ name }}</a>{% else %}<span class="uc-off">{{ name }} <small class="chip chip--muted">권한 없음</small></span>{% endif %} <code>{{ id }}</code>
+{%- endmacro %}
+{% block body %}
+<section class="panel uc-head">
+  {% call ui.screen_head(page_title) %}<a class="btn btn-sm" href="{{ usecases_path }}">업무별 유스케이스 →</a>{% endcall %}
+  <p class="uc-lead">부서 · 화면 · 업무 객체가 서로 어떻게 이어지는지 한 장의 지식그래프로 보여 줍니다. <strong>부서가 여는 화면</strong>, <strong>화면이 쓰고 보는 객체</strong>, <strong>다음 화면 바로가기</strong>, <strong>객체 사이 관계</strong>는 지금 시스템의 권한 표 · 기능 계약 · 스키마에서 그립니다.</p>
+  <nav class="kg-roles" aria-label="부서 고르기">
+    {% for r in roles %}<a class="status-pill{% if r.code == role %} is-active{% endif %}"{% if r.code == role %} aria-current="true"{% endif %} href="{{ path }}?role={{ r.code }}">{{ r.name }}{% if r.code in reviews %} <b class="kg-done" title="점검 {{ reviews[r.code].on }}">점검 완료</b>{% endif %}</a>{% endfor %}
+  </nav>
+</section>
+
+{% if review %}
+<section class="panel kg-review" data-section="review">
+  <h2>{{ g.role.name }} 화면 점검 <small class="muted">{{ review.on }}</small></h2>
+  <p>{{ review.summary }}</p>
+  <p class="muted">변경 보고서(독립 HTML): <code>{{ review.report }}</code></p>
+</section>
+{% else %}
+<section class="panel kg-review" data-section="review"><p class="muted">{{ g.role.name }} 화면 점검은 아직 하지 않았습니다 — 점검 순서: 영업부 → 생산부 → 디자인·개발실 → 회계부 …</p></section>
+{% endif %}
+
+<section class="panel" aria-labelledby="kg-h" data-section="graph">
+  <h2 id="kg-h">{{ g.role.name }} 지식그래프 <small class="muted">화면 {{ g.screens | length }}개{% if g.hidden %} (열 수 있는 {{ g.opened }}개 중 핵심만){% endif %} · 업무 객체 {{ g.entities | length }}개 · 다음 화면 {{ g.next | length }}개</small></h2>
+  <div class="kg-bar">
+    {{ kg.legend() }}
+    {% if g.everything %}<a class="btn btn-sm" href="{{ path }}?role={{ role }}">핵심 화면만</a>{% elif g.hidden %}<a class="btn btn-sm" href="{{ path }}?role={{ role }}&amp;all=1">화면 {{ g.opened }}개 전부 보기</a>{% endif %}
+  </div>
+  <p class="muted uc-note">화면을 누르면 그 화면으로, 업무 객체를 누르면 아래에 그 객체를 쓰고 보는 화면이 나옵니다. 핵심 화면 = 처리(W) 화면 + 다음 화면 바로가기로 이어진 화면 + 내 할 일.</p>
+  <div class="uc-scroll">{{ kg.graph(g, entity_href=path ~ "?role=" ~ role ~ ("&all=1" if g.everything else "") ~ "&entity=", focus=focus.entity.key if focus else "") }}</div>
+</section>
+
+{% if focus %}
+<section class="panel" id="kg-entity" data-section="entity" aria-labelledby="kg-entity-h">
+  <h2 id="kg-entity-h">업무 객체 — {{ focus.entity.name }} <small class="muted">{{ focus.entity.desc }} · 테이블 {% for t in focus.entity.tables %}<code>{{ t }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</small></h2>
+  <div class="grid-wrap"><table class="grid">
+    <thead><tr><th>화면</th><th>이 객체를</th><th>처리 부서 (W)</th></tr></thead>
+    <tbody>{% for s in focus.screens %}<tr><td>{{ s.menu }} › {{ sref(s.id, s.name, s.link) }}</td><td>{{ ui.chip("쓴다" if s.level == "W" else "본다") }}</td><td>{{ s.writers | join(" · ") or "-" }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <h3>관계</h3>
+  <ul class="kg-triples">
+    {% for r in focus["in"] %}<li><a href="{{ path }}?role={{ role }}&amp;entity={{ r.src }}#kg-entity">{{ entity_name[r.src] }}</a> — {{ r.verb }} → <strong>{{ focus.entity.name }}</strong> <small class="muted">{{ r.fk[0] }}.{{ r.fk[1] }}</small></li>{% endfor %}
+    {% for r in focus.out %}<li><strong>{{ focus.entity.name }}</strong> — {{ r.verb }} → <a href="{{ path }}?role={{ role }}&amp;entity={{ r.dst }}#kg-entity">{{ entity_name[r.dst] }}</a> <small class="muted">{{ r.fk[0] }}.{{ r.fk[1] }}</small></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="panel panel--grid" data-section="screens" aria-labelledby="kg-s-h">
+  <h2 id="kg-s-h">화면별 연결 <small class="muted">그림과 같은 내용</small></h2>
+  <div class="grid-wrap"><table class="grid">
+    <thead><tr><th>화면</th><th>권한</th><th>쓰는 객체</th><th>보는 객체</th><th>다음 화면</th></tr></thead>
+    <tbody>{% for s in g.screens %}<tr data-row="{{ s.id }}">
+      <td>{{ s.menu }} › {{ sref(s.id, s.name, s.link) }}</td>
+      <td>{{ ui.chip("처리" if s.level == "W" else "조회") }}</td>
+      <td>{% for k, lv in s.touch.items() if lv == "W" %}{{ entity_name[k] }}{% if not loop.last %} · {% endif %}{% else %}-{% endfor %}</td>
+      <td>{% for k, lv in s.touch.items() if lv == "R" %}{{ entity_name[k] }}{% if not loop.last %} · {% endif %}{% else %}-{% endfor %}</td>
+      <td>{% for n in next_of.get(s.id, []) if n.dst in g.screens | map(attribute="id") | list %}<span class="uc-dept">{{ n.label }} → {{ screen_name[n.dst] }}</span>{% else %}-{% endfor %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+
+<section class="panel" data-section="relations" aria-labelledby="kg-r-h">
+  <h2 id="kg-r-h">업무 객체 관계 <small class="muted">{{ relations | length }}개 · 근거 FK</small></h2>
+  <ul class="kg-triples">{% for r in relations %}<li><a href="{{ path }}?role={{ role }}&amp;entity={{ r.src }}#kg-entity">{{ entity_name[r.src] }}</a> — {{ r.verb }} → <a href="{{ path }}?role={{ role }}&amp;entity={{ r.dst }}#kg-entity">{{ entity_name[r.dst] }}</a> <small class="muted"><code>{{ r.fk[0] }}.{{ r.fk[1] }}</code></small></li>{% endfor %}</ul>
+</section>
+{% endblock %}

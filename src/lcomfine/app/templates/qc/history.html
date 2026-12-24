@@ -19,6 +19,7 @@
   <label class="field"><span>판정 시작일</span><input type="date" name="from" value="{{ f.from }}"></label>
   <label class="field"><span>판정 종료일</span><input type="date" name="to" value="{{ f.to }}"></label>
   <label class="field field--grow"><span>LOT 검색</span><input type="search" name="lot" value="{{ f.lot }}" placeholder="LOT 번호 전체 또는 일부"></label>
+  <label><input type="checkbox" name="exact" value="1"{% if f.exact == '1' %} checked{% endif %}> LOT 번호 일치</label>
   <label class="field field--grow"><span>품목 검색</span><input type="search" name="item" value="{{ f.item }}" placeholder="품목 코드 또는 품목명"></label>
   <label class="field"><span>검사 구분</span><select name="kind"><option value="">전체 검사</option>{% for k in ('입고검사', '제품검사') %}<option{% if f.kind == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select></label>
   <label class="field"><span>판정</span><select name="result"><option value="">전체 판정</option>{% for r in results %}<option{% if f.result == r %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
@@ -36,10 +37,28 @@
     <div><dt>판정자</dt><dd>{{ selected.inspector | txt }}</dd></div>
     <div><dt>이전 판정 일시</dt><dd>{{ selected.prev_at | dt if selected.prev_at else '최초 판정입니다' }}</dd></div>
   </dl>
+  {% if selected.kind == '제품검사' %}
+  <h3>{{ selected.seq }}차 검사 수량</h3>
+  <dl class="incoming-facts">
+    <div><dt>검사 수량</dt><dd>{{ selected.inspected_qty | num(3) if selected.inspected_qty is not none else '미입력' }}</dd></div>
+    <div><dt>불량 수량</dt><dd>{{ selected.defect_qty | num(3) if selected.defect_qty is not none else '미입력' }}</dd></div>
+    {% for code, qty in (selected.defects or {}).items() %}<div><dt>{{ defect_names.get(code, code) }}</dt><dd>{{ qty | num(3) }}</dd></div>{% endfor %}
+  </dl>
+  {% endif %}
   <h3>검사 항목과 값</h3>
   {% if selected['items'] %}<dl class="history-measurements">{% for name, value in selected['items'].items() %}<div><dt>{{ name }}</dt><dd>{{ value | txt }}</dd></div>{% endfor %}</dl>
   {% else %}<p class="muted">기록된 검사 항목이 없습니다.</p>{% endif %}
   <h3>비고</h3><p class="history-note">{{ selected.note or '기록된 비고가 없습니다.' }}</p>
+  <nav class="next-steps" aria-label="이 LOT 다음 확인"><span class="next-steps__label">이 LOT</span>
+    {% if selected.kind == '제품검사' %}
+    {% if screen_visible("QC-020") %}<a class="btn btn-sm" href="{{ nav.path_of('QC-020') }}?lot={{ selected.lot_no | urlencode }}&amp;edit={{ selected.lot_id }}#inspection-editor">제품검사 판정에서 보기</a>{% endif %}
+    {% if screen_visible("LOT-020") %}<a class="btn btn-sm" href="{{ nav.path_of('LOT-020') }}?product_lot_no={{ selected.lot_no | urlencode }}">쓰인 원자재 추적</a>{% endif %}
+    {% else %}
+    {% if screen_visible("QC-010") %}<a class="btn btn-sm" href="{{ nav.path_of('QC-010') }}?lot={{ selected.lot_no | urlencode }}&amp;edit={{ selected.lot_id }}#inspection-editor">입고검사에서 보기</a>{% endif %}
+    {% if screen_visible("LOT-010") %}<a class="btn btn-sm" href="{{ nav.path_of('LOT-010') }}?lot_no={{ selected.lot_no | urlencode }}">쓰인 곳 추적</a>{% endif %}
+    {% endif %}
+    {% if screen_visible("INV-010") %}<a class="btn btn-sm" href="{{ nav.path_of('INV-010') }}?lot={{ selected.lot_no | urlencode }}&amp;exact=1">재고 보기</a>{% endif %}
+  </nav>
 </section>
 {% endif %}
 <section class="panel panel--grid">

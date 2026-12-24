@@ -29,3 +29,17 @@ def test_history_periods_kinds_search_and_links(world, pr):  # noqa: F811
     assert f"<code>{b}</code>" in _get(pr, q=b, period="all").text
     for bad in ({"period": "1y"}, {"kind": "출하"}, {"from": "2026-12-10", "to": "2026-12-01"}):
         assert _get(pr, **bad).status_code == 422, bad
+
+
+def test_history_record_filter_and_csv(world, pr):  # noqa: F811
+    lot, = world.receive(pr, 10)
+    world.pass_incoming(pr, lot)
+    iid = world.issue(pr, lot, 4).json()["issue_id"]
+    assert pr.post(f"/mat/issues/{iid}", data={"cancel": "1"}).status_code == 200
+    canceled = _get(pr, q=lot, record="canceled").text
+    active = _get(pr, q=lot, record="active").text
+    assert "−4" in canceled and "+10" not in canceled
+    assert "+10" in active and "−4" not in active
+    csv = _get(pr, q=lot, record="canceled", format="csv").text
+    assert lot in csv and "취소" in csv and len(csv.splitlines()) == 2
+    assert _get(pr, record="unknown").status_code == 422

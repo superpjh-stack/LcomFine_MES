@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set has_workflow = true %}
 {% import "_macros.html" as ui %}
 {% import "home/_forms.html" as f with context %}
 {% import "inv/_ui.html" as u %}
@@ -9,12 +10,15 @@
 {% macro move(r, dirn, label, disabled) -%}
 <form method="post" action="/wo/sequence/{{ r.id }}/move" class="inline"><input type="hidden" name="direction" value="{{ dirn }}"><button type="submit" class="btn btn-sm"{% if disabled %} disabled{% endif %} aria-label="{{ r.work_order_no }} {{ label }}">{{ label }}</button></form>
 {%- endmacro %}
-{% macro product(r) %}<strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}</small><small class="muted">지시 {{ r.work_order_no }} · 의뢰 {{ r.request_no }}</small>{% endmacro %}
+{% macro product(r) %}<strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}</small><small class="muted">지시 {{ r.work_order_no }} · 의뢰 {{ r.request_no }}</small>
+{% if screen_visible("WO-040") %}<a href="{{ nav.path_of('WO-040') }}?wo={{ r.work_order_no | urlencode }}" aria-label="{{ r.work_order_no }} 공정상태">공정상태 보기</a>{% endif %}{% endmacro %}
 {% block body %}
 {{ ui.screen_head(screen.name) }}
+{% include "wo/_steps.html" %}
 
 <nav class="status-pills" aria-label="설비 고르기">
   <a class="status-pill{{ ' is-active' if not picked }}" href="{{ path }}"{% if not picked %} aria-current="true"{% endif %}>전체 설비</a>
+  {% if unassigned %}<a class="status-pill" href="{{ path }}#unassigned">설비 미정 <b class="num">{{ unassigned | length }}</b></a>{% endif %}
   {% for g in groups if g.rows or (picked and picked.code == g.code) %}{% set on = picked and picked.code == g.code %}<a class="status-pill{{ ' is-active' if on }}" href="{{ eq_url(g.code) }}"{% if on %} aria-current="true"{% endif %}>{{ g.name }} <b class="num">{{ g.rows | length }}</b></a>
   {% endfor %}
 </nav>
@@ -59,15 +63,15 @@
   {% if found %}<div class="grid-wrap"><table class="grid item-grid">
     <thead><tr><th>제품 · 거래처</th><th>설비 · 순서</th><th>납기</th><th>상태</th><th>보기</th></tr></thead>
     <tbody>{% for r in found %}<tr>
-      <td class="item-cell wo-wrap">{{ product(r) }}</td><td><strong>{{ r.equipment_code }}</strong> {{ r.pos }}번째</td>
+      <td class="item-cell wo-wrap">{{ product(r) }}</td><td>{% if r.equipment_code %}<strong>{{ r.equipment_code }}</strong> {{ r.pos }}번째{% else %}<strong class="wo-attention">설비 미정</strong>{% endif %}</td>
       <td class="changed-cell">{{ r.due_date | dt }} <small>{{ ui.due_chip(r.d_day) }}</small></td><td>{{ ui.chip(r.status) }}</td>
-      <td><a class="btn btn-sm" href="{{ eq_url(r.equipment_code, r.id) }}" aria-label="{{ r.work_order_no }} 순서 보기">순서 보기</a></td>
+      <td>{% if r.equipment_code %}<a class="btn btn-sm" href="{{ eq_url(r.equipment_code, r.id) }}" aria-label="{{ r.work_order_no }} 순서 보기">순서 보기</a>{% elif can_order %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of('WO-020') }}?edit={{ r.id }}#order-form">설비 정하기</a>{% else %}배정 대기{% endif %}</td>
     </tr>{% endfor %}</tbody></table></div>
   {% else %}{{ ui.empty("미수집 — 진행 중인 지시 가운데 찾는 것이 없습니다.") }}{% endif %}
 </section>
 {% else %}
 {% if unassigned %}
-<section class="panel panel--grid">
+<section class="panel panel--grid" id="unassigned">
   <h2>설비를 정해야 하는 지시 <small class="muted">{{ unassigned | length }}건</small></h2>
   <div class="grid-wrap"><table class="grid item-grid">
     <thead><tr><th>제품 · 거래처</th><th class="num">수량</th><th>납기</th><th>관리</th></tr></thead>
@@ -82,6 +86,7 @@
   <section class="panel seq-card">
     <h2>{{ eq_name(g) }} <small class="muted">{{ g.rows | length }}건{% if g.late %} · 납기 지남 {{ g.late }}건{% endif %}</small></h2>
     <ol>{% for r in g.rows[:3] %}<li><a href="{{ eq_url(g.code, r.id) }}"><strong>{{ r.item_name }}</strong></a><small class="muted">{{ r.work_order_no }} · {{ u.q(r.qty) }} · 납기 {{ r.due_date | dt }}</small>{% if r.status == "진행" %} {{ ui.chip(r.status) }}{% endif %}</li>{% endfor %}</ol>
+    {% if g.rows | length > 3 %}<small class="muted">외 {{ g.rows | length - 3 }}건</small>{% endif %}
     <a class="btn" href="{{ eq_url(g.code) }}">{{ g.name }} 순서 {{ "정하기" if can_move else "보기" }}</a>
   </section>
   {% else %}<section class="panel">{{ ui.empty("미수집 — 설비가 정해진 진행 중 지시가 없습니다.") }}</section>

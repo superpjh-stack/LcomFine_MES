@@ -57,11 +57,11 @@
     <tbody>
     {% for r in data.rows %}
     <tr data-erp-code="{{ r.erp_code }}" data-customer="{{ r.customer_id | txt('') }}">
-      <td>{{ r.txn_date | dt }}</td><td class="collections-customer">{{ r.customer_name | txt("미매핑") }}<div class="muted">ERP <code>{{ r.erp_code }}</code></div></td>
+      <td>{{ r.txn_date | dt }}</td><td class="collections-customer">{% if r.customer_id and screen_visible('COL-050') %}<a href="{{ nav.path_of('COL-050') }}?customer={{ r.customer_id }}#cust-{{ r.customer_id }}" title="이 거래처의 미수 잔액 보기">{{ r.customer_name }}</a>{% else %}{{ r.customer_name | txt("미매핑") }}{% endif %}<div class="muted">ERP <code>{{ r.erp_code }}</code></div></td>
       <td class="num">{{ r.sales_amount | num if r.sales_amount is not none else '—' }}</td><td class="num">{{ r.collected_amount | num if r.collected_amount is not none else '—' }}</td><td class="num">{{ r.balance_amount | num if r.balance_amount is not none else '—' }}</td>
       <td>{{ method_names.get(r.method, r.method) | txt("수단 미입력") }}</td>
       <td>{{ r.bill_due_date | dt }}<div>{% if r.bill_due == "도래" %}<span class="chip chip--warn">도래</span>{% elif r.bill_due == "예정" %}<span class="chip chip--muted">예정</span>{% endif %}</div></td>
-      <td><code>{{ r.batch_no }}</code></td>
+      <td>{% if screen_visible('COL-020') %}<a href="{{ nav.path_of('COL-020') }}?batch={{ r.batch_id }}" title="이 회차의 업로드 이력 · 오류 행"><code>{{ r.batch_no }}</code></a>{% else %}<code>{{ r.batch_no }}</code>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>

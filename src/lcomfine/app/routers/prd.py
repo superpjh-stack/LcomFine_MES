@@ -19,6 +19,7 @@ from .. import fine_mes, nav, rbac, templating
 from ..util import audit, http
 from ..util.forms import _bad, date_in, int_in, num_in, path_id, qs, text_in
 from ..lookups import equipments, work_order_in
+from .std import data_uri
 
 router = APIRouter()
 
@@ -70,6 +71,9 @@ def _daily_rows(f: dict) -> list[dict]:
     if f.get("item"):
         sql += " and (i.item_code ilike %s or i.item_name ilike %s or w.work_order_no ilike %s)"
         params += [f"%{f['item']}%"] * 3
+    if f.get("exact_wo"):
+        sql += " and w.work_order_no = %s"
+        params.append(f["exact_wo"])
     if f.get("wo"):
         sql += " and w.work_order_no ilike %s"
         params.append(f"%{f['wo']}%")
@@ -82,7 +86,7 @@ def _sum(rows: list[dict], *keys: str) -> dict:
 
 # ── PRD-010 생산일보 ──────────────────────────────────────────────────────
 #: 일보를 쓸 지시 — 지시 · 누적 생산/양품 · 불출 여부 · 그날 일보
-_PRD_ORDERS = """select w.id, w.work_order_no, w.qty, w.status, w.equipment_code, w.note, i.item_code, i.item_name, i.unit,
+_PRD_ORDERS = """select w.id, w.item_id, w.work_order_no, w.qty, w.status, w.equipment_code, w.note, i.item_code, i.item_name, i.unit,
                         c.customer_name, r.request_no, r.due_date, (r.due_date - current_date) as d_day, ws.seq_no,
                         coalesce(t.produced, 0) as produced_total, coalesce(t.good, 0) as good_total, t.days,
                         exists (select 1 from material_issue_line l join material_issue h on h.id = l.issue_id
@@ -100,7 +104,7 @@ PRD_PICK = 40
 
 def _picked_daily(user, f: dict, day: date, eqs: list[dict]) -> dict:
     """입력 패널 — 고른 지시(`work_order` id · `wo` 번호 · `edit` 일보 id) · 설비 · 그날 기존 일보."""
-    out = {"selected": None, "equipment": None, "existing": None, "spec": None}
+    out = {"selected": None, "equipment": None, "existing": None, "spec": None, "artwork": None, "plate_log": []}
     wid = None
     if f["edit"]:
         row = conn.q1("select work_order_id, work_date, equipment_code from production_daily where id = %s", (path_id(f["edit"]),))
@@ -128,8 +132,18 @@ def _picked_daily(user, f: dict, day: date, eqs: list[dict]) -> dict:
         out["existing"] = conn.q1("""select * from production_daily where work_order_id = %s and work_date = %s
                                        and equipment_code = %s""", (wid, day, out["equipment"]["code"]))
     if rbac.can(user, "STD-010"):
-        out["spec"] = conn.q1("""select s.title, s.revision, s.content from work_order w
+        out["spec"] = conn.q1("""select s.title, s.revision, s.content, s.use_yn from work_order w
                                   join spec_sheet s on s.id = w.spec_sheet_id where w.id = %s""", (wid,))
+    if rbac.can(user, "STD-040"):
+        art = conn.q1("""select a.title, a.version, a.use_yn, a.image, a.content_type from work_order w
+                          join artwork a on a.id = w.artwork_id where w.id = %s""", (wid,))
+        if art:
+            art["src"] = data_uri(art["content_type"], art.pop("image"))
+            out["artwork"] = art
+    if rbac.can(user, "STD-030"):
+        out["plate_log"] = conn.q("""select p.id, p.plate_code, p.plate_name, p.use_yn, u.used_on, u.handed_to, u.returned_on
+                                       from plate_usage u join plate p on p.id = u.plate_id
+                                      where u.work_order_id = %s order by u.used_on desc, u.id desc limit 5""", (wid,))
     return out
 
 
@@ -138,8 +152,8 @@ def daily(request: Request, user: rbac.User = rbac.require_screen("PRD-010")):
     """F-PRD-013 — 하루 단위 생산일보. `date`(기본 오늘) · 지시 고르기(`work_order` id · `wo` 번호 · 지시서 바코드 `pq`)
     · `equipment` · `edit=<일보 id>` 수정 · `done=<일보 id>` 방금 저장 · `view=focus`(옛 현장 집중 화면 링크 — 같은 화면)."""
     path = nav.path_of("PRD-010")
-    f = {k: qs(request, k) for k in ("date", "equipment", "wo", "work_order", "pq", "edit", "done")}
-    if f["pq"] and conn.q1("select 1 from work_order where work_order_no = %s", (f["pq"].strip(),)):
+    f = {k: qs(request, k) for k in ("date", "equipment", "wo", "work_order", "pq", "edit", "done", "first")}
+    if f["first"] != "1" and f["pq"] and conn.q1("select 1 from work_order where work_order_no = %s", (f["pq"].strip(),)):
         return RedirectResponse(f"{path}?{urlencode({'date': f['date'] or '', 'wo': f['pq'].strip()})}", status_code=303)
     day = date_in(f["date"], "일자") or date.today()
     f["date"] = day.isoformat()
@@ -152,18 +166,19 @@ def daily(request: Request, user: rbac.User = rbac.require_screen("PRD-010")):
         found = conn.q(_PRD_ORDERS + """ where w.status in ('발행', '진행')
                           and (%(q)s::text is null or w.work_order_no ilike %(q)s or r.request_no ilike %(q)s
                                or i.item_code ilike %(q)s or i.item_name ilike %(q)s or c.customer_name ilike %(q)s)
+                          and (not %(first)s or t.days = 0)
                           and (%(q)s::text is not null or dd.id is null)
                         order by not (coalesce(t.days, 0) > 0 or exists (select 1 from material_issue_line l join material_issue h
                                   on h.id = l.issue_id where l.work_order_id = w.id and h.canceled_at is null)),
                                  coalesce(t.good, 0) >= w.qty, w.equipment_code nulls last, ws.seq_no nulls last, r.due_date, w.id
-                        limit %(lim)s""", {"day": day, "q": f"%{f['pq']}%" if f["pq"] else None, "lim": PRD_PICK})
+                        limit %(lim)s""", {"day": day, "first": f["first"] == "1", "q": f"%{f['pq']}%" if f["pq"] else None, "lim": PRD_PICK})
     sel, ex = pick["selected"], pick["existing"]
     return templating.render(request, "prd/daily.html", {
         "rows": rows, "f": f, "day": day, "equipments": eqs, "found": found, "pick_limit": PRD_PICK, **pick,
         "sum": _sum(rows, "produced_qty", "good_qty", "loss_qty"),
         "prev_day": (day - timedelta(days=1)).isoformat(), "next_day": (day + timedelta(days=1)).isoformat(),
         "today": date.today().isoformat(), "weekdays": "월화수목금토일",
-        "done": conn.q1(DAILY_SELECT + " and d.id = %s", (path_id(f["done"]),)) if f["done"] else None,
+        "done": conn.q1(DAILY_SELECT + " and d.id = %s and d.work_date = %s", (path_id(f["done"]), day)) if f["done"] and not sel else None,
         "can_w": rbac.can(user, "PRD-010", "W"),
         "can_save": bool(sel) and rbac.can_do(user, "F-PRD-012" if ex else "F-PRD-011"),
         "can_print_order": rbac.can_do(user, "F-WO-024")}, screen_id="PRD-010")
@@ -276,8 +291,8 @@ def _status_period(period: str) -> tuple:
 @router.get(nav.path_of("PRD-030"), response_class=HTMLResponse)
 def status(request: Request, user: rbac.User = rbac.require_screen("PRD-030")):
     """F-PRD-031 — 기간의 일보를 모아 본다: 합계 · 일자별 양품 막대 · 설비별 합 · 일보 목록(날짜 묶음) · 기존 FINE MES 실적(접힘).
-    `period`(기본 최근 3개월) 또는 `from`/`to` · `equipment` · `item`(제품 · 지시번호)."""
-    f = {k: qs(request, k) for k in ("from", "to", "equipment", "item", "period")}
+    `period`(기본 최근 3개월) 또는 `from`/`to` · `equipment` · `item`(제품 · 지시번호) · `wo`(지시번호 일치)."""
+    f = {k: qs(request, k) for k in ("from", "to", "equipment", "item", "period", "wo")}
     d_from, d_to = date_in(f["from"], "시작일"), date_in(f["to"], "종료일")
     if d_from and d_to and d_from > d_to:
         raise _bad("기간", "시작일이 종료일보다 늦습니다")
@@ -286,7 +301,7 @@ def status(request: Request, user: rbac.User = rbac.require_screen("PRD-030")):
         d_from, d_to = _status_period(f["period"])
     else:
         f["period"] = ""
-    q = {"from": d_from.isoformat() if d_from else "", "to": d_to.isoformat() if d_to else "", "item": f["item"]}
+    q = {"from": d_from.isoformat() if d_from else "", "to": d_to.isoformat() if d_to else "", "item": f["item"], "exact_wo": f["wo"]}
     all_rows = _daily_rows(q)
     rows = [r for r in all_rows if not f["equipment"] or r["equipment_code"] == f["equipment"]]
     by_eq: dict[str, dict] = {}
@@ -306,7 +321,7 @@ def status(request: Request, user: rbac.User = rbac.require_screen("PRD-030")):
         start = d_from or days[0][0]
         days = [(start + timedelta(days=k), by_day.get(start + timedelta(days=k), Decimal(0)))
                 for k in range((d_to - start).days + 1)]
-    legacy = fine_mes.production(d_from, d_to, f["item"], f["equipment"])
+    legacy = None if f["wo"] else fine_mes.production(d_from, d_to, f["item"], f["equipment"])
     return templating.render(request, "prd/status.html", {
         "legacy": legacy, "rows": rows, "f": f, "d_from": d_from, "d_to": d_to, "periods": STATUS_PERIODS,
         "eqs": eqs, "eq_max": max((g["good_qty"] for g in eqs), default=0), "days": days,
@@ -338,26 +353,28 @@ def loss_rate(request: Request, user: rbac.User = rbac.require_screen("PRD-040")
         raise _bad("조건", "상태 · 정렬 값이 목록에 없습니다")
     order = {"loss": "loss_qty desc nulls last, last_day desc", "short": "w.qty - sum(d.produced_qty) desc, last_day desc",
              "recent": "last_day desc, w.work_order_no desc"}[f["sort"]]
-    p = {"from": d_from, "to": d_to, "wo": f"%{f['wo']}%" if f["wo"] else None, "q": f"%{f['q']}%" if f["q"] else None}
+    p = {"from": d_from, "to": d_to, "wo": f["wo"] or None, "q": f"%{f['q']}%" if f["q"] else None}
     base = """from work_order w join item i on i.id = w.item_id
                join production_request r on r.id = w.request_id join customer c on c.id = r.customer_id
                join production_daily d on d.work_order_id = w.id
               where (%(from)s::date is null or d.work_date >= %(from)s) and (%(to)s::date is null or d.work_date <= %(to)s)
-                and (%(wo)s::text is null or w.work_order_no ilike %(wo)s)
+                and (%(wo)s::text is null or w.work_order_no = %(wo)s)
                 and (%(q)s::text is null or w.work_order_no ilike %(q)s or i.item_code ilike %(q)s or i.item_name ilike %(q)s
                      or c.customer_name ilike %(q)s)"""
     counts = {r["k"]: r["n"] for r in conn.q(f"""select case when w.status in ('발행', '진행') then 'open' when w.status = '완료'
                                                        then 'done' else 'other' end as k, count(distinct w.id) as n {base} group by 1""", p)}
     state_sql = {"open": " and w.status in ('발행', '진행')", "done": " and w.status = '완료'", "all": ""}[f["state"]]
     rows = conn.q(f"""select w.id, w.work_order_no, w.qty as order_qty, w.status, w.equipment_code, i.item_code, i.item_name, i.unit,
-                             c.customer_name, count(d.id) as days, sum(d.produced_qty) as produced_qty, sum(d.good_qty) as good_qty,
+                             c.customer_name, count(distinct d.work_date) as days, sum(d.produced_qty) as produced_qty, sum(d.good_qty) as good_qty,
                              sum(d.loss_qty) as loss_qty, max(d.work_date) as last_day
                         {base}{state_sql}
                        group by w.id, i.id, c.id order by {order} limit 1000""", p)
     for r in rows:
         r["scale"] = max(r["order_qty"] or 0, r["produced_qty"] or 0) or 1
         r["diff"] = (r["produced_qty"] or 0) - (r["order_qty"] or 0)
+    from .rpt import PERIOD_MAX_DAYS
     return templating.render(request, "prd/loss_rate.html", {
+        "report_range": d_from and d_to and (d_to - d_from).days <= PERIOD_MAX_DAYS,
         "rows": rows, "f": f, "decision": "D-519", "d_from": d_from, "d_to": d_to, "periods": STATUS_PERIODS,
         "sorts": LOSS_SORTS, "states": LOSS_STATES,
         "counts": {"open": counts.get("open", 0), "done": counts.get("done", 0), "all": sum(counts.values())},

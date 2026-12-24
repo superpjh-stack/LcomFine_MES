@@ -35,12 +35,13 @@
     <a class="status-pill{% if not form.show_zero %} is-active{% endif %}" href="{{ nav.path_of('COL-050') }}{% if form.asof %}?asof={{ form.asof | urlencode }}{% endif %}">미수 잔액 있는 거래처만</a>
     <a class="status-pill{% if form.show_zero %} is-active{% endif %}" href="{{ nav.path_of('COL-050') }}?show_zero=1{% if form.asof %}&amp;asof={{ form.asof | urlencode }}{% endif %}">미수 0 포함 전체 거래처</a>
   </div>
+  {{ c.picked_note(picked, picked_missing, "기준일까지 미수 잔액이 없거나 ERP 거래처 코드가 연결되지 않았습니다. 「미수 0 포함 전체 거래처」 로 확인하세요.") }}
   {% if data.rows %}
   <div class="grid-wrap grid-wrap--tall"><table class="grid">
-    <thead><tr><th>거래처</th><th>ERP 코드</th><th class="num">행</th><th class="num">매출</th><th class="num">수금</th><th class="num">미수 잔액</th><th class="num">ERP 잔액 (마지막 행)</th><th>마지막 일자</th></tr></thead>
+    <thead><tr><th>거래처</th><th>ERP 코드</th><th class="num">행</th><th class="num">매출</th><th class="num">수금</th><th class="num">미수 잔액</th><th class="num">ERP 잔액 (마지막 행)</th><th>마지막 일자</th><th>다음 확인</th></tr></thead>
     <tbody>
     {% for r in data.rows %}
-    <tr data-customer="{{ r.customer_id }}">
+    <tr data-customer="{{ r.customer_id }}"{% if picked == r.customer_id %} class="is-selected"{% endif %} id="cust-{{ r.customer_id }}">
       <td>{{ r.customer_code }} · {{ r.customer_name }}</td><td>{% for k in r.erp_codes %}<code>{{ k }}</code>{% if not loop.last %} {% endif %}{% endfor %}</td>
       <td class="num">{{ r.rows | num }}</td>
       <td class="num">{% if data.undecided %}{{ ui.undecided(data.undecided) }}{% else %}{{ r.sales_amount | num }}{% endif %}</td>
@@ -48,6 +49,9 @@
       <td class="num">{% if data.undecided %}{{ ui.undecided(data.undecided) }}{% else %}<strong>{{ r.receivable_amount | num }}</strong>{% endif %}</td>
       <td class="num">{% if data.fields.balance_amount %}{{ r.erp_balance | num }}{% else %}{{ ui.undecided(decision) }}{% endif %}</td>
       <td>{{ r.last_txn_date | dt }}</td>
+      <td class="row-next">{% if screen_visible('COL-040') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-040') }}?customer={{ r.customer_id }}&amp;date_from={{ year_from }}&amp;date_to={{ form.asof }}" title="{{ year_from }} ~ {{ form.asof }} 수금 내역">수금 내역</a>{% endif %}
+        {% if screen_visible('COL-060') %}<a class="btn btn-sm" href="{{ nav.path_of('COL-060') }}?asof={{ form.asof }}&amp;customer={{ r.customer_id }}#cust-{{ r.customer_id }}">연령</a>{% endif %}
+        {% if screen_visible('TRK-030') %}<a class="btn btn-sm" href="{{ nav.path_of('TRK-030') }}?customer={{ r.customer_id }}">거래처 종합</a>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>

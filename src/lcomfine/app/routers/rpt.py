@@ -32,7 +32,8 @@ SUMMARY_LABEL = {"daily": "일일", "weekly": "주간", "monthly": "월간"}
 PERIOD_MAX_DAYS = 3 * 366
 METRICS = {
     "RPT-010":{"qty":"orders.qty"}, "RPT-020":{"good_qty":"production.attainment","utilization":"production.utilization"},
-    "RPT-030":{"rejected_lots":"quality.reject_rate"}, "RPT-040":{"issue_qty":"inventory.available"},
+    # 불합격 LOT 수는 비율 목표와 비교할 수 없다.
+    "RPT-040":{"issue_qty":"inventory.available"},
     "RPT-050":{"qty":"shipment.qty","due_rate":"shipment.on_time"},
     "RPT-060":{"collected":"collection.amount","over90":"collection.overdue"},
     "RPT-070":{"shipped":"flow.completed"},
