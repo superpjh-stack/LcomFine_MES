@@ -65,6 +65,64 @@
       }
     });
   }
+  // 좁은 화면에서는 같은 메뉴를 서랍으로 옮긴다. 계정·테마·로그아웃 동작과 권한은 그대로 둔다.
+  if (side && document.querySelector(".hdr .topnav")) {
+    var header = document.querySelector(".hdr");
+    var mobileTools = document.createElement("div");
+    mobileTools.className = "mobile-tools";
+    side.querySelector("[data-menu-close]").after(mobileTools);
+    var movable = Array.from(document.querySelectorAll(".hdr .topnav, .hdr [data-theme-toggle], .hdr .who, .hdr form[action='/logout']")).map(function (el) {
+      var slot = document.createComment("header");
+      el.before(slot);
+      return {el:el, slot:slot};
+    });
+    function syncHeader() {
+      movable.forEach(function (part) {
+        if (narrow.matches) mobileTools.append(part.el);
+        else part.slot.after(part.el);
+      });
+    }
+    syncHeader();
+    narrow.addEventListener("change", syncHeader);
+    header.classList.add("compact-header");
+    menuBtn.setAttribute("aria-label", "전체 메뉴");
+    var shortcut = header.querySelector(".cmd-trigger__kbd");
+    if (shortcut && !/Mac|iPhone|iPad/.test(navigator.platform)) shortcut.textContent = "Ctrl K";
+  }
+
+  // 메뉴별 선 아이콘은 장식용이며 버튼 이름은 기존 한글 메뉴명을 사용한다.
+  var symbols = {
+    HOME: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z",
+    BAS: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+    STD: "M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11h1",
+    WO: "M8 5H4v16h16V5h-4M8 3h8v4H8zM8 12h8M8 16h5",
+    MAT: "M3 11v10h18V11M3 15h5l2 3h4l2-3h5M12 3v10M8 9l4 4 4-4",
+    PRD: "M3 21V4h4v9l7-5v5l7-5v13zM7 17h2m3 0h2m3 0h1",
+    INS: "M4 4h13v5M4 4v16h8M8 9l2 2 3-4M20 16a4 4 0 1 1-8 0 4 4 0 1 1 8 0m-1 3 3 3",
+    QC: "M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8 11l3 3 5-6",
+    INV: "m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M8 5l9 5",
+    SHP: "M2 17V5h13v12H8m7-8h4l3 4v4h-2M6 15a2 2 0 1 1 0 4 2 2 0 1 1 0-4M18 15a2 2 0 1 1 0 4 2 2 0 1 1 0-4",
+    COL: "M3 6h18v14H3zM3 6l14-4v4M21 11h-7v5h7M17 13.5h1",
+    TRK: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6",
+    LOT: "M3 7V3h4m10 0h4v4m0 10v4h-4M7 21H3v-4M6 8v8m4-8v8m3-8v8m5-8v8",
+    PRP: "M3 3v18h18M8 16v-5m5 5V5m5 11V8",
+    RPT: "M3 4h18v13H3zM8 21h8m-4-4v4M6 13l4-4 3 2 5-5",
+    MGT: "M20 12a8 8 0 1 1-8-8M16 12a4 4 0 1 1-4-4m0 4 9-9m-1 5h-4V4",
+    DOC: "M3 5h7l2 3h9v12H3zM3 11h18",
+    SYS: "M3 6h4m4 0h10M3 12h11m4 0h3M3 18h5m4 0h9M7 4h4v4H7zM14 10h4v4h-4zM8 16h4v4H8z"
+  };
+  document.querySelectorAll(".side__menu[data-menu]").forEach(function (group) {
+    var path = symbols[group.dataset.menu];
+    var title = group.querySelector("[data-submenu-toggle]");
+    if (!path || !title) return;
+    var icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    var line = document.createElementNS(icon.namespaceURI, "path");
+    line.setAttribute("d", path);
+    icon.append(line);
+    title.prepend(icon);
+  });
   document.querySelectorAll("[data-submenu-toggle]").forEach(function (button) {
     button.addEventListener("click", function () {
       var open = button.getAttribute("aria-expanded") !== "true";
@@ -1639,13 +1697,61 @@
   /* 첫 입력 포커스 — 스캔칸이 없고 다른 것이 포커스를 갖지 않았을 때 본문의 첫 입력칸 */
   if (!scan && (!document.activeElement || document.activeElement === document.body) && !popupOpen()) {
     var first = document.querySelector("main input:not([type=hidden]):not([disabled]), main select:not([disabled]), main textarea:not([disabled])");
-    if (first) first.focus({ preventScroll: true });
+    if (first && !narrow.matches) first.focus({ preventScroll: true });
   }
   /* 현재 권한으로 렌더된 내용만 대상으로 이동한다. 미리보기와 저장은 실행하지 않는다. */
   (function workNavigation() {
     var guide = document.querySelector("[data-work-guide]");
     if (!guide) return;
     var main = guide.closest("main"), tools = guide.querySelector(".work-guide__tools");
+    var heading = main.querySelector("header.screen-head");
+    var tabs = main.querySelector(":scope > .dash-tabs");
+    if (heading && !heading.closest("form")) {
+      heading.after(guide);
+      if (tabs) guide.after(tabs);
+      var lead = heading.querySelector("a.btn-primary");
+      if (lead && lead.hash) {
+        var id = lead.hash.slice(1);
+        var target = document.getElementById(id);
+        var panel = target && target.closest("details.panel--form");
+        if (panel && !panel.open && lead.pathname === location.pathname &&
+            (lead.getAttribute("href").startsWith("#") || new URL(lead.href).searchParams.get("edit") === "new")) {
+          panel.classList.add("has-opener");
+          if (lead.getAttribute("href").startsWith("#")) {
+            lead.setAttribute("aria-controls", id);
+            function reflectPanel() { lead.setAttribute("aria-expanded", String(panel.open)); }
+            panel.addEventListener("toggle", reflectPanel);
+            reflectPanel();
+          }
+        }
+      }
+    }
+    function alignActiveTabs() {
+      document.querySelectorAll("nav.flow, .dash-tabs, .receipt-tabs").forEach(function (bar) {
+        var active = bar.querySelector('[aria-current="step"], [aria-current="page"]');
+        if (!active || bar.scrollWidth <= bar.clientWidth) return;
+        var item = active.getBoundingClientRect(), frame = bar.getBoundingClientRect();
+        if (item.right > frame.right || item.left < frame.left) {
+          bar.scrollLeft += item.left - frame.left - (bar.clientWidth - item.width) / 2;
+        }
+      });
+    }
+    requestAnimationFrame(alignActiveTabs);
+    narrow.addEventListener("change", alignActiveTabs);
+    var hint = guide.querySelector(":scope > span");
+    if (hint) {
+      hint.id = "work-hint";
+      var helpButton = document.createElement("button");
+      helpButton.type = "button";
+      helpButton.className = "btn btn-sm work-help";
+      helpButton.textContent = "작업 안내";
+      helpButton.setAttribute("aria-controls", hint.id);
+      helpButton.setAttribute("aria-expanded", "false");
+      helpButton.addEventListener("click", function () {
+        helpButton.setAttribute("aria-expanded", String(guide.classList.toggle("show-hint")));
+      });
+      tools.prepend(helpButton);
+    }
     function reveal(el) {
       for (var node = el; node && node !== main; node = node.parentElement) {
         if (node.tagName === "DETAILS") node.open = true;
@@ -1739,12 +1845,12 @@
       }
     }
     var search = Array.from(main.querySelectorAll('input[type=search], form[role=search] input:not([type=hidden])')).find(available);
-    if (search) button("검색으로", function () { reveal(search); });
+    if (search && search.getBoundingClientRect().top > window.innerHeight * 0.7) button("검색으로", function () { reveal(search); });
     var editor = Array.from(main.querySelectorAll('form[method=post]')).find(function (form) {
       return available(form) && !form.closest("tr") && !form.matches("[data-auto-submit]") &&
         Array.from(form.querySelectorAll('input:not([type=hidden]):not([readonly]), textarea, select')).some(available);
     });
-    if (editor) button("입력으로", function () {
+    if (editor && !editor.closest(".has-opener")) button("입력으로", function () {
       var field = Array.from(editor.elements).find(function (el) {
         return el.willValidate && !el.validity.valid && available(el);
       });
@@ -1769,7 +1875,7 @@
         reveal(sections[Number(picker.value)]);
         picker.value = "";
       });
-      if (picker.options.length > 1) tools.appendChild(picker);
+      if (picker.options.length > 2) tools.appendChild(picker);
     }
     var tables = main.querySelectorAll("details[data-table]");
     if (tables.length) {
