@@ -46,7 +46,7 @@ def _app() -> FastAPI:
 
 
 def _client(login_id: str | None) -> TestClient:
-    c = TestClient(_app())
+    c = TestClient(_app(), headers={"Origin": "http://testserver"})
     if login_id:
         assert c.get(f"/_login/{login_id}").status_code == 200
     return c

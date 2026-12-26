@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
 </head>
 <body class="solo">
-<main class="solo__wrap{% if quick %} solo__wrap--wide{% endif %}" id="main">
+<main class="solo__wrap{% if quick or departments %} solo__wrap--wide{% endif %}" id="main">
 <form method="post" action="/login" id="login-form" class="solo__grid">
   <input type="hidden" name="next" value="{{ next or '' }}">
   <section class="card login">
@@ -20,8 +20,8 @@
     <h1>{{ system_name }}</h1>
     <p class="muted login__sub">수주 · 생산지시 · 자재 불출 · 생산·검사 · 출하 · 수금 통합 제조 실행 플랫폼 · Job · Lot · Roll 계보</p>
     {% if message %}<p class="alert alert--bad" role="alert">{{ message }}</p>{% endif %}
-    <label class="field"><span>아이디</span><input type="text" name="login_id" autocomplete="username" placeholder="사번 또는 계정 ID 입력" required autofocus value="{{ login_id or '' }}"></label>
-    <label class="field"><span>비밀번호</span><input type="password" name="password" autocomplete="current-password" placeholder="비밀번호 입력" required></label>
+    <label class="field"><span>아이디</span><input type="text" name="login_id" autocomplete="username" placeholder="사번 또는 계정 ID 입력" required {% if not login_id %}autofocus{% endif %} value="{{ login_id or '' }}"></label>
+    <label class="field"><span>비밀번호</span><input type="password" name="password" autocomplete="current-password" {% if login_id %}autofocus{% endif %} placeholder="비밀번호 입력" required></label>
     <button class="btn btn-primary btn-block login__submit" type="submit">시스템 접속하기 <span aria-hidden="true">→</span></button>
     <ul class="notes">
       <li>세션 보안 정책 · 자동 로그아웃 <strong>{{ settings.session_idle_label }}</strong></li>
@@ -29,6 +29,23 @@
     </ul>
   </section>
 
+  {% if departments %}
+  <section class="card quick" aria-labelledby="departments-title">
+    <div class="quick__head"><div>
+      <h2 id="departments-title">부서 대표 계정 <span class="chip chip--warn">개발용</span></h2>
+      <p class="muted">부서를 선택한 뒤 비밀번호를 입력하세요.</p>
+    </div></div>
+    <div class="quick__grid">
+      {% for name, account in departments %}
+      <a class="quick__btn" href="/login?department={{ account }}&amp;next={{ next|urlencode }}"
+         {% if login_id == account %}aria-current="true"{% endif %}>
+        <span class="quick__role">{{ name }}</span>
+        <code class="quick__id">{{ account }}</code>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
   {% if quick %}
   <section class="card quick" aria-labelledby="quick-title">
     <div class="quick__head">

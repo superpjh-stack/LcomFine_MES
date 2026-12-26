@@ -61,7 +61,7 @@ def test_user_deactivate_next_request_401(p):
     assert r.status_code == 200 and r.json()["status"] == "중지"
     assert conn.q1("select status from sys_user where user_id = %s", (uid,))["status"] == "중지"   # 지우지 않는다
     assert u.get("/", headers={"accept": "application/json"}).status_code == 401
-    assert TestClient(app).post("/login", data={"login_id": lid, "password": pw}).status_code == 401
+    assert TestClient(app, headers={"Origin": "http://testserver"}).post("/login", data={"login_id": lid, "password": pw}).status_code == 401
     assert client("admin").post(f"/sys/users/{rbac.load_user('admin').id}/delete").status_code == 422
     assert client("admin").post("/sys/users/99999999999/delete").status_code == 404
 
@@ -296,3 +296,28 @@ def test_logs_access_and_change_filter_outside_choices_422(lp):
         assert c.get("/sys/logs", params={"tab": "access", "log_type": lt, "login": lp}).status_code == 200, lt
     assert c.get("/sys/logs", params={"tab": "change", "log_type": "F-SYS-041", "login": lp}).status_code == 200
     assert c.get("/sys/logs", params={"tab": "access"}).status_code == 200
+
+
+def test_personal_permissions(p):
+    lid, pw, uid = make_user(p, "SL")
+    u, admin = login(lid, pw), client("admin")
+    path = f"/sys/users/{uid}"
+    page = admin.get(f"/sys/users?edit={uid}")
+    assert page.status_code == 200 and 'name="personal"' in page.text
+    assert 'value="SYS-020:W"' not in page.text
+    data = dict(user_name="개인 권한 테스트", status="정상", role_code="SL", original_role="SL")
+    assert u.post(path, data={**data, "personal": "BAS-030:W", "reason": "test"}).status_code == 403
+    assert admin.post(path, data={**data, "personal": "SYS-020:W", "reason": "test"}).status_code == 422
+    assert admin.post(path, data={**data, "personal": "BAS-030:R"}).status_code == 422
+    data["reason"] = "업무 대행"
+    assert admin.post(path, data={**data, "personal": ["BAS-030:R", "BAS-020:N"]}).status_code == 200
+    assert u.get("/bas/warehouses").status_code == 200
+    assert u.post("/bas/warehouses").status_code == 403
+    assert not rbac.can(rbac.load_user(lid), "BAS-020")
+    assert rbac.can(rbac.load_user("sl"), "BAS-020")
+    assert admin.post(path, data={**data, "personal": "BAS-030:W"}).status_code == 200
+    assert rbac.can(rbac.load_user(lid), "BAS-030", "W")
+    assert admin.post(path, data={**data, "personal": "BAS-030:"}).status_code == 200
+    assert u.get("/bas/warehouses").status_code == 403
+    assert admin.post(path, data={**data, "role_code": "PR"}).status_code == 200
+    assert rbac.load_user(lid).overrides == {}

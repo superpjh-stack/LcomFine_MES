@@ -453,6 +453,10 @@
         cache: "no-store",
         headers: { "Accept": "text/html", "X-Requested-With": "progress-refresh" }
       }).then(function (response) {
+        if (response.redirected && new URL(response.url).pathname === "/login") {
+          window.location.replace(response.url);
+          return "";
+        }
         if (!response.ok) throw new Error("HTTP " + response.status);
         return response.text();
       }).then(function (html) {

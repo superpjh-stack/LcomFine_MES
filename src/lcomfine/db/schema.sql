@@ -70,6 +70,7 @@ create table sys_user (
     fail_count        integer not null default 0,                    -- 연속 로그인 실패 횟수
     last_login_at     timestamptz,                                   -- 마지막 로그인
     session_epoch     integer not null default 0,                    -- 세션 판 번호 — 상태·비밀번호가 바뀌면 트리거가 +1. 로그인 때의 값과 다른 세션은 무효
+    permission_overrides jsonb not null default '{}'::jsonb,
     revoked_sessions  jsonb not null default '{}'::jsonb,            -- 로그아웃한 세션 ID → 로그아웃 시각(epoch 초)
     created_at        timestamptz not null default now(),            -- 등록 일시
     created_by        text,                                          -- 등록자 login_id
@@ -1162,6 +1163,9 @@ create table notification_setting (
 create function sys_user_session_guard() returns trigger
 language plpgsql as $$
 begin
+    if new.role_code is distinct from old.role_code then
+        new.permission_overrides := '{}'::jsonb;
+    end if;
     if new.status is distinct from old.status or new.password_hash is distinct from old.password_hash then
         new.session_epoch := old.session_epoch + 1;
     end if;

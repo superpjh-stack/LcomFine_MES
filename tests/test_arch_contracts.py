@@ -97,7 +97,8 @@ def test_every_write_function_has_w_role():
             assert f.tables, f.id
         elif f.is_write:
             assert f.roles_w, f"{f.id}: 쓰기 기능에 W 부서가 없다"
-            assert list(f.roles_w) == sorted(w[f.screen_id], key=order.index), f"{f.id}: {f.roles_w}"
+            expected = ["ADM"] if f.id == "F-MAT-014" else sorted(w[f.screen_id], key=order.index)
+            assert list(f.roles_w) == expected, f"{f.id}: {f.roles_w}"
             assert f.tables, f"{f.id}: 쓰기 기능인데 쓰는 테이블이 없다"
         else:
             assert f.roles_w == () and f.tables == (), f"{f.id}: 읽기 기능은 R 이상 · 테이블 -"

@@ -6,7 +6,7 @@
   3. 화면 70 × 칸 있는 부서 → 200 (placeholder 포함)
   4. 화면 70 × 칸 없는 부서 → 403 (기대값은 정본 추출 `design_doc.effective()` 의 화면별 roles — DB 권한 표가 아니다)
   5. 미로그인 화면 GET — 브라우저 303 → /login, 그 밖 401
-  6. placeholder 0 — 수는 `/health` 의 `placeholders` 에서 읽고, 화면 표식(`class="tag"` + `미구현`)과 맞춰 본다
+  6. placeholder 0 — 수는 `app.state.placeholder_paths` 에서 읽고, 화면 표식(`class="tag"` + `미구현`)과 맞춰 본다
   7. 라우터 import 실패 0
 
 출력 행 형식: `G-03  항목  PASS|FAIL  실측` (tools/gate.py 가 읽는다). 종료코드: 0 = 전부 PASS, 1 = 하나라도 FAIL.
@@ -75,7 +75,7 @@ def main() -> int:
         if login_id is None:
             bad.append(f"{code}: 시드 계정 없음")
             continue
-        c = TestClient(app, raise_server_exceptions=False)
+        c = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
         r = c.post("/login", data={"login_id": login_id, "password": pw}, follow_redirects=False)
         if r.status_code != 303:
             bad.append(f"{code}({login_id}) 로그인 {r.status_code}")
@@ -89,7 +89,7 @@ def main() -> int:
     any_client = clients.get("ADM") or next(iter(clients.values()))
 
     # ── 2. 공통 ──
-    anon = TestClient(app, raise_server_exceptions=False)
+    anon = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
     common = {
         "/login (미로그인)": anon.get("/login").status_code,
         "/error": anon.get("/error").status_code,
@@ -136,14 +136,13 @@ def main() -> int:
         f"{s0.path} 브라우저 {r_html.status_code} → {r_html.headers.get('location', '-')} · 그 밖 {r_api.status_code}")
 
     # ── 6. placeholder ──
-    health = anon.get("/health").json()
-    n_ph = health.get("placeholders")
+    n_ph = len(app.state.placeholder_paths)
     ph_paths = set(app.state.placeholder_paths)
     by_owner = Counter(s.owner for s in nav.SCREENS if s.path in ph_paths)
     owners = " · ".join(f"{k} {v}" for k, v in sorted(by_owner.items()))
-    consistent = n_ph == len(ph_paths) and marked <= {s.screen_id for s in nav.SCREENS if s.path in ph_paths}
+    consistent = n_ph == len(ph_paths) and marked == {s.screen_id for s in nav.SCREENS if s.path in ph_paths}
     add("placeholder 0", n_ph == 0 and consistent,
-        f"placeholder {n_ph}" + (f" ({owners})" if owners else "") + ("" if consistent else f" · /health {n_ph} ≠ 라우트 {len(ph_paths)} 또는 표식 {len(marked)}"))
+        f"placeholder {n_ph}" + (f" ({owners})" if owners else "") + ("" if consistent else f" · 등록 {n_ph} ≠ 라우트 {len(ph_paths)} 또는 표식 {len(marked)}"))
 
     w = max(len(i) for i, _, _ in rows)
     print("G-03 화면 응답 (tools/check_routes.py) — 기대값은 정본 추출(ia.json + overrides)의 화면별 부서 칸")

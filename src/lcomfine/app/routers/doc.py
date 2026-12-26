@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
@@ -83,6 +84,11 @@ def go(request: Request, user: rbac.User = rbac.require_fn("F-DOC-011")):
     if http.wants_html(request):
         resp = templating.render(request, "doc/go_post.html",
                                  {"action": action, "token": token, "ttl": sso.TTL_SECONDS}, screen_id="DOC-010")
+        # 일회용 토큰 전달 페이지에만 설정된 HTTPS 문서 서버를 허용한다.
+        origin = re.match(r"^(https://[A-Za-z0-9.-]+(?::[0-9]+)?)(?:[/?#]|$)", action)
+        if origin:
+            resp.headers["Content-Security-Policy"] = http.SECURITY_HEADERS["Content-Security-Policy"].replace(
+                "form-action 'self';", f"form-action 'self' {origin[1]};")
     else:                       # JSON(테스트 · 스크립트) — 토큰은 싣지 않는다(폼 hidden 만이 토큰이 나가는 길)
         resp = JSONResponse({"ok": True, "message": "문서관리 진입 토큰을 발급했습니다", "jti": jti,
                              "ttl_seconds": sso.TTL_SECONDS, "method": "POST", "field": "token"})

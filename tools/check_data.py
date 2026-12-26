@@ -572,7 +572,7 @@ class Flow:
     # ── HTTP ──
     def c(self, login: str):
         if login not in self.clients:
-            cl = self.TestClient(self.app)
+            cl = self.TestClient(self.app, headers={"Origin": "http://testserver"})
             resp = cl.post("/login", data={"login_id": login, "password": self.pw}, follow_redirects=False)
             if resp.status_code != 303:
                 raise StepFailed(f"{login} 로그인 {resp.status_code}")
@@ -1133,7 +1133,7 @@ class Flow:
         # 동시 불출 — 같은 원자재 LOT(가용 20)에 15 × 2
         A1 = v["A1"]
         s0 = self.stock1("원자재", A1)
-        cl = [self.TestClient(self.app) for _ in range(2)]
+        cl = [self.TestClient(self.app, headers={"Origin": "http://testserver"}) for _ in range(2)]
         for x in cl:
             x.post("/login", data={"login_id": "pr", "password": self.pw}, follow_redirects=False)
         res: list = []

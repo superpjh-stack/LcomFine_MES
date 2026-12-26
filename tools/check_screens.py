@@ -83,7 +83,7 @@ def app_and_clients():
         raise SystemExit("LCOMFINE_SEED_PASSWORD 미설정 — `make setup`")
     clients = {}
     for lid in LOGINS:
-        c = TestClient(app, raise_server_exceptions=False)
+        c = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
         r = c.post("/login", data={"login_id": lid, "password": pw}, follow_redirects=False)
         if r.status_code != 303:
             raise SystemExit(f"{lid} 로그인 {r.status_code} — 시드를 먼저 돌린다 (`make db-seed`)")
@@ -460,7 +460,7 @@ class World:
 
             from lcomfine.app.main import app
 
-            qa1 = TestClient(app, raise_server_exceptions=False)
+            qa1 = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
             r = qa1.post("/login", data={"login_id": p + "U", "password": I["user_pw"]}, follow_redirects=False)
             self.steps.append(("QA1 사용자 로그인(영업부)", 200 if r.status_code == 303 else r.status_code, str(r.status_code)))
             if r.status_code == 303:
@@ -474,7 +474,7 @@ class World:
 
             from lcomfine.app.main import app
 
-            st = TestClient(app, raise_server_exceptions=False)
+            st = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
             r = st.post("/login", data={"login_id": p + "ST", "password": I["user_st_pw"]}, follow_redirects=False)
             self.steps.append(("QA1 사용자 로그인(전략부)", 200 if r.status_code == 303 else r.status_code, str(r.status_code)))
             if r.status_code == 303:
@@ -506,7 +506,7 @@ class World:
                             {"login_id": p + tag, "user_name": p + f"문서 {tag} (예시)", "role_code": role, "password": pw}, key="id")
             I["doc_" + tag] = uid
             if uid and tag in ("DA", "DB", "DC"):
-                c = TestClient(app, raise_server_exceptions=False)
+                c = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
                 r = c.post("/login", data={"login_id": p + tag, "password": pw}, follow_redirects=False)
                 self.steps.append((f"QA1 사용자 로그인(DOC {tag})", 200 if r.status_code == 303 else r.status_code, str(r.status_code)))
                 if r.status_code == 303:

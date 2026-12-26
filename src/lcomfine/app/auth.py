@@ -3,7 +3,7 @@
 - 비밀번호는 PBKDF2-HMAC-SHA256 해시만 저장한다. 평문·기본 비밀번호는 코드 어디에도 없다 (G-19).
 - 로그인 성공·실패는 `sys_access_log`(구분 `로그인`)에 남는다 (G-18).
 - 실패 횟수는 세지만 잠그지 않는다 — 잠금 횟수는 설계도에 없다(D-20). 상태가 `정상` 인 계정만 로그인한다.
-- 자동 로그아웃은 `LCOMFINE_SESSION_IDLE_MINUTES` 가 있을 때만 한다.
+- 유휴 기본 30분, 관리자 최대 15분, 로그인 최대 8시간.
 - 세션 무효화(D-26): 세션 쿠키는 **누구의 어느 세션인가**(`login_id` · `sid` · `ep`)만 들고, 그 세션이 지금도 유효한지는
   요청마다 `rbac.current_user` 가 DB 에서 확인한다. 로그아웃은 그 세션 ID 를 `sys_user.revoked_sessions` 에 적어
   로그아웃 전의 쿠키를 다시 써도 통하지 않게 한다. 상태·비밀번호가 바뀌면 DB 트리거가 `session_epoch` 를 올려 그 계정의 세션을 전부 끊는다.
@@ -30,8 +30,8 @@ PBKDF2_ITERATIONS = 260_000
 PBKDF2_ALGO = "pbkdf2_sha256"
 STATUS_ACTIVE = "정상"
 #: 세션 쿠키의 수명(초) = `SessionMiddleware(max_age=…)`. 응답마다 다시 서명되므로 쓰는 동안은 이어진다.
-#: 로그아웃한 세션 ID 는 이 시간이 지나면 쿠키 서명도 만료라 더 들고 있을 필요가 없다 (Starlette 기본 14일 — 자동 로그아웃은 D-20)
-SESSION_MAX_AGE_SECONDS = 14 * 24 * 60 * 60
+#: 로그아웃한 세션 ID 는 이 시간이 지나면 쿠키 서명도 만료라 더 들고 있을 필요가 없다
+SESSION_MAX_AGE_SECONDS = 8 * 60 * 60
 
 
 def hash_password(password: str, *, salt: bytes | None = None) -> str:
@@ -76,12 +76,13 @@ def authenticate(login_id: str, password: str, *, client_ip: str | None = None, 
     login_id = (login_id or "").strip()
     tail = f" · {via}" if via else ""
     u = conn.q1(
-        """select u.user_id, u.login_id, u.user_name, u.password_hash, u.role_code, u.status, u.fail_count, r.role_name
+        """select u.user_id, u.login_id, u.user_name, u.password_hash, u.role_code, u.status, u.created_by, u.fail_count, r.role_name
              from sys_user u join sys_role r on r.role_code = u.role_code
             where u.login_id = %s""",
         (login_id,),
     )
-    if u is None:
+    if u is None or (u["created_by"] == "dev-representative" and
+                     (get_settings().env != "dev" or DEPARTMENT_LOGINS.get(u["role_code"]) != login_id)):
         _log(login_id[:50] or None, None, False, client_ip, f"로그인 실패: 미등록 ID{tail}")
         return LoginResult(False, reason=BAD_CREDENTIALS)
     if u["status"] != STATUS_ACTIVE:
@@ -99,6 +100,12 @@ def authenticate(login_id: str, password: str, *, client_ip: str | None = None, 
 
 
 # ── 퀵 로그인 (D-416) ───────────────────────────────────────────────────
+# 로컬 개발용 대표 ID. 시스템 관리자는 별도 계정으로만 로그인한다.
+DEPARTMENT_LOGINS = {
+    "SL": "admin_sales", "PR": "admin_production", "SH": "admin_shipping",
+    "DS": "admin_design", "AC": "admin_accounting", "ST": "admin_strategy", "EX": "admin_executive",
+}
+
 QUICK_VIA = "퀵 로그인"
 QUICK_OFF = "퀵 로그인은 이 환경에서 쓸 수 없습니다"
 
@@ -181,20 +188,23 @@ def logout_session(request) -> None:
 
 
 def session_expired(request) -> bool:
-    """자동 로그아웃 판정. 시간이 설정되지 않았으면 만료시키지 않는다 — 값을 지어내지 않는다 (D-20)."""
+    user = request.session.get("user")
+    if not user:
+        return False
     minutes = get_settings().session_idle_minutes
-    if minutes is None:
-        return False
-    last = request.session.get("last_seen")
-    if not last:
-        return False
+    if user.get("role_code") == "ADM":
+        minutes = min(minutes, 15)
+    now = datetime.now()
     try:
-        seen = datetime.fromisoformat(last)
-    except ValueError:
-        return False
-    return datetime.now() - seen > timedelta(minutes=minutes)
+        login = datetime.fromisoformat(request.session["login_at"])
+        seen = datetime.fromisoformat(request.session["last_seen"])
+        return not (login <= seen <= now
+                    and now - seen < timedelta(minutes=minutes)
+                    and now - login < timedelta(seconds=SESSION_MAX_AGE_SECONDS))
+    except (KeyError, TypeError, ValueError):
+        return True
 
 
 def touch_session(request) -> None:
-    if request.session.get("user"):
+    if request.session.get("user") and request.headers.get("x-requested-with") != "progress-refresh":
         request.session["last_seen"] = datetime.now().isoformat(timespec="seconds")

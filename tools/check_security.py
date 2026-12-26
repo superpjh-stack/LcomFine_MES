@@ -95,7 +95,7 @@ def _app():
 def new_client():
     from fastapi.testclient import TestClient
 
-    return TestClient(_app(), raise_server_exceptions=False)
+    return TestClient(_app(), raise_server_exceptions=False, headers={"Origin": "http://testserver"})
 
 
 def login(login_id: str, password: str):
@@ -700,10 +700,10 @@ def _blocked(*a, **k):
 urllib.request.urlopen = _blocked          # DB 끊김 재현 중에도 바깥으로 나가는 호출은 없다
 from fastapi.testclient import TestClient
 from lcomfine.app.main import app
-c = TestClient(app, raise_server_exceptions=False)
+c = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
 for k, v in json.loads(os.environ["QA3_COOKIE"]).items():
     c.cookies.set(k, v)
-ex = TestClient(app, raise_server_exceptions=False)   # 경영진 세션 — RPT 대시보드
+ex = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})   # 경영진 세션 — RPT 대시보드
 for k, v in json.loads(os.environ["QA3_COOKIE_EX"]).items():
     ex.cookies.set(k, v)
 out = {}
@@ -2078,7 +2078,11 @@ def check_sso_http(lab: Lab) -> list[Result]:
             if not fm:
                 bad.append("DOC-010 바로가기 폼이 method post 가 아니다")
             app_js = (ROOT / "src/lcomfine/app/static/app.js").read_text(encoding="utf-8")
-            js_ok = "form[data-auto-submit]" in app_js and ".submit()" in app_js and not re.search(r"location\s*=|window\.open\(|\.href\s*=", app_js)
+            # 다른 메뉴의 새 창 열기와 구분해 SSO 자동 제출 핸들러 자체를 검사한다.
+            handler = re.search(r'document\.querySelectorAll\("form\[data-auto-submit\]"\)\.forEach\(.*?^  \}\);',
+                                app_js, re.M | re.S)
+            js_ok = (handler is not None and "f.submit()" in handler[0]
+                     and not re.search(r"\blocation\b|window\.open\(|\.href\s*=|\bfetch\(", handler[0]))
             if not js_ok:
                 bad.append("app.js 자동 제출이 form.submit() 이 아니다(주소 이동 · window.open)")
             gp = r.headers.get("location")
@@ -2249,7 +2253,7 @@ def check_sso_server_log(lab: Lab, port: int = 8037) -> Result:
                 time.sleep(0.5)
         else:
             return res("G-18", "서버 로그(uvicorn debug · access)에 토큰 없음", False, "하위 프로세스 앱이 뜨지 않았다")
-        with httpx.Client(base_url=base, follow_redirects=False, timeout=10) as hc:
+        with httpx.Client(base_url=base, headers={"Origin": base}, follow_redirects=False, timeout=10) as hc:
             r = hc.post("/login", data={"login_id": lid, "password": pw})
             if r.status_code != 303:
                 return res("G-18", "서버 로그(uvicorn debug · access)에 토큰 없음", False, f"로그인 {r.status_code}")

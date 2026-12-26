@@ -74,7 +74,7 @@ class Api:
 
     def _c(self, login: str):
         if login not in self._clients:
-            cl = self._TestClient(self._app)
+            cl = self._TestClient(self._app, headers={"Origin": "http://testserver"})
             resp = cl.post("/login", data={"login_id": login, "password": self._pw}, follow_redirects=False)
             if resp.status_code != 303:
                 raise Failed(f"[로그인] {login} → {resp.status_code} (기대 303) {resp.text[:300]}")

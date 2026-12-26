@@ -29,7 +29,7 @@ def _cells() -> dict[str, dict[str, str]]:
 
 
 def _client(login_id: str | None = None) -> TestClient:
-    c = TestClient(app, raise_server_exceptions=False)
+    c = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
     if login_id:
         pw = get_settings().seed_password
         assert pw, "LCOMFINE_SEED_PASSWORD 미설정 — `make setup`"

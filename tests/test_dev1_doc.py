@@ -72,6 +72,7 @@ def test_go_issues_token_in_hidden_form_once(p):
     r = u.post("/doc/go", headers=HTML, follow_redirects=False)
     assert r.status_code == 200, r.text
     token = hidden_token(r.text)
+    assert "form-action 'self' https://doc.example.invalid;" in r.headers["content-security-policy"]
     assert f'action="{URL}"' in r.text and 'method="post"' in r.text and "data-auto-submit" in r.text
     assert r.text.count(token) == 1                                          # 폼 hidden 칸 하나에만
     assert token not in str(r.url) and token not in (r.headers.get("location") or "")

@@ -62,9 +62,22 @@ def create_app() -> FastAPI:
 
     # Starlette 는 나중에 add_middleware 한 것이 바깥이다. 이 미들웨어는 request.session 을 읽으므로
     # SessionMiddleware 보다 **먼저** 등록해 안쪽에서 돌게 한다.
+    def valid_source(request: Request) -> bool:
+        # 프록시는 외부 Host(포트 포함)를 보존한다. 운영 브라우저는 HTTPS만 허용한다.
+        if request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}:
+            return False
+        origins = request.headers.getlist("origin")
+        if not origins:
+            # 브라우저 폼으로 지정할 수 없는 헤더. 외부 출처에 CORS를 허용하지 않는다.
+            return request.headers.get("x-csrf-protection") == "1"
+        scheme = "https" if s.env == "prod" else request.url.scheme
+        return origins == [f"{scheme}://{request.headers.get('host')}"]
+
     @app.middleware("http")
     async def session_middleware(request: Request, call_next):
-        if request.url.path.startswith("/static"):
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and not valid_source(request):
+            response = JSONResponse({"code": "csrf", "message": "요청 출처를 확인할 수 없습니다."}, status_code=403)
+        elif request.url.path.startswith("/static/"):
             response = await call_next(request)
         else:
             if auth.session_expired(request):
@@ -73,10 +86,12 @@ def create_app() -> FastAPI:
             auth.touch_session(request)
         for k, v in http.SECURITY_HEADERS.items():
             response.headers.setdefault(k, v)
+        if s.env == "prod":
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         return response
 
     app.add_middleware(SessionMiddleware, secret_key=s.session_secret or secrets.token_urlsafe(32),
-                       session_cookie=s.session_cookie, same_site="lax", https_only=False,
+                       session_cookie=s.session_cookie, same_site="lax", https_only=s.env == "prod",
                        max_age=auth.SESSION_MAX_AGE_SECONDS)
 
     if STATIC_DIR.exists():
@@ -85,7 +100,6 @@ def create_app() -> FastAPI:
     # ── 라우터 include (모듈명 = nav.MODULES) ──
     registered: set[tuple[str, str]] = set()
     include_errors: list[str] = []          # 원문까지 — 서버 쪽(`app.state` · check-routes · 서버 로그)만 본다
-    include_error_names: list[str] = []     # `/health` 에 싣는 것 — 모듈과 예외 종류뿐 (예외 문구는 인증 없는 응답에 싣지 않는다, D-32)
     for module in nav.MODULES:
         try:
             mod = importlib.import_module(f"lcomfine.app.routers.{module}")
@@ -95,17 +109,14 @@ def create_app() -> FastAPI:
                 continue
             log.exception("라우터 임포트 실패: %s", module)
             include_errors.append(f"{module}: {type(exc).__name__}: {exc}")
-            include_error_names.append(f"{module}: {type(exc).__name__}")
             continue
-        except Exception as exc:  # noqa: BLE001 — 임포트 실패를 숨기지 않는다: /health(모듈·예외 종류)와 게이트·서버 로그(원문)에 나온다
+        except Exception as exc:  # noqa: BLE001 — 임포트 실패를 숨기지 않는다: /health(503)와 게이트·서버 로그(원문)에 나온다
             log.exception("라우터 임포트 실패: %s", module)
             include_errors.append(f"{module}: {type(exc).__name__}: {exc}")
-            include_error_names.append(f"{module}: {type(exc).__name__}")
             continue
         r = getattr(mod, "router", None)
         if r is None:
             include_errors.append(f"{module}: router 없음")
-            include_error_names.append(f"{module}: router 없음")
             continue
         app.include_router(r)
         for route in r.routes:
@@ -124,9 +135,16 @@ def create_app() -> FastAPI:
                     status_code: int = 200) -> HTMLResponse:
         """로그인 화면 한 장 — 퀵 로그인 패널(D-416)은 켜진 환경에서만 그린다. 비밀번호 값은 어디에도 싣지 않는다."""
         quick = auth.quick_login_accounts() if auth.quick_login_enabled() else None
+        departments = []
+        if s.env == "dev" and not quick:
+            departments = [(role.name, auth.DEPARTMENT_LOGINS[role.code]) for role in rbac.roles()
+                           if role.code in auth.DEPARTMENT_LOGINS]
+            selected = request.query_params.get("department")
+            if request.method == "GET" and selected in auth.DEPARTMENT_LOGINS.values():
+                login_id = selected
         return render(request, "login.html",
                       {"message": message, "login_id": login_id, "next": _safe_next(next) or "",
-                       "quick": quick},
+                       "quick": quick, "departments": departments},
                       screen_id="login", status_code=status_code)
 
     def _after_login(request: Request, result: auth.LoginResult, *, login_id: str, next: str | None,
@@ -161,7 +179,6 @@ def create_app() -> FastAPI:
                             failed_prefix="" if result.ok else f"{auth.QUICK_VIA} 실패 — ")
 
     @app.post("/logout")
-    @app.get("/logout")
     def logout(request: Request):
         auth.logout_session(request)
         return RedirectResponse("/login", status_code=303)
@@ -217,25 +234,17 @@ def create_app() -> FastAPI:
             raise http.forbidden()
         return JSONResponse(app.openapi())
 
-    # ── /health (인증 없이 열린다 — 상태값과 건수만 싣는다. 접속 문자열·호스트·사용자·DB 이름은 **가리는 것이 아니라 싣지 않는다**, D-32) ──
+    # ── /health (인증 없이 열린다 — 상태값만 싣는다. 접속 문자열·호스트·사용자·DB 이름은 **가리는 것이 아니라 싣지 않는다**, D-32) ──
     @app.get("/health")
     def health() -> JSONResponse:
         try:
             conn.ping()
-            db_ok, db_state = True, "ok"
+            db_ok = True
         except conn.DbUnavailable as exc:   # 원문(소켓 경로·호스트)은 인증 없는 응답에 싣지 않는다 — 서버 로그에만 (비밀번호는 conn 이 가린다)
             log.error("/health — DB 연결 실패: %s", exc)
-            db_ok, db_state = False, "DB 연결 실패 — 원인은 서버 로그에 있다"
-        body = {
-            "ok": db_ok and not include_errors,
-            "menus": len(nav.MENUS),
-            "screens": len(nav.SCREENS),
-            # 라우터가 GET 을 등록하지 않아 placeholder 로 나가는 화면 수 (nav.SCREENS 기준)
-            "placeholders": sum(1 for sc in nav.SCREENS if ("GET", sc.path) not in registered),
-            "db": db_state,
-            "router_include_errors": include_error_names,
-        }
-        return JSONResponse(body, status_code=200 if db_ok else 503)
+            db_ok = False
+        ok = db_ok and not include_errors and not app.state.placeholder_paths
+        return JSONResponse({"ok": ok}, status_code=200 if ok else 503)
 
     # ── 오류 핸들러 (goal.md §2.5 · contracts/api-contract.md) ──
     def _error_page(request: Request, status: int, code: str, message: str, *, fields=None, note: str = ""):

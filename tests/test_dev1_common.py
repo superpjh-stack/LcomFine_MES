@@ -19,7 +19,7 @@ def client(login_id: str) -> TestClient:
     if login_id not in _CLIENTS:
         pw = get_settings().seed_password
         assert pw, "LCOMFINE_SEED_PASSWORD 미설정 — `make setup`"
-        c = TestClient(app, raise_server_exceptions=False)
+        c = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
         r = c.post("/login", data={"login_id": login_id, "password": pw}, follow_redirects=False)
         assert r.status_code == 303, f"{login_id} 로그인 {r.status_code}"
         _CLIENTS[login_id] = c
@@ -101,7 +101,7 @@ def make_user(prefix: str, role_code: str, tag: str = "U") -> tuple[str, str, in
 
 
 def login(login_id: str, password: str) -> TestClient:
-    c = TestClient(app, raise_server_exceptions=False)
+    c = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
     r = c.post("/login", data={"login_id": login_id, "password": password}, follow_redirects=False)
     assert r.status_code == 303, f"{login_id} 로그인 {r.status_code}"
     return c

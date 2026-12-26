@@ -157,7 +157,7 @@ def _receipt_costs(request: Request, user: rbac.User):
     return templating.render(request, "mat/receipt_costs.html", {
         "rows": rows, "f": f, "totals": totals, "tab": "cost", "receipt_kinds": RECEIPT_KINDS, "receipt_url": _receipt_url,
         "closed_months": closed_months,
-        "can_close": user.role_code == "ADM" and rbac.can_do(user, "F-MAT-014"),
+        "can_close": rbac.can_do(user, "F-MAT-014"),
         "default_month": (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m"),
         "max_month": today.strftime("%Y-%m"),
     }, screen_id="MAT-010")
@@ -303,8 +303,6 @@ def create_receipt(request: Request, submission_id: UUID | None = Form(None),
 
 @router.post("/mat/receipts/month-close")
 def close_receipt_month(request: Request, month: str = Form(""), user: rbac.User = rbac.require_fn("F-MAT-014")):
-    if user.role_code != "ADM":
-        raise http.forbidden("월마감은 관리자만 처리할 수 있습니다.")
     month = month.strip()
     start = date_in(f"{month}-01", "마감 월", required=True)
     if month != start.isoformat()[:7] or start > date.today().replace(day=1):

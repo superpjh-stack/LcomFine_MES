@@ -102,6 +102,7 @@ class User:
     role_code: str       # 부서 코드 — 알림 수신 · 권한 판정
     role_name: str
     status: str
+    overrides: dict[str, str] | None = None
 
     def to_session(self) -> dict:
         return {"id": self.id, "login_id": self.login_id, "name": self.name, "role_code": self.role_code,
@@ -114,7 +115,7 @@ class User:
                     status=data.get("status", ""))
 
 
-_USER_SQL = """select u.user_id, u.login_id, u.user_name, u.role_code, r.role_name, u.status, u.session_epoch,
+_USER_SQL = """select u.user_id, u.login_id, u.user_name, u.role_code, r.role_name, u.status, u.session_epoch, u.permission_overrides, u.created_by,
                       (u.revoked_sessions ? %s) as revoked
                  from sys_user u join sys_role r on r.role_code = u.role_code
                 where u.login_id = %s"""
@@ -122,7 +123,7 @@ _USER_SQL = """select u.user_id, u.login_id, u.user_name, u.role_code, r.role_na
 
 def _user_of(row: dict) -> User:
     return User(id=row["user_id"], login_id=row["login_id"], name=row["user_name"], role_code=row["role_code"],
-                role_name=row["role_name"], status=row["status"])
+                role_name=row["role_name"], status=row["status"], overrides=row["permission_overrides"])
 
 
 def load_user(login_id: str) -> User | None:
@@ -134,6 +135,10 @@ def load_user(login_id: str) -> User | None:
 
 
 # ── 판정 ────────────────────────────────────────────────────────────────
+def personal_allowed(sc: nav.Screen) -> bool:
+    return not sc.common and not sc.screen_id.startswith("SYS-") and sc.screen_id != "DOC-020"
+
+
 def can(user: User | None, screen_id: str, level_: str = LEVEL_R) -> bool:
     """`R` = 칸이 W 또는 R · `W` = 칸이 W. 공통 화면은 로그인만 하면 R. 미로그인은 False."""
     if level_ not in LEVELS:
@@ -144,12 +149,16 @@ def can(user: User | None, screen_id: str, level_: str = LEVEL_R) -> bool:
     if sc.common:
         return level_ == LEVEL_R
     have = level(user.role_code, screen_id)
+    if user.overrides and personal_allowed(sc):
+        have = user.overrides.get(screen_id, have)
     return have == LEVEL_W if level_ == LEVEL_W else have in LEVELS
 
 
 def can_do(user: User | None, function_id: str) -> bool:
     """기능 수행 가능 여부 — 쓰기 유형은 W, 조회 유형과 권한 예외(`read_ok`)는 R."""
     fn = contracts.function(function_id)
+    if function_id == "F-MAT-014" and (not user or user.role_code != "ADM"):
+        return False
     return can(user, fn.screen_id, LEVEL_R if fn.read_ok else LEVEL_W)
 
 
@@ -189,6 +198,13 @@ def _verified_user(request: Request) -> User | None:
             or row["session_epoch"] != request.session.get(SESSION_EPOCH_KEY)):
         request.session.clear()   # 중지·잠금 · 로그아웃한 세션 · 상태/비밀번호가 바뀐 뒤의 옛 세션 · 지워진 계정 → 미로그인
         return None
+    if row["created_by"] == "dev-representative":
+        from .auth import DEPARTMENT_LOGINS
+        from .settings import get_settings
+
+        if get_settings().env != "dev" or DEPARTMENT_LOGINS.get(row["role_code"]) != row["login_id"]:
+            request.session.clear()
+            return None
     return _user_of(row)
 
 

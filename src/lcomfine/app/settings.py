@@ -1,7 +1,6 @@
 """환경 설정 — `LCOMFINE_*` 환경변수 단일 소스.
 
-설계도에 수치가 없는 값(자동 로그아웃 시간 등)은 **코드에 기본값을 지어내지 않는다.** 값이 없으면 `None` 이고
-그 기능을 적용하지 않는다. 비밀(세션 비밀·시드 비밀번호·SSO 비밀)은 저장소 밖 `.env`(gitignore)에만 둔다 (G-19).
+비밀(세션 비밀·시드 비밀번호·SSO 비밀)은 저장소 밖 `.env`(gitignore)에만 둔다 (G-19).
 """
 
 from __future__ import annotations
@@ -61,7 +60,7 @@ class Settings:
     port: int                          # 8020 — 8000 은 다른 사업이 쓴다
     session_secret: str                # 비면 기동할 때마다 난수
     session_cookie: str
-    session_idle_minutes: int | None   # 설계도에 수치 없음 → 값이 없으면 만료시키지 않는다 (D-20)
+    session_idle_minutes: int
     seed_password: str | None          # 시드 계정 비밀번호 — 환경변수로만 (G-19)
     quick_login: bool                  # 로그인 화면의 퀵 로그인(비밀번호 입력 없이 시드 비밀번호로) — 개발·테스트 환경에서만 (D-416)
     board_refresh_seconds: int         # 현황판 자동 새로고침 주기. 기본 30 (가설 D-19)
@@ -71,20 +70,21 @@ class Settings:
 
     @property
     def session_idle_label(self) -> str:
-        if self.session_idle_minutes is None:
-            return f"{UNDECIDED} (D-20)"
-        return f"{self.session_idle_minutes}분"
+        return f"{self.session_idle_minutes}분 · 관리자 {min(self.session_idle_minutes, 15)}분 · 최대 8시간"
 
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    idle = _env_int("SESSION_IDLE_MINUTES")
+    if idle is not None and not 1 <= idle <= 480:
+        raise ValueError("LCOMFINE_SESSION_IDLE_MINUTES는 1~480분이어야 합니다.")
     return Settings(
         env=_env("ENV", "dev") or "dev",
         pg_dsn=_env("PG_DSN", "postgresql:///lcomfine_db") or "postgresql:///lcomfine_db",
         port=_env_int("PORT") or 8020,
         session_secret=_env("SESSION_SECRET", "") or "",
         session_cookie=_env("SESSION_COOKIE", "lcomfine_session") or "lcomfine_session",
-        session_idle_minutes=_env_int("SESSION_IDLE_MINUTES"),
+        session_idle_minutes=idle or 30,
         seed_password=_env("SEED_PASSWORD"),
         quick_login=(_env("QUICK_LOGIN", "") or "").strip().lower() in ("1", "true", "yes", "on"),
         board_refresh_seconds=_env_int("BOARD_REFRESH_SECONDS") or 30,

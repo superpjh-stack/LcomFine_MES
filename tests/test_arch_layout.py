@@ -23,7 +23,7 @@ def app():
 
 
 def _client(app, login_id: str | None = None) -> TestClient:
-    c = TestClient(app)
+    c = TestClient(app, headers={"Origin": "http://testserver"})
     if login_id:
         pw = get_settings().seed_password
         assert pw, "LCOMFINE_SEED_PASSWORD 가 없다 (.env)"
@@ -175,9 +175,7 @@ def test_health_shape(app):
     r = TestClient(app).get("/health")
     assert r.status_code == 200
     body = r.json()
-    assert body["ok"] is True and body["db"] == "ok"
-    assert body["menus"] == 18 and body["screens"] == 70
-    assert isinstance(body["placeholders"], int)
+    assert body == {"ok": True}
 
 
 def test_layout_shell_for_logged_in_user(app):
@@ -264,7 +262,7 @@ def test_health_returns_503_when_db_down(app, monkeypatch):
     r = TestClient(app).get("/health")
     assert r.status_code == 503
     body = r.json()
-    assert body["ok"] is False and body["db"] != "ok"
+    assert body == {"ok": False}
     assert "test: DB down" not in r.text    # 원문은 응답에 싣지 않는다
 
 

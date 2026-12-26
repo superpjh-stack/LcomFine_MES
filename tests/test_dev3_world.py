@@ -18,7 +18,7 @@ _seq = itertools.count(1)
 
 
 def login(login_id: str) -> TestClient:
-    c = TestClient(app)
+    c = TestClient(app, headers={"Origin": "http://testserver"})
     pw = get_settings().seed_password
     assert pw, "LCOMFINE_SEED_PASSWORD 가 .env 에 없다"
     r = c.post("/login", data={"login_id": login_id, "password": pw}, follow_redirects=False)

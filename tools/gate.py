@@ -290,9 +290,8 @@ def docker_compose() -> tuple[str, str]:
     except (OSError, urllib.error.URLError, ValueError, json.JSONDecodeError) as exc:
         return UNVERIFIED, (f"docker compose config 성립 · 환경변수 {len(COMPOSE_KEYS)} 전달 · {url} 미응답 "
                             f"[{type(exc).__name__}] — `docker compose up -d --build`")
-    ok = status == 200 and body.get("ok") is True and body.get("db") == "ok" and body.get("placeholders") == 0
-    measured = (f"docker compose config 성립 · {url} {status} · ok {body.get('ok')} · DB {body.get('db')} · "
-                f"메뉴 {body.get('menus')} · 화면 {body.get('screens')} · placeholder {body.get('placeholders')}")
+    ok = status == 200 and body == {"ok": True}
+    measured = f"docker compose config 성립 · {url} {status} · ready {ok}"
     return (PASS if ok else FAIL), measured
 
 

@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from psycopg.types.json import Jsonb
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
@@ -46,12 +48,18 @@ def users(request: Request, q: str | None = None, role: str | None = None, statu
         {"q": like(q), "r": s(role, "부서"), "st": choice(status, "상태", USER_STATUSES, required=False)})
     ed = None
     if edit:
-        ed = conn.q1("select user_id, login_id, user_name, role_code, status from sys_user where user_id = %s",
+        ed = conn.q1("select user_id, login_id, user_name, role_code, status, permission_overrides from sys_user where user_id = %s",
                      (pk(edit),))
         if ed is None:
             raise http.not_found()
+    personal = []
+    if ed and user.role_code == "ADM" and rbac.can_do(user, "F-SYS-021") and ed["role_code"] != "ADM":
+        for sc in nav.SCREENS:
+            if rbac.personal_allowed(sc):
+                base = rbac.level(ed["role_code"], sc.screen_id) or "N"
+                personal.append((sc, base, ed["permission_overrides"].get(sc.screen_id, "")))
     return templating.render(request, "sys/users.html",
-                             {"rows": rows, "edit": ed, "roles": rbac.roles(), "statuses": USER_STATUSES,
+                             {"personal": personal, "rows": rows, "edit": ed, "roles": rbac.roles(), "statuses": USER_STATUSES,
                               "form": {"q": q or "", "role": role or "", "status": status or ""}},
                              screen_id="SYS-010")
 
@@ -81,13 +89,15 @@ def user_create(request: Request, login_id: str | None = Form(None), user_name: 
 @router.post("/sys/users/{id}")
 def user_update(request: Request, id: str, login_id: str | None = Form(None), user_name: str | None = Form(None),
                 role_code: str | None = Form(None), status: str | None = Form(None),
+                personal: list[str] | None = Form(None), reason: str = Form("", max_length=120),
+                original_role: str | None = Form(None),
                 password: str | None = Form(None), user: rbac.User = rbac.require_fn("F-SYS-012")):
     uid = pk(id)
     name = need(user_name, "이름")
     rc = _role(role_code)
     st = choice(status, "상태", USER_STATUSES)
     with conn.tx() as cur:
-        cur.execute("select user_id, login_id, role_code, status from sys_user where user_id = %s for update", (uid,))
+        cur.execute("select user_id, login_id, role_code, status, created_by, permission_overrides from sys_user where user_id = %s for update", (uid,))
         row = cur.fetchone()
         if row is None:
             raise http.not_found()
@@ -95,12 +105,41 @@ def user_update(request: Request, id: str, login_id: str | None = Form(None), us
             raise bad("사번(로그인 ID)", "사번은 바꾸지 않습니다", "사번은 바꿀 수 없습니다")
         if row["login_id"] == user.login_id and (st != "정상" or rc != row["role_code"]):
             raise bad("상태", "자기 계정의 부서·상태는 바꿀 수 없습니다 — 다른 관리자가 바꾼다")
+        if row["created_by"] == "dev-representative" and rc != row["role_code"]:
+            raise bad("부서", "개발용 대표 계정의 부서는 고정됩니다.")
+        previous = row["permission_overrides"]
+        updated = previous.copy() if rc == row["role_code"] else {}
+        if personal:
+            if user.role_code != "ADM" or not rbac.can_do(user, "F-SYS-021") or row["role_code"] == "ADM":
+                raise http.forbidden("개인별 권한은 전산 관리자만 설정할 수 있습니다.")
+            if original_role != row["role_code"]:
+                raise bad("부서", "부서가 변경되었습니다. 다시 조회하세요.")
+            allowed = {sc.screen_id for sc in nav.SCREENS if rbac.personal_allowed(sc)}
+            seen = set()
+            for item in personal:
+                sid, sep, value = item.partition(":")
+                if not sep or sid not in allowed or sid in seen or value not in ("", "N", "R", "W"):
+                    raise bad("개인별 권한", "설정할 수 없는 화면 또는 권한입니다.")
+                seen.add(sid)
+                if rc == row["role_code"]:
+                    if value:
+                        updated[sid] = value
+                    else:
+                        updated.pop(sid, None)
+        delta = [f"{key} {previous.get(key, '기본')}→{updated.get(key, '기본')}"
+                 for key in sorted(previous.keys() | updated.keys()) if previous.get(key) != updated.get(key)]
+        if delta and rc == row["role_code"] and not reason.strip():
+            raise bad("변경 사유", "개인별 권한 변경 사유를 입력하세요.")
+        if delta:
+            cur.execute("update sys_user set permission_overrides = %s where user_id = %s", (Jsonb(updated), uid))
         cur.execute("""update sys_user set user_name = %s, role_code = %s, status = %s, updated_at = now(),
                               updated_by = %s where user_id = %s""", (name, rc, st, user.login_id, uid))
         if password:
             cur.execute("update sys_user set password_hash = %s where user_id = %s", (auth.hash_password(password), uid))
     changes = [f"부서 {row['role_code']} → {rc}"] if rc != row["role_code"] else []
     changes += [f"상태 {row['status']} → {st}"] if st != row["status"] else []
+    if delta:
+        changes.append("개인 권한 " + ", ".join(delta) + " · " + (reason.strip() or "부서 변경 초기화"))
     changes += ["비밀번호 초기화"] if password else []
     resp = http.saved(request, f"사용자를 수정했습니다 ({row['login_id']})", back=nav.path_of("SYS-010"), data={"id": uid})
     audit.log_change(request, user, "F-SYS-012", f"sys_user:{row['login_id']}",

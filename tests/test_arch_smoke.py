@@ -25,7 +25,7 @@ def clients() -> dict[str, TestClient]:
     assert pw, "LCOMFINE_SEED_PASSWORD 미설정 — `make setup`"
     out = {}
     for code, login_id in LOGIN_OF.items():
-        c = TestClient(app, raise_server_exceptions=False)
+        c = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
         r = c.post("/login", data={"login_id": login_id, "password": pw}, follow_redirects=False)
         assert r.status_code == 303, f"{login_id} 로그인 {r.status_code}"
         out[code] = c
@@ -36,9 +36,7 @@ def test_health_200_and_keys():
     r = TestClient(app).get("/health")
     assert r.status_code == 200
     body = r.json()
-    assert {"ok", "menus", "screens", "placeholders", "db", "router_include_errors"} <= set(body)
-    assert body["ok"] is True and body["screens"] == len(nav.SCREENS) == 70 and body["menus"] == len(nav.MENUS)
-    assert body["placeholders"] == len(app.state.placeholder_paths)
+    assert body == {"ok": True}
 
 
 def test_eight_department_logins(clients):
@@ -97,7 +95,7 @@ def test_placeholder_page_shows_owner_and_function_rows(clients):
 
 
 def test_anonymous_screen_get_401_or_login_redirect():
-    anon = TestClient(app, raise_server_exceptions=False)
+    anon = TestClient(app, raise_server_exceptions=False, headers={"Origin": "http://testserver"})
     s = nav.SCREENS[1]
     assert anon.get(s.path, follow_redirects=False).status_code == 401
     r = anon.get(s.path, headers={"accept": "text/html"}, follow_redirects=False)

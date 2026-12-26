@@ -14,3 +14,10 @@ document.addEventListener('DOMContentLoaded', function () {
   form.addEventListener('input',update);form.addEventListener('change',update);query.addEventListener('input',update);only.addEventListener('change',update);
   document.querySelector('[data-permission-reset]').addEventListener('click',function(){query.value='';only.checked=false;update();});update();
 });
+
+document.querySelectorAll(".personal-access select[name=personal]").forEach(function (field) {
+  field.addEventListener("change", function () {
+    field.closest("tr").querySelector("[data-effective]").textContent =
+      field.selectedIndex ? field.selectedOptions[0].textContent : field.dataset.base;
+  });
+});

@@ -13,3 +13,11 @@
 .system-log-results td:first-child { min-width:140px; }
 .system-screen select { max-width:100%; }
 @media(max-width:700px) { .system-screen .form-grid { grid-template-columns:minmax(0,1fr); } .system-screen .actions { flex-wrap:wrap; } .system-roles .grid--matrix tbody th { min-width:140px; } }
+
+.personal-access { min-width:0; padding:12px; border:1px solid var(--line); border-radius:10px }
+.personal-access summary { cursor:pointer; font-weight:700 }
+.personal-scroll { margin-top:12px; overflow:auto; max-height:45vh }
+.personal-scroll table { width:100% }
+.personal-scroll th { position:sticky; top:0; background:var(--surface); z-index:1 }
+.personal-scroll small { color:var(--muted) }
+.personal-scroll tr:has(option:checked:not(:first-child)) { background:var(--surface-2, #4285ff12) }

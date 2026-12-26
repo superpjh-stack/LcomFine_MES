@@ -29,6 +29,28 @@
   {{ f.select("role_code", "부서", role_opts, edit.role_code, required=true, blank=none) }}
   {{ f.select("status", "상태", st_opts, edit.status, required=true, blank=none) }}
   {{ f.input("password", "비밀번호 초기화 (비우면 그대로)", type="password") }}
+  {% if personal %}
+  {% set labels = {"N": "차단", "R": "조회", "W": "처리"} %}
+  <details class="system-wide personal-access">
+    <summary>개인별 권한 · 예외 {{ edit.permission_overrides|length }}개</summary>
+    <p class="system-note">기본은 부서 권한을 따릅니다. 부서를 바꾸면 모든 개인 예외가 초기화됩니다. 시스템 관리와 문서 계정 매핑은 제외됩니다.</p>
+    <input type="hidden" name="original_role" value="{{ edit.role_code }}">
+    <label class="field">권한 변경 사유<input name="reason" maxlength="120" placeholder="권한 변경 시 필수"></label>
+    <div class="personal-scroll">
+      <table><thead><tr><th>화면</th><th>부서</th><th>개인 설정</th><th>적용 권한</th></tr></thead>
+      <tbody>
+      {% for sc, base, value in personal %}
+        <tr><td>{{ sc.name }} <small>{{ sc.screen_id }}</small></td><td>{{ labels[base] }}</td>
+        <td><select name="personal" aria-label="{{ sc.name }} 개인 권한" data-base="{{ labels[base] }}">
+          {% for key, text in [("", "부서 기본"), ("N", "차단"), ("R", "조회"), ("W", "처리")] %}
+          <option value="{{ sc.screen_id }}:{{ key }}"{% if key == value %} selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select></td><td data-effective>{{ labels[value or base] }}</td></tr>
+      {% endfor %}
+      </tbody></table>
+    </div>
+  </details>
+  {% endif %}
 {% endcall %}
 {% else %}
 {% call f.form_box("사용자 등록", "/sys/users", "F-SYS-011", open=(flash and flash.kind == "warn"), id="user-form") %}
