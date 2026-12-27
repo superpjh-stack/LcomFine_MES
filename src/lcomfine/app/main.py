@@ -242,8 +242,10 @@ def create_app() -> FastAPI:
                         user: rbac.User = Depends(rbac.require_login)) -> HTMLResponse:
         """참고 화면 — 업무 온톨로지 지식그래프 (D-539 · 업무별 유스케이스 옆). 부서 → 화면 → 업무 객체 · 다음 화면 · 객체 관계.
         정본 화면이 아니다(/guide/usecases 와 같다). 읽기만 한다. 모르는 부서 · 객체 값은 무시하고 기본으로 그린다."""
+        from . import business_map
+        journey = business_map.explore(user, request.query_params.get("journey"), request.query_params.get("step"))
         return render(request, "guide_ontology.html",
-                      {"page_title": ontology.TITLE, "top_current": "ontology",
+                      {"journey": journey, "page_title": ontology.TITLE, "top_current": "ontology",
                        **ontology.page(user, role, everything=bool(all), entity=entity)})
 
     @app.get("/openapi.json", include_in_schema=False)

@@ -8,12 +8,14 @@
 {% macro sref(id, name, link) -%}
 {% if link %}<a href="{{ nav.path_of(id) }}" data-screen-link="{{ id }}">{{ name }}</a>{% else %}<span class="uc-off">{{ name }} <small class="chip chip--muted">권한 없음</small></span>{% endif %} <code>{{ id }}</code>
 {%- endmacro %}
+{% block head %}<link rel="stylesheet" href="/static/business-map.css?v={{ asset_v }}">{% endblock %}
 {% block body %}
-<section class="panel uc-head">
-  {% call ui.screen_head(page_title) %}<a class="btn btn-sm" href="{{ usecases_path }}">업무별 유스케이스 →</a>{% endcall %}
-  <p class="uc-lead">부서 · 화면 · 업무 객체가 서로 어떻게 이어지는지 한 장의 지식그래프로 보여 줍니다. <strong>부서가 여는 화면</strong>, <strong>화면이 쓰고 보는 객체</strong>, <strong>다음 화면 바로가기</strong>, <strong>객체 사이 관계</strong>는 지금 시스템의 권한 표 · 기능 계약 · 스키마에서 그립니다.</p>
+{% include "_business_map.html" %}
+<details id="technical" class="bm-tech" {% if focus or g.everything or request.query_params.get("role") %}open{% endif %}>
+  <summary>부서별 화면과 데이터 연결 보기</summary>
+  <section class="panel uc-head">
   <nav class="kg-roles" aria-label="부서 고르기">
-    {% for r in roles %}<a class="status-pill{% if r.code == role %} is-active{% endif %}"{% if r.code == role %} aria-current="true"{% endif %} href="{{ path }}?role={{ r.code }}">{{ r.name }}{% if r.code in reviews %} <b class="kg-done" title="점검 {{ reviews[r.code].on }}">점검 완료</b>{% endif %}</a>{% endfor %}
+    {% for r in roles %}<a class="status-pill{% if r.code == role %} is-active{% endif %}"{% if r.code == role %} aria-current="true"{% endif %} href="{{ path }}?role={{ r.code }}#technical">{{ r.name }}{% if r.code in reviews %} <b class="kg-done" title="점검 {{ reviews[r.code].on }}">점검 완료</b>{% endif %}</a>{% endfor %}
   </nav>
 </section>
 
@@ -31,7 +33,7 @@
   <h2 id="kg-h">{{ g.role.name }} 지식그래프 <small class="muted">화면 {{ g.screens | length }}개{% if g.hidden %} (열 수 있는 {{ g.opened }}개 중 핵심만){% endif %} · 업무 객체 {{ g.entities | length }}개 · 다음 화면 {{ g.next | length }}개</small></h2>
   <div class="kg-bar">
     {{ kg.legend() }}
-    {% if g.everything %}<a class="btn btn-sm" href="{{ path }}?role={{ role }}">핵심 화면만</a>{% elif g.hidden %}<a class="btn btn-sm" href="{{ path }}?role={{ role }}&amp;all=1">화면 {{ g.opened }}개 전부 보기</a>{% endif %}
+    {% if g.everything %}<a class="btn btn-sm" href="{{ path }}?role={{ role }}#technical">핵심 화면만</a>{% elif g.hidden %}<a class="btn btn-sm" href="{{ path }}?role={{ role }}&amp;all=1#technical">화면 {{ g.opened }}개 전부 보기</a>{% endif %}
   </div>
   <p class="muted uc-note">화면을 누르면 그 화면으로, 업무 객체를 누르면 아래에 그 객체를 쓰고 보는 화면이 나옵니다. 핵심 화면 = 처리(W) 화면 + 다음 화면 바로가기로 이어진 화면 + 내 할 일.</p>
   <div class="uc-scroll">{{ kg.graph(g, entity_href=path ~ "?role=" ~ role ~ ("&all=1" if g.everything else "") ~ "&entity=", focus=focus.entity.key if focus else "") }}</div>
@@ -70,4 +72,5 @@
   <h2 id="kg-r-h">업무 객체 관계 <small class="muted">{{ relations | length }}개 · 근거 FK</small></h2>
   <ul class="kg-triples">{% for r in relations %}<li><a href="{{ path }}?role={{ role }}&amp;entity={{ r.src }}#kg-entity">{{ entity_name[r.src] }}</a> — {{ r.verb }} → <a href="{{ path }}?role={{ role }}&amp;entity={{ r.dst }}#kg-entity">{{ entity_name[r.dst] }}</a> <small class="muted"><code>{{ r.fk[0] }}.{{ r.fk[1] }}</code></small></li>{% endfor %}</ul>
 </section>
+</details>
 {% endblock %}
