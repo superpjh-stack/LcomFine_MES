@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="decision">
+<header><h2>부서별 화면 조회 · 최근 12개월</h2><a class="btn" href="?tab=profile">화면 성능 돌아가기</a></header>
+{% if history %}
+<form method="get" class="search"><input type="hidden" name="tab" value="profile"><input type="hidden" name="period" value="year">
+<label>부서 <select name="role"><option value="">전체</option>
+{% for key,label in history.roles.items() %}<option value="{{ key }}" {% if key==history.role %}selected{% endif %}>{{ label }}</option>{% endfor %}
+</select></label><button class="btn btn-primary" type="submit">조회</button></form>
+<p>접속 로그에 남은 성공 조회 건수입니다. 자동 갱신이 포함되며 로그가 없는 기간도 0으로 표시됩니다. 개인별 실적이나 방문자 수를 뜻하지 않습니다.</p>
+<div class="profile-wrap"><table><thead><tr><th>화면</th><th>합계</th>
+{% for m in history.months %}<th>{{ m }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in history.screens %}<tr><th scope="row">{{ row.sid }} · {{ row.name }}</th><td>{{ row.total }}</td>
+{% for v in row['values'] %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% else %}<p role="alert">조회 이력을 불러오지 못했습니다.</p>{% endif %}
+</section>
+{% endblock %}

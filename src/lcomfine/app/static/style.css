@@ -3067,3 +3067,16 @@ a.quick__btn[aria-current=true] { border-color:currentColor; box-shadow:inset 0 
 .profile-wrap thead { position:sticky; top:0; background:var(--hover); color:var(--ink); }
 
 .due-panel :is(span,a,strong) { overflow-wrap:anywhere; min-width:0; }
+
+.decision { min-width:0; max-width:100%; padding:clamp(12px,2vw,24px); background:var(--surface); border:1px solid var(--line); border-radius:12px; margin-block:12px; }
+.decision header,.decision .search { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-block:12px; }
+.decision :is(h2,h3) { margin:12px auto 12px 0; }
+.decision p { line-height:1.65; color:var(--muted); }
+.decision input[type=number] { width:7em; }
+.decision-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); gap:12px; margin:16px 0; }
+.decision-cards > div { background:var(--bg); border-radius:10px; color:var(--muted); padding:16px; }
+.decision-cards strong { display:block; color:var(--ink); margin-top:8px; font-size:1.35em; font-variant-numeric:tabular-nums; }
+.decision .decision-note { padding:14px; background:var(--warn-soft); color:var(--warn); border-radius:8px; }
+.decision meter { width:7em; vertical-align:middle; }
+.decision summary { cursor:pointer; color:var(--brand); }
+.decision .profile-wrap { margin-block:12px; }

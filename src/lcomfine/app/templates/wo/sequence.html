@@ -24,6 +24,10 @@
 </nav>
 
 {% if picked %}
+{% if analysis_enabled and screen_visible("PRD-010") %}
+  {% if simulation %}{% include "wo/_simulation.html" %}
+  {% else %}<a class="btn" href="{{ eq_url(picked.code) }}&amp;analysis=sequence">생산 순서 시뮬레이션 →</a>{% endif %}
+{% endif %}
 <section class="panel panel--grid" id="seq-list">
   <h2>{{ eq_name(picked) }} 작업 순서 <small class="muted">{{ picked.rows | length }}건{% if picked.late %} · 납기 지남 {{ picked.late }}건{% endif %}</small>
     {% if can_move and picked.rows | length > 1 %}<form method="post" action="/wo/sequence/{{ picked.rows[0].id }}/move" class="inline"><input type="hidden" name="direction" value="due"><button type="submit" class="btn btn-sm" data-confirm="{{ picked.name }} 지시 {{ picked.rows | length }}건을 납기 빠른 순으로 다시 세울까요? 진행 중인 지시가 먼저 오고, 지금까지 정한 순서는 바뀝니다.">납기 빠른 순으로</button></form>{% endif %}</h2>

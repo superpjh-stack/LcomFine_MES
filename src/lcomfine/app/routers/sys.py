@@ -371,6 +371,10 @@ def logs(request: Request, tab: str | None = None, login: str | None = None, log
         from .. import profiling
         if user.role_code != "ADM":
             raise http.forbidden("전산 관리자만 조회할 수 있습니다.")
+        if request.query_params.get("period") == "year":
+            from .. import planning
+            history = planning.analyze(planning.usage, request.query_params.get("role", ""))
+            return templating.render(request, "sys/usage.html", {"history": history}, screen_id="SYS-040")
         report = profiling.monitor.report(1 if request.query_params.get("hours") == "1" else 24,
                                           request.query_params.get("scope") != "all")
         return templating.render(request, "sys/profile.html", {"profile": report}, screen_id="SYS-040")

@@ -6,6 +6,7 @@
 {% block body %}
 {% call ui.screen_head(screen.name) %}{% endcall %}
 {{ f.notice(notice) }}
+{% if analysis_enabled %}<a class="btn" href="?analysis=risk{% if intel is defined and intel.sample %}&amp;insight_mode=sample{% endif %}">납기 지연 확률 · 30일 →</a>{% endif %}
 <form class="filters" method="get" role="search" aria-label="거래처 조건">
   <input type="hidden" name="date_from" value="{{ form.date_from }}"><input type="hidden" name="date_to" value="{{ form.date_to }}">
   {% if progress %}<input type="hidden" name="status" value="{{ progress.status or '전체' }}">{% endif %}

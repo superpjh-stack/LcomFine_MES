@@ -503,8 +503,23 @@ def sequence(request: Request, eq: str | None = None, q: str | None = None, user
     candidates = chain(chain.from_iterable(g["rows"] for g in groups.values()), unassigned)
     found = [r for r in candidates
              if any(word in r[k].lower() for k in ("work_order_no", "request_no", "item_code", "item_name", "customer_name"))] if word else []
+    from .. import intelligence, planning
+    simulation = None
+    if intelligence.ENABLED and picked and request.query_params.get("analysis") == "sequence":
+        if not rbac.can(user, "PRD-010"):
+            raise http.forbidden("생산일보 조회 권한이 필요합니다.")
+        def minutes(key, default, limit):
+            value = request.query_params.get(key, str(default))
+            if not (value.isascii() and value.isdigit() and len(value)<=5 and 1<=int(value)<=limit):
+                raise bad("시간", f"1~{limit}분 사이 정수를 입력하세요.")
+            return int(value)
+        capacity = minutes("capacity", 480, 1440)
+        fallback = minutes("fallback", 60, 10080)
+        sample = request.query_params.get("insight_mode") == "sample"
+        simulation = dict(capacity=capacity, fallback=fallback, sample=sample,
+                          result=planning.analyze(planning.schedule, picked, sample, capacity, fallback))
     return templating.render(request, "wo/sequence.html",
-                             {"groups": [g for g in groups.values() if g["rows"] or g["use_yn"] == "Y"], "picked": picked,
+                             {"simulation": simulation, "groups": [g for g in groups.values() if g["rows"] or g["use_yn"] == "Y"], "picked": picked,
                               "q": s(q, "검색") or "", "found": found, "unassigned": unassigned,
                               "can_order": rbac.can(user, "WO-020", "W")},
                              screen_id="WO-030")

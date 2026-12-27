@@ -18,16 +18,10 @@ STAGES = {
 SAMPLE = r"^(D100-|SMP-|DEMO-|UT-|QA[0-9]*-|TEST-|T[0-9]{10}[a-f0-9]+-)"
 
 # 출하 행과 반품·정정을 별도로 합산한다. 수주 없는 출하는 LOT의 작업지시를 따른다.
-SQL = """
-with candidates as (
- select r.id,r.request_no,r.qty,r.due_date,r.status,r.due_date-current_date as days
- from production_request r join customer c on c.id=r.customer_id join item i on i.id=r.item_id
- where r.status <> '취소' and r.due_date<=current_date+3
- and (%(id)s::bigint is null or r.id=%(id)s)
- and (r.request_no ~* %(re)s or c.customer_code ~* %(re)s or i.item_code ~* %(re)s
-      or strpos(c.customer_name,'(예시)')>0 or strpos(i.item_name,'(예시)')>0) = %(sample)s
-), movements as (
- select coalesce(o.request_id,w.request_id) rid,o.shipment_no,o.status,l.qty
+SAMPLE_SQL = """(r.request_no ~* %(re)s or c.customer_code ~* %(re)s or i.item_code ~* %(re)s
+      or strpos(c.customer_name,'(예시)')>0 or strpos(i.item_name,'(예시)')>0)"""
+MOVEMENTS = """
+ select coalesce(o.request_id,w.request_id) rid,o.shipment_no,o.status,l.qty,o.confirmed_at as occurred
  from shipment_order o join shipment_line l on l.shipment_order_id=o.id
  join product_lot p on p.id=l.product_lot_id join work_order w on w.id=p.work_order_id
  where o.status in ('확정','지시')
@@ -36,10 +30,20 @@ with candidates as (
      select min(j.request_id) from shipment_line l join product_lot p2 on p2.id=l.product_lot_id
      join work_order j on j.id=p2.work_order_id where l.shipment_order_id=o.id
      having count(distinct j.request_id)=1
- )),o.shipment_no,o.status,a.qty
+ )),o.shipment_no,o.status,a.qty,greatest(o.confirmed_at,a.created_at)
  from shipment_adjust a join shipment_order o on o.id=a.shipment_order_id
  left join product_lot p on p.id=a.product_lot_id left join work_order w on w.id=p.work_order_id
  where o.status='확정'
+"""
+SQL = f"""
+with candidates as (
+ select r.id,r.request_no,r.qty,r.due_date,r.status,r.due_date-current_date as days
+ from production_request r join customer c on c.id=r.customer_id join item i on i.id=r.item_id
+ where r.status <> '취소' and r.due_date<=current_date+3
+ and (%(id)s::bigint is null or r.id=%(id)s)
+ and {SAMPLE_SQL} = %(sample)s
+), movements as (
+{MOVEMENTS}
 ), shipping as (
  select rid,sum(m.qty) filter(where m.status='확정') shipped,
  min(shipment_no) filter(where m.status='지시') pending

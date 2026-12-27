@@ -5,6 +5,7 @@
 <a class="btn" href="{{ screen.path }}">로그로 돌아가기</a>
 {% for h in [1,24] %}<a class="btn {{ 'btn-primary' if profile.hours == h }}" href="{{ request.url.include_query_params(hours=h) }}">최근 {{ h }}시간</a>{% endfor %}
 {% for key,label in [('pilot','시범 5개'),('all','전체 화면')] %}<a class="btn {{ 'btn-primary' if profile.pilot == (key=='pilot') }}" href="{{ request.url.include_query_params(scope=key) }}">{{ label }}</a>{% endfor %}
+<a class="btn" href="?tab=profile&amp;period=year">부서별 화면 조회 · 12개월 →</a>
 </nav>
 <p>{{ '수집 중' if profile.enabled else '수집 중지' }} · 현재 서버 시작 후 {{ profile.minutes }}분 · 최대 24시간, 최근 5만 건{% if profile.capped %} (한도 도달){% endif %} · 재시작 시 초기화</p>
 <div class="profile-wrap"><table>

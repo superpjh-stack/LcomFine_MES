@@ -132,10 +132,10 @@ def render(request: Request, template: str, ctx: dict | None = None, *, screen_i
     if screen_id and status_code == 200 and "tab_queries" not in base:
         base["tab_queries"] = related_filters(screen_id, request.query_params, base)
     user = base.get("user")
-    from . import profiling
+    from . import profiling, intelligence
+    base["analysis_enabled"] = intelligence.ENABLED
     if user and status_code == 200 and request.method == "GET":
-        if screen_id in profiling.PILOT:
-            from . import intelligence
+        if screen_id in profiling.PILOT and template != "rpt/analysis.html":
             if intelligence.ENABLED and rbac.can(user, screen_id):
                 base["intel"] = intelligence.panel(request, user, screen_id)
         if (profiling.ENABLED and screen_id in profiling.SCREENS

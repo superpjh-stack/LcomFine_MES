@@ -181,6 +181,11 @@ def collection(request: Request, date_from: str | None = None, date_to: str | No
 def order_flow(request: Request, date_from: str | None = None, date_to: str | None = None, customer: str | None = None,
                status: str | None = None, user: rbac.User = rbac.require_screen("RPT-070")) -> HTMLResponse:
     """F-RPT-071 수주별 진행현황(D-532) — 위: 수주 진행보드(상태 필터) · 아래 접힌 절: 단계 소요일 · 병목 미확정 (D-520)."""
+    from .. import intelligence, planning
+    if intelligence.ENABLED and request.query_params.get("analysis") == "risk":
+        sample = request.query_params.get("insight_mode") == "sample"
+        return _render(request, "rpt/analysis.html", dict(mode="risk", sample=sample,
+                       report=planning.analyze(planning.risk, sample)), "RPT-070")
     return _dashboard(request, "RPT-070", "rpt/order_flow.html", dashboard.order_flow, date_from=date_from, date_to=date_to,
                       customer=customer, with_customer=True, extra=lambda cid: _progress_ctx(user, status, cid))
 
@@ -189,6 +194,13 @@ def order_flow(request: Request, date_from: str | None = None, date_to: str | No
 def summary(request: Request, tab: str | None = None, asof: str | None = None, customer: str | None = None,
             user: rbac.User = rbac.require_screen("RPT-080")) -> HTMLResponse:
     """F-RPT-081 경영 요약 — 탭 일일(기준일 하루) · 주간(기준일까지 7일) · 월간(기준일의 달 1일 ~ 기준일). 해설 문장 없음(D-505)."""
+    from .. import intelligence, planning
+    if intelligence.ENABLED and request.query_params.get("analysis") == "trend":
+        if not rbac.can(user, "MGT-030"):
+            raise http.forbidden("위험·조치 조회 권한이 필요합니다.")
+        role = request.query_params.get("role", "")
+        return _render(request, "rpt/analysis.html", dict(mode="trend",
+                       report=planning.analyze(planning.trends, user, role)), "RPT-080")
     tab_v = (tab or "daily").strip()
     form = {"tab": tab_v, "asof": asof or "", "customer": customer or ""}
     ctx: dict = {"form": form, "data": None, "notice": None, "tabs": [(k, SUMMARY_LABEL[k]) for k in SUMMARY_TABS],
