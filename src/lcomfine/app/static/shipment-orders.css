@@ -3,7 +3,7 @@
 .ship-allocation-row .field { min-width:0; margin:0; }
 .ship-allocation-row select,.ship-allocation-row input { width:100%; max-width:100%; }
 .ship-availability output { display:block; margin:8px 0; overflow-wrap:anywhere; }
-.ship-availability span { font-size:12px; }
+.ship-availability span { font-size:calc(12px + var(--text-step, 0px)); }
 .ship-line-error { grid-column:1/-1; color:var(--bad); margin:0; }
 .ship-line-error:empty { display:none; }
 .ship-total { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:18px; margin:16px 0; border-radius:8px; background:var(--surface-subtle); }

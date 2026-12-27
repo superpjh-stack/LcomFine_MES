@@ -1,7 +1,7 @@
 .confirm-workspace .confirm-lot { margin:6px 0 10px; }
 .confirm-workspace .confirm-lot > div { margin:4px 0; }
 .confirm-record-notice { padding:14px 16px; border-left:3px solid var(--warn); background:var(--warn-soft); color:var(--warn); border-radius:4px; }
-.confirm-record-note { padding:0 20px; font-size:13px; }
+.confirm-record-note { padding:0 20px; font-size:calc(13px + var(--text-step, 0px)); }
 .confirm-workspace .incoming-inputs > * { min-width:0; }
 .confirm-workspace .incoming-inputs select,.confirm-workspace textarea { width:100%; max-width:100%; }
 .confirm-workspace .shipment-review__identity code { overflow-wrap:anywhere; }

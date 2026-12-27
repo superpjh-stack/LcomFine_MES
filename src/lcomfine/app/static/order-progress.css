@@ -8,7 +8,7 @@
 .order-progress .order-detail h2,.order-progress .order-detail__product { overflow-wrap:anywhere; }
 .order-progress #order-list { scroll-margin-top:110px; }
 .order-stage-facts { display:flex; gap:24px; flex-wrap:wrap; margin:10px 0 0; }
-.order-stage-facts dt { color:var(--muted); font-size:12px; }
+.order-stage-facts dt { color:var(--muted); font-size:calc(12px + var(--text-step, 0px)); }
 .order-stage-facts dd { margin:4px 0 0; font-variant-numeric:tabular-nums; }
 .order-progress-notice { padding:14px; border-left:3px solid var(--brand); background:var(--surface-subtle); }
 @media(min-width:1600px) { .order-progress .order-workspace.has-detail { grid-template-columns:minmax(0,1.2fr) minmax(420px,1fr); } }

@@ -41,7 +41,7 @@
   word-break: keep-all;
 }
 .home-settings h3 { margin-top: 24px; }
-.home-settings code { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.home-settings code { display: block; color: var(--muted); font-size: calc(12px + var(--text-step, 0px)); overflow-wrap: anywhere; }
 .home-settings .grid { min-width: 0; }
 .home-settings .grid td { white-space: normal; }
 .home-settings .grid :is(td, th):last-child { width: 104px; text-align: center; }
