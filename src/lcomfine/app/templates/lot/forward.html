@@ -5,6 +5,7 @@
 {% block body %}
 <div class="incoming forward-trace">
 {{ ui.screen_head(screen.name) }}
+{% if screen_visible("TRK-010") and r %}<a class="btn btn-sm" href="/guide/ontology?view=live&amp;kind=material&amp;q={{ f.lot_no|urlencode }}&amp;exact=1">관련 수주 · 연결 진단 →</a>{% endif %}
 <section class="panel" id="trace-search">
   <h2>원자재 LOT으로 이후 이력 찾기</h2>
   <p class="muted" id="trace-help">원자재 LOT 번호를 입력하거나 스캔하세요. 불출·작업지시·제품 LOT·출하로 이어지는 연결 이력을 확인합니다.</p>

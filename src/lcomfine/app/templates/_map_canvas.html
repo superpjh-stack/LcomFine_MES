@@ -1,0 +1,22 @@
+  <div class="bm-canvas">
+  {% set paths = {
+  'sale-order':'M178 210H220', 'order-make':'M378 210H420','make-check':'M578 210H620','check-ship':'M778 210H820',
+  'sale-design':'M100 163V119','design-plate':'M178 70H220','plate-order':'M300 117V161',
+  'material-issue':'M178 350H220','order-issue':'M300 257V301',
+  'issue-make':'M378 350H486Q500 350 500 336V259',
+  'ship-claim':'M900 163V119','claim-trace':'M822 70H780','trace-make':'M622 70H514Q500 70 500 84V161',
+  'ship-cash':'M900 257V301','cash-review':'M822 350H780','check-review':'M700 257V301',
+  'review-order':'M700 397V402Q700 412 690 412H410Q400 412 400 402V362Q412 350 400 338V244Q400 234 390 234H380'} %}
+  <svg class="bm-lines" viewBox="0 0 1000 420" preserveAspectRatio="none" aria-hidden="true">
+    <defs>{% for color in ['normal','hot'] %}<marker id="bm-{{ color }}" markerWidth="7" markerHeight="7" refX="6.4" refY="3.5" orient="auto-start-reverse"><path d="M0 0L7 3.5 0 7Z" class="bm-{{ color }}"/></marker>{% endfor %}</defs>
+    {% for e in j.links %}<path class="bm-wire{% if e.active and live is not defined %} bm-live{% endif %}{% if e.src in ('claim','trace','review') %} bm-return{% endif %}" d="{{ paths[e.src ~ '-' ~ e.dst] }}" marker-{{ 'start' if e.reverse else 'end' }}="url(#bm-{{ 'hot' if e.active and live is not defined else 'normal' }})"><title>{{ e.text }}</title></path>{% endfor %}
+  </svg>
+  {% for key,s in j.steps.items() %}
+    {% set badge = live.badges.get(key) if live is defined else none %}
+    {% set chosen = (badge == live.selected) if live is defined else (key == j.selected) %}
+    <a class="bm-node{% if key in j.trail %} on-path{% elif j.trail %} outside{% endif %}{% if s.row==1 %} bm-core{% endif %}" data-business="{{ key }}" href="{% if live is defined %}{{ link(filter=badge) ~ '#lm-results' if badge else '/guide/ontology?step=' ~ key }}{% else %}{{ jump(key) }}{% endif %}" style="--x:{{ s.col }};--y:{{ s.row }}{% if key in j.trail %};--seq:{{ j.trail.index(key) }}{% endif %}" {% if chosen %}aria-current="step"{% endif %}>
+      {% if key in j.trail %}<span class="bm-number">{{ j.trail.index(key)+1 }}</span>{% endif %}
+      {{ icon(key) }}<b>{{ s.title }}</b><small>{% if badge %}{{ live.labels[badge] }} <strong>{{ live.counts[badge]|num }}</strong>{% elif live is defined %}업무 설명 ↗{% else %}{{ s.owner }}{% endif %}</small>
+    </a>
+  {% endfor %}
+  </div>

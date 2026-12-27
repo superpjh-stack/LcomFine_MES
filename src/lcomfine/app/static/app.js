@@ -1967,3 +1967,45 @@ document.addEventListener("DOMContentLoaded", () => {
     }).catch(() => {});
   }));
 });
+
+document.addEventListener("DOMContentLoaded", () => {
+  const toggle = document.querySelector("[data-lm-auto]");
+  if (!toggle) return;
+  const status = document.querySelector("[data-lm-status]");
+  let busy = false;
+  setInterval(async () => {
+    if (busy || document.hidden || !toggle.checked) return;
+    const body = document.querySelector("[data-lm-body]");
+    if (body.contains(document.activeElement) && document.activeElement.matches("a")) return;
+    busy = true;
+    try {
+      const response = await fetch(location.href, {
+        cache: "no-store", headers: {"X-Requested-With":"map-refresh", Accept:"text/html"}
+      });
+      if (response.redirected || response.status === 403 || response.status === 401) {
+        location.reload();
+        return;
+      }
+      if (!response.ok) throw Error();
+      const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+      const next = doc.querySelector("[data-lm-body]");
+      if (!next?.querySelector("time")) throw Error();
+      if (!toggle.checked || document.hidden || (body.contains(document.activeElement) && document.activeElement.matches("a"))) return;
+      const focused = document.activeElement.closest("[data-order]")?.dataset.order;
+      for (const section of body.querySelectorAll("details:not([data-order])")) {
+        const selector = section.classList.contains("lm-diagram") ? ".lm-diagram" : ".lm-panel details:not([data-order])";
+        const corresponding = next.querySelector(selector);
+        if (corresponding) corresponding.open = section.open;
+      }
+      const open = new Set(Array.from(body.querySelectorAll("[open][data-order]"), el => el.dataset.order));
+      next.querySelectorAll("[data-order]").forEach(el => {el.open = open.has(el.dataset.order);});
+      body.replaceWith(next);
+      if (focused) next.querySelector('[data-order="' + CSS.escape(focused) + '"] summary')?.focus({preventScroll:true});
+      status.textContent = "";
+    } catch {
+      status.textContent = "갱신 실패 · 마지막 조회 시각을 확인하세요.";
+    } finally {
+      busy = false;
+    }
+  }, 60000);
+});

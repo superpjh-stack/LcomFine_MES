@@ -42,6 +42,7 @@
 <div>검증 표본<strong>{{ report.check|default(0) }}건</strong></div>
 {% if report.loss is defined %}<div>모델 오차 / 단순 지연율 오차<strong>{{ report.loss }} / {{ report.baseline }}</strong></div>{% endif %}
 </div>
+{% if screen_visible("TRK-010") %}<a class="btn btn-sm" href="/guide/ontology?view=live&amp;period=past&amp;sample={{ sample|int }}">지난 365일 수주 연결 진단 →</a>{% endif %}
 {% if report.reason %}<p class="decision-note"><b>예측 보류</b> · {{ report.reason }}</p>
 {% elif not report.scores %}<p>해당하는 미출하 수주가 없습니다.</p>
 {% else %}

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block head %}<link rel="stylesheet" href="/static/business-map.css?v={{ asset_v }}"><link rel="stylesheet" href="/static/live-map.css?v={{ asset_v }}">{% endblock %}
+{% macro metric(key) %}
+<a class="lm-stat" href="{{ link(filter=key) }}#lm-results" data-stage="{{ key }}"{% if live.selected==key %} aria-current="true"{% endif %}>
+<span>{{ live.labels[key] }}</span><strong>{{ live.counts[key]|num }}<small> 건</small></strong></a>
+{% endmacro %}
+{% block body %}
+<section class="lm">
+<header class="lm-bar"><div><a href="/guide/ontology">← 엘컴화인 업무 연결도</a>
+<h1>수주 흐름과 연결 진단</h1></div>
+<div class="lm-tools"><label><input type="checkbox" data-lm-auto checked> 60초마다 갱신</label>
+<a class="btn" href="{{ link(page=opts.page) }}">지금 갱신</a></div></header>
+<form class="lm-search" method="get" role="search">
+<input type="hidden" name="view" value="live">
+<label>자료<select name="sample"><option value="0">실수주</option><option value="1"{% if opts.sample %} selected{% endif %}>샘플 전용</option></select></label>
+<label>납기 범위<select name="period"><option value="all">전체</option><option value="past"{% if opts.past %} selected{% endif %}>예측 검토 · 지난 365일</option></select></label>
+<label>찾을 대상<select name="kind">{% for k,name in kinds.items() %}<option value="{{ k }}"{% if opts.kind==k %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<label class="lm-grow">검색어<input name="q" maxlength="150" value="{{ opts.q }}" placeholder="번호 또는 이름 일부"></label>
+<button class="btn btn-primary" type="submit">조회</button><a href="?view=live&amp;sample={{ opts.sample|int }}">초기화</a>
+</form>
+<p role="status" data-lm-status></p>
+<div data-lm-body>
+{% if not live %}<p class="lm-alert">현황을 불러오지 못했습니다. 잠시 후 다시 조회하세요.</p>
+{% else %}
+<div class="lm-bar lm-scope"><span><b>{{ '샘플 전용' if opts.sample else '실수주' }}</b> · 취소 수주 제외
+{% if opts.cid %} · 선택 거래처 {{ live.rows[0].customer_name if live.rows else opts.cid }}{% endif %}
+{% if opts.exact %} · 번호 일치{% endif %}{% if opts.past %} · 수주일이 납기 이내인 과거 건{% endif %}</span>
+{% if opts.past %}<span>기한 내 수량 충족 {{ live.counts['all'] - live.counts['risk'] }}건 · 미충족 {{ live.counts['risk'] }}건</span>{% endif %}
+<time>{{ live.stamp.strftime('%Y-%m-%d %H:%M:%S') }} KST 기준</time></div>
+{% if live.capped %}<p class="lm-alert">검색 결과가 많아 납기가 최근인 {{ limit }}건만 집계했습니다. 검색 범위를 좁혀 주세요.</p>{% endif %}
+<nav class="lm-totals" aria-label="수주 요약">{% for k in ['all','late','risk','audit'] %}{{ metric(k) }}{% endfor %}</nav>
+<details class="lm-diagram" open><summary>업무 연결도 · 단계별 점검 신호</summary>
+<div class="bm">{% set j = journey %}{% from "_business_icon.html" import icon %}{% include "_map_canvas.html" %}</div>
+<p>숫자는 조건에 맞는 수주 건수입니다. 클레임·수금처럼 수주별 연결이 없거나 상세 조회 권한이 없는 항목은 업무 설명만 제공합니다.</p>
+</details>
+<section class="lm-panel"><div class="lm-bar"><h2>현재 수주 위치</h2><span>수주마다 마지막으로 확인한 단계 한 곳에 표시</span></div>
+<nav class="lm-flow" aria-label="수주 단계">{% for key in live.stages %}{{ metric(key) }}{% endfor %}</nav>
+<div class="lm-chips">{% for k,v in live.extra.items() %}<a href="{{ link(filter=k) }}#lm-results"{% if live.selected==k %} aria-current="true"{% endif %}>{{ v }} <b>{{ live.counts[k] }}</b></a>{% endfor %}</div>
+</section>
+<section class="lm-panel">
+<div class="lm-bar"><h2>연결 점검</h2><span>한 수주에 여러 신호가 있을 수 있습니다.</span></div>
+<nav class="lm-chips" aria-label="점검 유형">{% for k,rule in live.rules.items() %}
+<a href="{{ link(filter=k) }}#lm-results" class="{{ 'has-count' if live.counts[k] }}" title="{{ rule[1] }}"{% if live.selected==k %} aria-current="true"{% endif %}>{{ rule[0] }} <b>{{ live.counts[k] }}</b></a>
+{% endfor %}</nav>
+<details><summary>집계 기준과 해석</summary>
+<p>납기 경과 잔량은 납기가 지난 뒤 현재 순출하가 부족한 수주입니다. 납기 내 미충족은 납기일 종료 시점까지 전량 출하되지 않은 수주로, 이후 출하와 반품은 당시 실적에 반영하지 않습니다.</p>
+<p>순출하는 확정 출하와 부호가 있는 반품·정정의 합입니다. 출하 지시의 수주를 우선하고, 없으면 제품 LOT의 작업지시를 따릅니다. 여러 수주에 걸친 출하의 LOT 미지정 정정은 귀속이 불분명해 제외합니다.</p>
+<p>지시 전과 생산 대기는 기록상 단계입니다. 이관 누락, 분할 생산, 부분 입고, 대체 출하일 수 있으므로 원기록을 확인하세요. 수량 충족은 고객 인수나 수금 완료를 의미하지 않습니다. 샘플은 지정 코드와 예시 명칭으로 구분합니다.</p>
+</details></section>
+<section class="lm-panel" id="lm-results">
+<div class="lm-bar"><h2>{{ live.labels[live.selected] }} · {{ live.total }}건</h2>
+{% if live.selected!='all' %}<a href="{{ link(filter='all') }}#lm-results">필터 해제</a>{% endif %}</div>
+{% if live.selected in live.rules %}<p>{{ live.rules[live.selected][1] }}</p>{% endif %}
+{% for r in live.rows %}
+<details class="lm-order" data-order="{{ r.id }}"{% if live.total==1 %} open{% endif %}>
+<summary><span><b>{{ r.request_no }}</b><small>{{ r.customer_name }} · {{ r.item_name }}</small></span>
+<span class="{{ 'lm-late' if r.late }}">납기 {{ r.due_date }}<small>{{ '기한 경과' if r.late else live.stages[r.stage] }}</small></span>
+<span>순출하 {{ r.net|num }} / {{ r.qty|num }}<small>{{ '초과' if r.remaining<0 else '잔량' }} {{ r.remaining|abs|num }}</small></span>
+<span>{{ live.stages[r.stage] }}{% if r.issues %}<small class="lm-late">점검 {{ r.issues|length }}건</small>{% endif %}</span></summary>
+<div class="lm-detail">
+<nav class="lm-chips" aria-label="연결 대상">
+<a href="{{ link(kind='request',q=r.request_no,exact=1) }}">이 수주만</a>
+{% if 'customer' in kinds %}<a href="{{ link(kind='customer',cid=r.customer_id) }}">같은 거래처 수주</a>
+<a href="{{ nav.path_of('TRK-030') }}?customer={{ r.customer_id }}">거래처 종합 ↗</a>{% endif %}
+<a href="{{ nav.path_of('TRK-010') }}?request={{ r.request_no|urlencode }}">주문 진행 ↗</a>
+</nav>
+<p>수주일 {{ r.request_date }} · 등록일 {{ r.registered }} · {{ r.status }}{% if r.days<0 %} · 납기 내 순출하 {{ r.ontime|num }}{% endif %}</p>
+{% for key in r.issues %}<p class="lm-signal"><b>{{ live.rules[key][0] }}</b>　{{ live.rules[key][1] }}</p>{% endfor %}
+{% for w in r.links or [] %}
+<div class="lm-job"><a href="{{ link(kind='work',q=w.no,exact=1) }}"><b>{{ w.no }}</b></a>　지시 {{ w.qty|num }} · 양품 {{ w.good|num if w.good is not none else '기록 없음' }} · 입고 {{ w.received|num if w.received is not none else '기록 없음' }}
+{% for k,label,lots,sid,field in [('material','원자재 LOT',w.materials,'LOT-010','lot_no'),('product','제품 LOT',w.products,'LOT-020','product_lot_no')] if k in kinds %}
+<div class="lm-lots"><span>{{ label }}</span>{% for lot in lots or [] %}<span><a href="{{ link(kind=k,q=lot,exact=1) }}">{{ lot }}</a> · <a href="{{ nav.path_of(sid) }}?{{ field }}={{ lot|urlencode }}">추적 ↗</a></span>{% else %}연결 없음{% endfor %}</div>
+{% endfor %}</div>
+{% else %}<p>연결된 유효 작업지시가 없습니다.</p>{% endfor %}
+{% if 'shipment' in kinds %}<div class="lm-lots">출하번호 {% for no in r.shipments or [] %}<a href="{{ link(kind='shipment',q=no,exact=1) }}">{{ no }}</a>{% else %}연결 없음{% endfor %}</div>{% endif %}
+</div></details>
+{% else %}<p>조건에 맞는 수주가 없습니다. 자료 구분과 검색 범위를 확인하세요. <a href="{{ link(sample=0 if opts.sample else 1,filter='all') }}">{{ '실수주' if opts.sample else '샘플' }}에서 다시 찾기</a></p>{% endfor %}
+{% if live.pages>1 %}<nav class="lm-pages">{% if live.page>1 %}<a href="{{ link(page=live.page-1) }}#lm-results">← 이전</a>{% endif %}
+{{ live.page }} / {{ live.pages }}{% if live.page<live.pages %}<a href="{{ link(page=live.page+1) }}#lm-results">다음 →</a>{% endif %}</nav>{% endif %}
+</section>
+{% endif %}
+</div>
+</section>
+{% endblock %}

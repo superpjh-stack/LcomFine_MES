@@ -1,0 +1,72 @@
+.lm {min-width:0;container-type:inline-size;line-height:1.5;overflow-wrap:anywhere}
+.lm h1,.lm h2,.lm p {margin:0}
+.lm h1 {font-size:clamp(22px,2.5cqw,30px);letter-spacing:-.05em}
+.lm h2 {font-size:18px;letter-spacing:-.03em}
+.lm-bar,.lm-tools,.lm-search,.lm-lots,.lm-chips,.lm-pages {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lm-bar {justify-content:space-between}
+.lm-tools,.lm-scope,.lm-bar>span,.lm small,.lm-panel>details:not(.lm-order) {color:var(--muted);font-size:14px}
+.lm-tools label {display:flex;gap:6px;align-items:center}
+.lm-tools input[type=checkbox] {margin:0;width:16px;height:16px;min-height:0}
+.lm-search,.lm-panel {background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+.lm-search {align-items:end}
+.lm-search label {display:grid;gap:5px;font-size:14px;min-width:0}
+.lm-search :is(input,select) {width:100%;min-width:0;height:38px}
+.lm-search .btn,.lm-search>a {min-height:38px;display:flex;align-items:center}
+.lm-grow {flex:1 1 160px}
+.lm-totals,.lm-flow {display:grid;gap:12px;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
+.lm-flow {grid-template-columns:repeat(6,minmax(0,1fr));gap:20px}
+.lm-stat {position:relative;display:grid;padding:12px 15px;background:var(--surface);border:1px solid var(--line);border-radius:12px;color:var(--ink);text-decoration:none}
+.lm-stat strong {font-size:24px;font-variant-numeric:tabular-nums}
+.lm-stat span {font-weight:600;font-size:15px}
+.lm-flow .lm-stat {padding:10px;background:var(--bg)}
+.lm-flow .lm-stat:not(:last-child):after {content:'→';position:absolute;right:-19px;top:33%;color:var(--muted)}
+.lm-stat[data-stage=late] strong,.lm .lm-late {color:var(--bad);font-weight:700}
+.lm-stat[data-stage=done] strong {color:var(--ok)}
+.lm-stat[data-stage=audit] strong {color:var(--warn)}
+.lm .lm-stat:hover,.lm .lm-stat[aria-current],.lm-chips a[aria-current] {border-color:var(--brand);background:var(--brand-soft);box-shadow:0 0 0 1px var(--brand);color:var(--ink);text-decoration:none}
+.lm-chips {gap:8px;margin-top:12px}
+.lm-chips:empty {display:none}
+.lm-chips a {border:1px solid var(--line);border-radius:9px;padding:6px 10px;font-size:14px;color:var(--ink)}
+.lm-chips b {margin-left:5px}
+.lm-chips .has-count b {color:var(--brand)}
+.lm-panel p,.lm-panel details {margin-top:10px}
+.lm summary {cursor:pointer}
+.lm-order {border-top:1px solid var(--line)}
+.lm-order summary {display:grid;align-items:center;grid-template-columns:2fr 1.2fr 1.3fr 1fr 16px;gap:12px;padding:12px 8px}
+.lm-order summary:after {content:'＋';color:var(--brand);font-weight:bold}
+.lm-order[open] summary:after {content:'−'}
+.lm-order small {display:block;margin-top:3px}
+.lm-order summary:hover,.lm-order[open] summary {background:var(--hover)}
+.lm-detail {padding:0 12px 14px}
+.lm-signal,.lm-alert,.lm-job {padding:10px 14px;border-radius:8px}
+.lm-signal,.lm-alert {background:var(--warn-soft);color:var(--warn)}
+.lm-job {background:var(--bg);margin:10px 0}
+.lm-lots {margin:8px 0;font-size:14px}
+.lm-pages {justify-content:center;margin-top:12px}
+#lm-results {scroll-margin-top:120px}
+@container (max-width:880px) {
+ .lm-flow {grid-template-columns:repeat(3,minmax(0,1fr))}
+ .lm-flow .lm-stat:nth-child(3):after {display:none}
+ .lm-order summary {grid-template-columns:1.4fr 1fr 18px}
+ .lm-order summary:after {grid-column:3;grid-row:1/3}
+ .lm-search {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:580px) {
+ .lm-totals,.lm-flow {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .lm-flow .lm-stat:after {display:none}
+ .lm-stat,.lm-panel,.lm-search {padding:10px}
+ .lm-search label:nth-of-type(3),.lm-search label:nth-of-type(4) {grid-column:1/-1}
+ .lm-order summary {font-size:14px;gap:6px}
+ .lm-detail {padding:0 0 10px}
+}
+
+.lm-diagram {margin:16px 0}
+.lm-diagram summary {font-size:17px;font-weight:700;margin-bottom:10px}
+.lm-diagram p {font-size:14px;color:var(--muted);margin-top:8px}
+.lm-diagram .bm-node small {display:block;font-size:clamp(11px,1.15cqw,14px)}
+.lm-diagram .bm-node small strong {font-size:1.14em}
+.lm-diagram .bm-node[aria-current] {background:var(--brand);color:var(--brand-ink)}
+@container (max-width:500px) {
+ .lm-diagram .bm-node {height:94px}
+ .lm-diagram .bm-node small {padding:0 3px}
+}

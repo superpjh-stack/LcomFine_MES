@@ -5,6 +5,7 @@
 {% block body %}
 <div class="incoming forward-trace backward-trace">
 {{ ui.screen_head(screen.name) }}
+{% if screen_visible("TRK-010") and r and (f.product_lot_no or screen_visible("SHP-030")) %}<a class="btn btn-sm" href="/guide/ontology?view=live&amp;kind={{ "product" if f.product_lot_no else "shipment" }}&amp;q={{ (f.product_lot_no or f.shipment_no)|urlencode }}&amp;exact=1">관련 수주 · 연결 진단 →</a>{% endif %}
 <section class="panel">
   <h2>출하 또는 제품 LOT에서 원자재 찾기</h2>
   <p class="muted" id="backward-help">출하 번호와 제품 LOT 번호 중 하나만 입력하세요. 출하 번호는 직접 입력합니다.</p>

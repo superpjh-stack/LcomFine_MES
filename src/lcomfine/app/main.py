@@ -101,7 +101,9 @@ def create_app() -> FastAPI:
                 profiling.monitor.record(request, start, 500)
                 raise
             profiling.monitor.record(request, start, response.status_code)
-            if request.url.path != "/internal/page-ready":
+            map_refresh = (request.url.path == ontology.PATH and request.method == "GET"
+                           and request.headers.get("x-requested-with") == "map-refresh")
+            if request.url.path != "/internal/page-ready" and not map_refresh:
                 auth.touch_session(request)
         for k, v in http.SECURITY_HEADERS.items():
             response.headers.setdefault(k, v)
@@ -242,6 +244,13 @@ def create_app() -> FastAPI:
                         user: rbac.User = Depends(rbac.require_login)) -> HTMLResponse:
         """참고 화면 — 업무 온톨로지 지식그래프 (D-539 · 업무별 유스케이스 옆). 부서 → 화면 → 업무 객체 · 다음 화면 · 객체 관계.
         정본 화면이 아니다(/guide/usecases 와 같다). 읽기만 한다. 모르는 부서 · 객체 값은 무시하고 기본으로 그린다."""
+        if request.query_params.get("view") == "live":
+            from . import live_map
+            response = render(request, "live_map.html",
+                              {"page_title": "실시간 업무 현황", "top_current": "ontology",
+                               **live_map.context(request, user)})
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
         from . import business_map
         journey = business_map.explore(user, request.query_params.get("journey"), request.query_params.get("step"))
         return render(request, "guide_ontology.html",

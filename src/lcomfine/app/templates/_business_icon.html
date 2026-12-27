@@ -1,0 +1,17 @@
+{% macro icon(key) %}
+<svg class="bm-icon" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{% if key == 'sale' %}<path d="M12 6H6v26h23V6h-6M13 4h10v5H13zM11 15h13M11 20h7M11 25h4M20 25l3 3 8-9"/>
+{% elif key == 'design' %}<path d="M16 5H5v26h26V19M13 23l2-7L27 4l5 5-12 12zM24 7l5 5M15 16l5 5"/><circle cx="10" cy="11" r="2"/>
+{% elif key == 'plate' %}<path d="M3 12l15-8 15 8-15 8zM3 18l15 8 15-8M3 24l15 8 15-8M14 12h8"/>
+{% elif key == 'order' %}<rect x="4" y="7" width="28" height="24" rx="3"/><path d="M4 14h28M11 4v6M25 4v6M10 20h7M16 25h10"/>
+{% elif key == 'material' %}<ellipse cx="12" cy="19" rx="9" ry="12"/><ellipse cx="12" cy="19" rx="3" ry="5"/><path d="M12 7h12c12 0 12 24 0 24H12M21 18h12"/>
+{% elif key == 'issue' %}<path d="M3 15l11-6 11 6-11 6zM3 15v12l11 6 11-6v-7M14 21v12M19 6h13m-5-4 5 4-5 4"/>
+{% elif key == 'make' %}<path d="M9 14V4h18v10M9 26H3V14h30v12h-6M9 21h18v11H9zM14 25h8M14 28h5M7 18h1"/><circle cx="16" cy="9" r="1.4"/><circle cx="22" cy="9" r="1.4"/>
+{% elif key == 'check' %}<circle cx="15" cy="15" r="11"/><path d="M23 23l9 9M10 15l4 4 7-8"/>
+{% elif key == 'ship' %}<path d="M5 26H3V8h18v18h-8M21 14h7l5 7v5h-3M21 21h12M21 26h2"/><circle cx="9" cy="27" r="3.5"/><circle cx="26" cy="27" r="3.5"/>
+{% elif key == 'cash' %}<path d="M5 4h26v28l-5-3-4 3-4-3-4 3-4-3-5 3zM10 15h16M11 10l4 12 3-9 3 9 4-12"/>
+{% elif key == 'claim' %}<path d="M4 6h28v20H15l-8 6v-6H4zM18 11v6M18 21h.1"/>
+{% elif key == 'trace' %}<circle cx="18" cy="7" r="4"/><circle cx="8" cy="27" r="4"/><circle cx="28" cy="27" r="4"/><path d="M18 11v6M8 23v-6h20v6"/>
+{% else %}<path d="M5 5v26h27M11 25v-6M19 25V15M27 25V10M10 13l7-5 4 1 7-6"/>
+{% endif %}</svg>
+{% endmacro %}
