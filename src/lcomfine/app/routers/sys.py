@@ -367,6 +367,13 @@ def logs(request: Request, tab: str | None = None, login: str | None = None, log
     기간(`date_from` · `date_to`) · 사용자(`login`) 는 모든 탭에 같은 방식. `log_type` 은 탭마다 구분 열 하나
     (접속 구분 · 기능 ID · 회차 상태 · 성공/실패). 머리 수치는 **같은 필터**로 센다.
     """
+    if tab == "profile":
+        from .. import profiling
+        if user.role_code != "ADM":
+            raise http.forbidden("전산 관리자만 조회할 수 있습니다.")
+        report = profiling.monitor.report(1 if request.query_params.get("hours") == "1" else 24,
+                                          request.query_params.get("scope") != "all")
+        return templating.render(request, "sys/profile.html", {"profile": report}, screen_id="SYS-040")
     t = choice(tab or "access", "탭", LOG_TABS)
     params = {"login": like(login), "from": day(date_from, "시작일", required=False),
               "to": day(date_to, "끝일", required=False), "type": s(log_type, "구분"), "limit": LOG_LIMIT}

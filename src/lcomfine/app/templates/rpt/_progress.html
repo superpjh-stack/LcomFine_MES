@@ -6,6 +6,7 @@
     <div><h2 id="home-progress-title">지금 수주는 어디까지 왔나</h2><p>{{ progress.summary.asof | dt }} 기준 · {{ progress.summary.data_status }} · 취소 제외</p></div>
     <span class="home-progress__live" data-progress-live aria-live="polite">자동 갱신 30초</span>
   </header>
+  {% if intel is defined %}{% include "_insights.html" %}{% endif %}
   <div class="progress-overview">
     <article class="progress-card" data-progress-donut>
       <h3>상태 구성</h3>

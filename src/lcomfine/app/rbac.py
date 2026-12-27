@@ -255,10 +255,12 @@ def require_fn(function_id: str):
         @router.post("/bas/items")
         def create_item(request: Request, user=rbac.require_fn("F-BAS-011")): ...
     """
-    contracts.function(function_id)   # 없는 기능 ID 는 import 시점에 실패
+    fn = contracts.function(function_id)   # 없는 기능 ID 는 import 시점에 실패
 
     def _dep(request: Request) -> User:
         user = require_login(request)
+        request.state.metric_function = function_id
+        request.state.metric_screen = fn.screen_id
         if not can_do(user, function_id):
             raise http.forbidden(FN_DENIED, function_id=function_id)
         return user

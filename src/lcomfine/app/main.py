@@ -62,6 +62,18 @@ def create_app() -> FastAPI:
 
     # Starlette 는 나중에 add_middleware 한 것이 바깥이다. 이 미들웨어는 request.session 을 읽으므로
     # SessionMiddleware 보다 **먼저** 등록해 안쪽에서 돌게 한다.
+    from . import profiling
+    from time import monotonic
+    from starlette.responses import Response
+
+    @app.post("/internal/page-ready", include_in_schema=False)
+    async def page_ready(request: Request):
+        ms = request.headers.get("x-ready-ms", "")
+        if profiling.ENABLED and ms.isascii() and ms.isdigit() and len(ms) <= 6:
+            profiling.monitor.ready(request.headers.get("x-page-ticket", ""), int(ms),
+                                    "좁은 화면" if request.headers.get("x-narrow") == "1" else "일반 화면")
+        return Response(status_code=204)
+
     def valid_source(request: Request) -> bool:
         # 프록시는 외부 Host(포트 포함)를 보존한다. 운영 브라우저는 HTTPS만 허용한다.
         if request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}:
@@ -75,6 +87,7 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def session_middleware(request: Request, call_next):
+        start = monotonic()
         if request.method not in {"GET", "HEAD", "OPTIONS"} and not valid_source(request):
             response = JSONResponse({"code": "csrf", "message": "요청 출처를 확인할 수 없습니다."}, status_code=403)
         elif request.url.path.startswith("/static/"):
@@ -82,8 +95,14 @@ def create_app() -> FastAPI:
         else:
             if auth.session_expired(request):
                 request.session.clear()
-            response = await call_next(request)
-            auth.touch_session(request)
+            try:
+                response = await call_next(request)
+            except Exception:
+                profiling.monitor.record(request, start, 500)
+                raise
+            profiling.monitor.record(request, start, response.status_code)
+            if request.url.path != "/internal/page-ready":
+                auth.touch_session(request)
         for k, v in http.SECURITY_HEADERS.items():
             response.headers.setdefault(k, v)
         if s.env == "prod":
@@ -264,11 +283,13 @@ def create_app() -> FastAPI:
 
     def _back_with_flash(request: Request, message: str, fields: list[dict]):
         """브라우저 폼 POST 의 422 — 입력하던 화면으로 303 돌아가 알림으로 보인다. POP 은 다음 스캔을 막지 않는다."""
+        request.state.metric_status = 422
         http.flash(request, "입력값을 확인해 주세요", message, fields=fields, kind="warn")
         return RedirectResponse(request.headers.get("referer") or _screen_to_return(request), status_code=303)
 
     def _invalid_input(request: Request, message: str, fields: list[dict]):
         """422 응답의 세 모양 — 폼 POST 는 303 + 알림, 브라우저 GET 은 오류 화면, 그 밖은 JSON (api-contract.md §2)."""
+        request.state.metric_status = 422
         if http.wants_html(request) and request.method == "POST":
             return _back_with_flash(request, message, fields)
         if http.wants_html(request):
@@ -278,6 +299,7 @@ def create_app() -> FastAPI:
     @app.exception_handler(StarletteHTTPException)   # 라우터 미매치 404 도 계약대로
     @app.exception_handler(HTTPException)
     async def on_http_error(request: Request, exc: HTTPException):
+        request.state.metric_status = exc.status_code
         detail = exc.detail if isinstance(exc.detail, dict) else {}
         code = detail.get("code") or http.code_for_status(exc.status_code)
         message = detail.get("message") or http.status_message(exc.status_code)

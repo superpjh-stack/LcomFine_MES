@@ -10,7 +10,7 @@ import pytest
 
 from lcomfine.db import conn, roles
 
-KEY = {"sys_access_log": "logged_at"}   # 갱신 시도에 쓸 열 (log_id 는 GENERATED ALWAYS)
+KEY = {"sys_access_log": "logged_at", "material_receipt_close": "month_start"}   # 갱신 시도에 쓸 열 (log_id 는 GENERATED ALWAYS)
 ROLE = "lcomfine_app_t" + secrets.token_hex(3)
 
 

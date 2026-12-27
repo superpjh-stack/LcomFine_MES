@@ -1953,3 +1953,17 @@
   });
   });
 })();
+
+// 최초 전경 렌더링만 집계한다. 업무 데이터와 세션 쿠키는 전송하지 않는다.
+document.addEventListener("DOMContentLoaded", () => {
+  const ticket = document.body.dataset.pageTicket;
+  if (!ticket || document.hidden) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (document.hidden) return;
+    fetch("/internal/page-ready", {
+      method: "POST", credentials: "omit", referrerPolicy: "origin",
+      headers: {"X-Page-Ticket": ticket, "X-Ready-Ms": String(Math.round(performance.now())),
+                "X-Narrow": innerWidth < 768 ? "1" : "0"}
+    }).catch(() => {});
+  }));
+});

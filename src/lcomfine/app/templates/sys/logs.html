@@ -9,6 +9,7 @@
 {{ ui.screen_head(screen.name, sub="최근 " ~ limit ~ "행") }}
 <nav class="search" aria-label="로그 탭">
   {% for k, label in TABS %}<a class="btn{% if tab == k %} btn-primary{% endif %}" href="{{ request.url.remove_query_params('log_type').include_query_params(tab=k) }}"{% if tab == k %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  {% if user.role_code == "ADM" %}<a class="btn" href="?tab=profile">화면 성능</a>{% endif %}
 </nav>
 <section class="panel"><h2>로그 조회 조건</h2><p class="muted">사용자와 기간으로 기록을 찾으세요. 탭을 바꿔도 사용자·기간은 유지되며 탭별 구분 조건은 초기화됩니다.</p>
 <form class="filters" method="get" role="search" aria-label="조회 조건">

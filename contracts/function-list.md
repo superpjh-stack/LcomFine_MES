@@ -172,7 +172,7 @@
 | F-MGT-022 | MGT | MGT-020 | 경보기준 수정 | 수정 | management_threshold | 전략부 · 전산 관리자 | `POST /mgt/thresholds/{id}` | 아키텍트 | 지표별 주의·위험 기준 · 변경 전후 값을 감사 로그에 남긴다 · 없는 ID 404 |
 | F-MGT-023 | MGT | MGT-020 | 경보기준 중지 | 삭제 | management_threshold | 전략부 · 전산 관리자 | `POST /mgt/thresholds/{id}/delete` | 아키텍트 | 기준을 삭제하지 않고 중지한다 · 없는 ID 404 |
 | F-MGT-024 | MGT | MGT-020 | 경보기준 조회 | 조회 | - | R 이상 | `GET /mgt/thresholds` | 아키텍트 | 지표별 주의·위험 기준과 적용 기간·범위를 읽는다 |
-| F-MGT-031 | MGT | MGT-030 | 조치 배정 | 등록 | management_action | 영업부 · 생산부 · 출하실 · 디자인·개발실 · 회계부 · 전략부 · 경영진 · 전산 관리자 | `POST /mgt/issues/{id}/actions` | 아키텍트 | 위험 근거 · 담당 부서·담당자·기한·상태 · 담당 범위 밖 배정은 403 · 없는 위험 404 |
+| F-MGT-031 | MGT | MGT-030 | 조치 배정 | 등록 | management_action, management_issue | 영업부 · 생산부 · 출하실 · 디자인·개발실 · 회계부 · 전략부 · 경영진 · 전산 관리자 | `POST /mgt/issues/{id}/actions` | 아키텍트 | 위험 근거 · 담당 부서·담당자·기한·상태 · 납기 추천은 id=due:화면:수주ID로 근거 재검증 후 위험과 조치를 함께 등록 · 담당 범위 밖 배정은 403 · 없는 위험 404 |
 | F-MGT-032 | MGT | MGT-030 | 조치 상태 변경 | 수정 | management_action | 영업부 · 생산부 · 출하실 · 디자인·개발실 · 회계부 · 전략부 · 경영진 · 전산 관리자 | `POST /mgt/issues/actions/{id}` | 아키텍트 | 담당 부서는 자기 조치만 변경한다 · 완료자·완료시각과 감사 로그를 남긴다 · 범위 밖 403 |
 | F-MGT-033 | MGT | MGT-030 | 위험 강제 종료 | 삭제 | management_issue | 영업부 · 생산부 · 출하실 · 디자인·개발실 · 회계부 · 전략부 · 경영진 · 전산 관리자 | `POST /mgt/issues/{id}/delete` | 아키텍트 | 위험을 삭제하지 않고 해결 상태로 바꾼다 · 강제 종료 사유 필수 · 없는 ID 404 |
 | F-MGT-034 | MGT | MGT-030 | 위험·조치 조회 | 조회 | - | R 이상 | `GET /mgt/issues` | 아키텍트 | 위험 근거 · 담당 부서·담당자·기한·상태 · 담당 부서는 자기 부서 조치, 경영 권한은 전사를 읽는다 |

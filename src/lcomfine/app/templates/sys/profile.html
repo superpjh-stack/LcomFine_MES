@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>화면 성능</h2>
+<nav class="search">
+<a class="btn" href="{{ screen.path }}">로그로 돌아가기</a>
+{% for h in [1,24] %}<a class="btn {{ 'btn-primary' if profile.hours == h }}" href="{{ request.url.include_query_params(hours=h) }}">최근 {{ h }}시간</a>{% endfor %}
+{% for key,label in [('pilot','시범 5개'),('all','전체 화면')] %}<a class="btn {{ 'btn-primary' if profile.pilot == (key=='pilot') }}" href="{{ request.url.include_query_params(scope=key) }}">{{ label }}</a>{% endfor %}
+</nav>
+<p>{{ '수집 중' if profile.enabled else '수집 중지' }} · 현재 서버 시작 후 {{ profile.minutes }}분 · 최대 24시간, 최근 5만 건{% if profile.capped %} (한도 도달){% endif %} · 재시작 시 초기화</p>
+<div class="profile-wrap"><table>
+<thead><tr>{% for title in ['화면','방문','정상 조회','자동 갱신','서버 p95','표시 p75','좁은 화면 p75','저장 실패 / 시도','전체 오류','경보 및 오류 원인'] %}<th>{{ title }}</th>{% endfor %}</tr></thead>
+<tbody>{% for r in profile.rows %}
+<tr><th>{{ r.screen.screen_id }} · {{ r.screen.name }}</th>
+<td>{{ r.views }}</td><td>{{ r.gets }}</td><td>{{ r.auto }}</td>
+{% for v in [r.p95,r.p75,r.narrow] %}<td>{{ (v|string ~ ' ms') if v is not none else '—' }}</td>{% endfor %}
+<td>{{ r.failed }} / {{ r.saves }}{% if r.saves %} ({{ (100*r.failed/r.saves)|round(1) }}%){% endif %}</td><td>{{ r.errors }}</td>
+<td><strong>{{ r.alarms|join(' · ') }}</strong>{% for fn,cause in r.causes %}<div>{{ fn }} · {{ cause }}</div>{% endfor %}</td></tr>
+{% endfor %}</tbody></table></div>
+<p>방문은 전경에서 표시를 보고한 횟수입니다. 표시는 문서 로딩 후 두 번째 프레임까지, 서버는 응답 시작까지 측정합니다. 좁은 화면은 768px 미만입니다.</p>
+<p>최근 15분과 직전 15분에 각각 30건 이상이고 두 구간 모두 정상 조회 p95가 2초 또는 저장 실패율이 5%를 넘으면 해당 경보를 표시합니다. 자동 갱신은 제외합니다.</p>
+{% endblock %}

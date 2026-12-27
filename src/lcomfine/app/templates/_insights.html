@@ -1,0 +1,22 @@
+<section class="due-panel" aria-label="납기 우선 확인">
+  <div><strong>납기 우선 확인{% if intel.sample %} · 샘플 전용{% endif %}</strong>
+    <span>목록 필터와 별개 · 지연 및 3일 이내 · 납기순 최대 3건</span>
+    <a href="{{ request.url.remove_query_params('insight_mode') if intel.sample else request.url.include_query_params(insight_mode='sample') }}">{{ '실수주 보기' if intel.sample else '샘플 보기' }}</a>
+  </div>
+  {% for r in intel.rows %}
+  <div>
+    <strong class="{{ 'late' if r.days < 0 }}">{{ (-r.days|string ~ '일 지연') if r.days < 0 else ('오늘' if not r.days else 'D-' ~ r.days) }}</strong>
+    <span>{{ r.request_no }} · 순출하 잔량 {{ r.remaining|float }}</span>
+    <a href="{{ nav.path_of(r.sid) }}?{{ r.query }}{% if intel.sample %}&amp;insight_mode=sample{% endif %}">{{ r.reason }} · {{ r.ref }} →</a>
+    {% if r.registered and r.assign %}<a href="/mgt/issues">등록된 조치 확인</a>
+    {% elif r.assign %}
+    <form method="post" action="/mgt/issues/due:{{ r.sid }}:{{ r.id }}/actions">
+      <input type="hidden" name="action_text" value="{{ r.proof }}">
+      <button class="btn" type="submit" data-confirm="{{ r.request_no }} · {{ r.reason }} 확인을 {{ r.department }}에 배정할까요?">{{ r.department }} 조치 등록 · 기한 {{ r.action_due }}</button>
+    </form>
+    {% endif %}
+  </div>
+  {% else %}
+  <small>{{ '추천 조회 지연 · 기존 업무는 계속할 수 있습니다.' if intel.unavailable|default(false) else '조회 가능한 단계에 추천이 없습니다.' }}</small>
+  {% endfor %}
+</section>

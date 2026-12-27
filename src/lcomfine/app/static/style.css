@@ -3053,3 +3053,17 @@ form[data-saving] button[type=submit] { cursor:progress; opacity:.65; }
 
 a.quick__btn { text-decoration:none }
 a.quick__btn[aria-current=true] { border-color:currentColor; box-shadow:inset 0 0 0 1px currentColor }
+
+.due-panel { margin: 10px 0; padding: 8px 15px; border: 1px solid var(--line); border-left: 4px solid var(--warn); background: var(--surface); border-radius: 8px; color: var(--ink); }
+.due-panel > div { display:flex; align-items:center; gap:6px 16px; flex-wrap:wrap; padding:5px 0; }
+.due-panel > div + div { border-top:1px solid var(--line); }
+.due-panel form, .due-panel > div:first-child a { margin-left:auto; }
+.due-panel a { color:var(--brand); text-decoration:underline; text-underline-offset:3px; }
+.due-panel .late,.profile-wrap strong { color:var(--bad); }
+.profile-wrap { overflow:auto; max-height:65vh; }
+.profile-wrap table { width:100%; white-space:nowrap; border-collapse:collapse; }
+.profile-wrap :is(th,td) { text-align:right; padding:10px; border-bottom:1px solid var(--line); }
+.profile-wrap th:first-child { text-align:left; }
+.profile-wrap thead { position:sticky; top:0; background:var(--hover); color:var(--ink); }
+
+.due-panel :is(span,a,strong) { overflow-wrap:anywhere; min-width:0; }

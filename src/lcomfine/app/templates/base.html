@@ -15,7 +15,7 @@
 <script src="/static/app.js?v={{ asset_v }}"></script>
 {% block head %}{% endblock %}
 </head>
-<body data-grid-page-size="{{ grid_page_size }}" data-ui-user="{{ user.id if user else '' }}">
+<body {% if page_ticket is defined %}data-page-ticket="{{ page_ticket }}" {% endif %}data-grid-page-size="{{ grid_page_size }}" data-ui-user="{{ user.id if user else '' }}">
 <a class="skip" href="#main">본문으로 건너뛰기</a>
 <header class="hdr">
   <div class="hdr__identity">
@@ -118,6 +118,7 @@
       <div class="work-guide__tools"></div>
     </section>
     {% endif %}
+    {% if intel is defined and screen_id != 'RPT-070' %}{% include "_insights.html" %}{% endif %}
     {% block body %}
     <section class="panel">
       <form class="search" method="get" id="screen-search" role="search">

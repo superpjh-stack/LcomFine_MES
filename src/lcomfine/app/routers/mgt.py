@@ -227,6 +227,7 @@ def issue_list(request: Request, user: rbac.User=rbac.require_screen("MGT-030"))
     where = "" if not args else "where i.owner_role=%s or exists(select 1 from management_action a where a.issue_id=i.id and a.owner_role=%s)"
     rows=conn.q(f"""select i.*,m.metric_name from management_issue i left join management_metric m using(metric_key)
                    {where} order by case i.status when '신규' then 1 when '진행' then 2 else 3 end,i.last_seen_at desc""",args)
+    rows = [r for r in rows if not r["issue_key"].startswith("due:") or rbac.can(user, r["source_screen"])]
     ids=[r["id"] for r in rows]
     actions=conn.q("select a.*,u.user_name from management_action a left join sys_user u on u.user_id=a.owner_user_id where a.issue_id=any(%s) order by a.due_date,a.id",(ids or [0],))
     by_issue={i:[] for i in ids}
@@ -261,13 +262,19 @@ def _can_assign(user, owner_role):
 def action_create(request: Request,id: str,owner_role: str|None=Form(None),owner_user_id: str|None=Form(None),
                   due_date: str|None=Form(None),action_text: str|None=Form(None),
                   user: rbac.User=rbac.require_fn("F-MGT-031")):
-    issue_id=pk(id); role=need(owner_role,"담당 부서"); _can_assign(user,role)
-    due=day(due_date,"기한"); text=need(action_text,"조치 내용")
+    recommended = id.startswith("due:") and id.count(":") == 2
+    if not recommended:
+        issue_id=pk(id); role=need(owner_role,"담당 부서"); _can_assign(user,role)
+        due=day(due_date,"기한"); text=need(action_text,"조치 내용")
     uid=None
     if s(owner_user_id,"담당자"):
         if not str(owner_user_id).isdigit(): raise bad("담당자","목록에서 고른 값이 아닙니다")
         uid=int(owner_user_id)
     with conn.tx() as cur:
+        if recommended:
+            from .. import intelligence
+            issue_id, role, due, text = intelligence.prepare(cur, user, id, action_text)
+            _can_assign(user, role)
         cur.execute("select owner_role from management_issue where id=%s for update", (issue_id,))
         issue = cur.fetchone()
         if issue is None: raise http.not_found()
