@@ -100,7 +100,10 @@ def test_order_create_from_request(p):
         notify.emit(cur, "request_created", link=request_link(rq["request_no"]),
                     dedupe_key=f"request_created:{rq['request_no']}", text=f"{prefix} 의뢰")
     c = client("pr")
-    r = c.post("/wo/orders", data={"request_id": str(rq["id"]), "spec_sheet_id": str(spec), "qty": "10"})
+    from test_product_plan import begin, design, submit, dispose
+    request_plan=begin(it,rq)
+    design(request_plan,"문구 변경",sheet=spec)
+    r=submit(request_plan,"sl","issue",qty=10,purchase="A")
     assert r.status_code == 200, r.text
     no = r.json()["work_order_no"]
     keys.append(f"order_issued:{no}")
@@ -111,7 +114,8 @@ def test_order_create_from_request(p):
     assert n == [{"to_role": "PR", "link": nav.path_of("MAT-020") + f"?wo={no}"}]
     handled = conn.q("select to_role, handled_by from notification where dedupe_key = %s order by to_role",
                      (f"request_created:{rq['request_no']}",))
-    assert handled == [{"to_role": "DS", "handled_by": None}, {"to_role": "PR", "handled_by": "pr"}]
+    dispose(it)
+    assert handled == [{"to_role": "DS", "handled_by": "sl"}, {"to_role": "PR", "handled_by": "sl"}]
     # 다른 제품의 사양 422 · 없는 의뢰 404 · 취소 의뢰 422 · 누락 422 · 권한
     assert c.post("/wo/orders", data={"request_id": str(rq["id"]), "spec_sheet_id": str(other_spec),
                                       "qty": "1"}).status_code == 422
@@ -148,7 +152,7 @@ def test_order_list_and_pick_request(p):
     r = c.get("/wo/orders", params={"q": prefix})
     assert r.status_code == 200 and wo["work_order_no"] in r.text
     r = c.get("/wo/orders", params={"request_no": rq["request_no"]})
-    assert r.status_code == 200 and "지시서 작성 — 의뢰 " + rq["request_no"] in r.text
+    assert r.status_code == 200 and "지시 대상 의뢰 " + rq["request_no"] in r.text
     assert c.get("/wo/orders", params={"request_no": "없는번호"}).status_code == 422
     assert client("sl").get("/wo/orders").status_code == 403
 

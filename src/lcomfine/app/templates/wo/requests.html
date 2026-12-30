@@ -22,6 +22,7 @@
 <form method="post" action="/wo/requests/{{ r.id }}" class="inline">{% for k, v in {"customer_id": r.customer_id, "item_id": r.item_id, "qty": plain(r.qty), "due_date": r.due_date, "note": r.note or "", "status": status}.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<button type="submit" class="btn btn-sm {{ cls }}" data-confirm="{{ confirm }}">{{ label }}</button></form>
 {% endmacro %}
 {% block body %}
+{% if user.role_code in ('PR','DS','SL','ADM') and screen_visible('WO-010') %}<a class="btn btn-primary" href="/wo/plans">제품기획 · 승인 및 발주</a>{% endif %}
 {% if screen_visible("WO-030") or (screen_visible("WO-010") and screen_visible("STD-030")) %}<a class="btn" href="/wo/preflight">작업 준비 · PPM</a>{% endif %}
 {% call ui.screen_head(screen.name) %}
   {% if can_new and not edit and not new and not picking %}<a class="btn btn-primary" href="{{ path }}?edit=new#req-form">＋ 의뢰 등록</a>{% endif %}
@@ -113,7 +114,7 @@
       <td><span class="item-actions req-actions">
         {# 그 의뢰의 다음 할 일만 앞에 — 나머지(수정 · 다시 의뢰 · 취소)는 「더보기」 안에 #}
         {% if r.status == "확인대기" and can_edit and not r.order_count %}{{ change_btn(r, "확정", "확정", "btn-primary", "「" ~ r.item_name ~ "」 의뢰를 확정할까요? 단가와 납기를 확인했는지 봐 주세요.") }}{% endif %}
-        {% if can_order and r.status in ("확인대기", "확정", "지시완료") %}<a class="btn btn-sm{{ ' btn-primary' if r.status == '확정' }}" href="{{ nav.path_of('WO-020') }}?request_no={{ r.request_no | urlencode }}">{{ "추가 지시" if r.order_count else "지시서 작성" }}</a>{% endif %}
+        {% if can_order and r.status in ("확인대기", "확정", "지시완료") %}<a class="btn btn-sm{{ ' btn-primary' if r.status == '확정' }}" href="{{ nav.path_of('WO-020') }}?request_no={{ r.request_no | urlencode }}">지시 대상 조회</a>{% endif %}
         {% if can_ship and r.status in ("확정", "지시완료") and r.shipped_qty < r.qty %}<a class="btn btn-sm{{ ' btn-primary' if r.status == '지시완료' and not can_order }}" href="{{ nav.path_of('SHP-010') }}?request_no={{ r.request_no | urlencode }}#ship-form" aria-label="{{ r.item_name }} 출하 지시">출하 지시</a>{% endif %}
         {% if can_design and r.status != "취소" %}<a class="btn btn-sm btn-primary" href="{{ nav.path_of('STD-040') }}?item={{ r.item_id }}" aria-label="{{ r.item_name }} 시안">시안</a>{% if screen_visible('STD-030') %}<a class="btn btn-sm" href="{{ nav.path_of('STD-030') }}?item={{ r.item_id }}" aria-label="{{ r.item_name }} 판">판</a>{% endif %}{% endif %}
         {% if can_track %}<a class="btn btn-sm" href="{{ nav.path_of('TRK-010') }}?request={{ r.request_no | urlencode }}">진행 보기</a>{% endif %}

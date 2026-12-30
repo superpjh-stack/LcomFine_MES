@@ -6,7 +6,7 @@
 <details open><summary>발주 등록</summary><form method="post" class="filters" action="/std/outsource">
 <label>발주일 <input type="date" name="발주일" required></label>
 <label>유형 <select name="유형">{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select></label>
-{% for k in ['제품코드','업체','발주코드','비고'] %}<label>{{ k }} <input name="{{ k }}" maxlength="160" {{ 'required' if k!='비고' }}></label>{% endfor %}
+{% for k in ['지시번호','제품코드','업체','발주코드','비고'] %}<label>{{ k }} <input name="{{ k }}" value="{{ request.query_params.get(k,'') }}" maxlength="160" {{ 'required' if k!='비고' }}></label>{% endfor %}
 <button class="btn btn-primary">발주 기록</button></form></details>{% endif %}
 <form class="filters" method="get"><label>발주월 <input type="month" name="month" value="{{ month }}"></label>
 <label>업체·제품·코드·유형 <input name="q" value="{{ q }}"></label>
@@ -14,7 +14,7 @@
 <button class="btn">조회</button><a href="/std/outsource">초기화</a></form>
 <h3>조회 결과 {{ orders|length }}건</h3>
 <div style="overflow:auto"><table><thead><tr><th>발주일 · 담당자</th><th>품목</th><th>업체</th><th>유형 · 코드</th><th>비고</th><th>입고일 · 수령인</th></tr></thead><tbody>
-{% for o in orders %}<tr><td>{{ o.ordered_on }} · {{ o.ordered_by }}</td><td>{{ o.item_code }} · {{ o.item_name }}</td><td>{{ o.vendor }}</td><td>{{ o.category }} · {{ o.vendor_code }}</td><td>{{ o.memo or '' }}</td><td>
+{% for o in orders %}<tr><td>{{ o.ordered_on }} · {{ o.ordered_by }}</td><td>{{ o.work_order_no or "기존 발주" }} · {{ o.item_code }} · {{ o.item_name }}</td><td>{{ o.vendor }}</td><td>{{ o.category }} · {{ o.vendor_code }}</td><td>{{ o.memo or '' }}</td><td>
 {% if o.received_on %}{{ o.received_on }} · {{ o.received_by }}{% elif can_write %}<form class="inline" method="post" action="/std/outsource/{{ o.id }}/receive"><input aria-label="입고일" type="date" min="{{ o.ordered_on }}" name="received" required><button class="btn btn-sm">입고 기록</button></form>{% else %}미입고{% endif %}</td></tr>
 {% else %}<tr><td colspan="6">발주 내역이 없습니다.</td></tr>{% endfor %}</tbody></table></div>
 {% endblock %}

@@ -17,8 +17,9 @@ def _key() -> str:
     return f"test:{uuid.uuid4().hex}"
 
 
-def test_events_ten():
+def test_events_thirteen():
     assert notify.EVENTS == {
+        "plan_sales": ("SL",), "plan_design": ("DS",), "plan_production": ("PR",),
         "work_preparation": ("PR", "DS"),
         "request_created": ("PR", "DS"), "order_issued": ("PR",), "material_received": ("PR",),
         "product_received": ("PR",), "judged": ("SH", "SL"), "shipment_ordered": ("SH",),

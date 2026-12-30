@@ -33,19 +33,19 @@ def test_pick_request_and_prefill(p):
     link = f"?request_no={rq['request_no']}#order-form"
     assert link in c.get(URL, params={"edit": "new", "pq": rq["request_no"]}).text
     page = c.get(URL, params={"request_no": rq["request_no"]}).text
-    assert _field(page, "qty") == "10"
+    assert "남은 수량 10" in page and "/wo/plans" in page
     make_order(p, request_id=rq["id"], item_id=it["id"], qty=4, equipment_code=eq)
     conn.x("update production_request set status = '지시완료' where id = %s", (rq["id"],))
     page = c.get(URL, params={"request_no": rq["request_no"]}).text                   # 추가 지시
-    assert _field(page, "qty") == "6" and "남은 수량 6" in page and f'<option value="{eq}" selected>' in page
+    assert "남은 수량 6" in page and f"이전 설비 {eq}" in page
     assert link in c.get(URL, params={"edit": "new", "pq": rq["request_no"]}).text
     assert link not in c.get(URL, params={"edit": "new"}).text                        # 기다리는 의뢰가 아니다
-    r = c.post(URL, data={"request_id": str(rq["id"]), "qty": "6"}, follow_redirects=False,
-               headers={"accept": "text/html", "referer": f"http://testserver{URL}?request_no={rq['request_no']}"})
-    no = conn.q1("select work_order_no from work_order where request_id = %s order by id desc limit 1", (rq["id"],))["work_order_no"]
-    assert r.status_code == 303 and r.headers["location"] == f"{URL}?q={no}"          # 작성 폼이 다시 열리지 않는다
-    page = c.get(URL, params={"request_no": rq["request_no"]}).text
-    assert _field(page, "qty") == "" and "의뢰 수량을 모두 지시했습니다" in page
+    from test_product_plan import begin,design,submit,dispose
+    ident=begin(it,rq)
+    design(ident,"표기사항 변경")
+    submit(ident,"sl","issue",qty=6,purchase="B")
+    assert "남은 수량 0" in c.get(URL,params={"request_no":rq["request_no"]}).text
+    dispose(it)
     conn.x("update production_request set status = '취소' where id = %s", (rq["id"],))
     page = c.get(URL, params={"request_no": rq["request_no"]}).text
     assert "지시서를 만들 수 없습니다" in page and 'name="request_id"' not in page

@@ -85,6 +85,7 @@
 {% for a in assigned %}<article class="task-inbox__row"><div><strong>{{ a.action_text.split('\n')[0] }}</strong><p class="muted">기한 {{ a.due_date | dt }} · {{ a.status }}</p></div><a class="btn btn-sm" href="{{ nav.path_of('MGT-030') }}?scope=mine#action-{{ a.id }}">확인·인계</a></article>{% endfor %}<small class="muted">기한순 최대 5건 · 위험·조치에 연결된 업무</small>
 </section>{% endif %}
 
+{% if plan_count is not none %}<section class="panel"><a class="btn btn-primary" href="/wo/plans?mine=true">제품기획 · 처리 대기 {{ plan_count }}건</a> <a href="/wo/plans">전체 기획</a></section>{% endif %}
 {% if preparation_count %}<section class="panel"><h2>착수 전 확인 · {{ preparation_count }}건</h2>
 <p>진행 중인 지시를 포함해 준비 미완료 또는 PPM 재검토가 필요한 작업입니다.</p>
 <a class="btn" href="/wo/preflight?pending=true">미완료 작업 확인 →</a></section>{% endif %}
@@ -94,7 +95,7 @@
   <p class="muted">납기 알림 우선 · 나머지는 최신순. 내용은 알림 발생 당시 기준이며, 현재 상태는 업무 화면에서 확인하세요.</p>
   {% for task in tasks %}
   <article class="task-inbox__row">
-    <div><span class="chip chip--{{ 'warn' if task.urgent else 'muted' }}">{{ '납기 확인' if task.urgent else '미처리 알림' }}</span>
+    <div><span class="chip chip--{{ 'warn' if task.urgent else 'muted' }}">{{ '제품기획' if task.screen_name=='제품기획' else '납기 확인' if task.urgent else '미처리 알림' }}</span>
       <p>{{ task.message }}</p><small class="muted">{{ task.created_at | dt }} · {{ task.screen_name }}{% if task.times > 1 %} · 같은 알림 {{ task.times }}번{% endif %}</small></div>
     <a class="btn btn-sm" href="{{ task.link }}">업무 확인 →</a>
   </article>

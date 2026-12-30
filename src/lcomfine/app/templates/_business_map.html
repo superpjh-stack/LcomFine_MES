@@ -4,13 +4,25 @@
 <section class="bm" id="business-map" aria-labelledby="bm-title">
   <header class="bm-head">
     <div><h1 id="bm-title">엘컴화인 업무 연결도</h1>
-    <p>한 건의 주문이 여러 부서를 거쳐 고객에게 도착하기까지, 각 단계에서 무엇을 주고받는지 살펴보세요.</p></div>
+    <p>원화 접수부터 인쇄·출하·수금까지, 각 단계에서 무엇을 주고받는지 살펴보세요.</p></div>
     {% if screen_visible is defined and screen_visible("TRK-010") %}<a class="btn btn-primary" href="{{ path }}?view=live">실시간 현황 · 연결 진단 →</a>{% endif %}
     {% if usecases_path %}<a href="{{ usecases_path }}" class="btn btn-sm">업무별 사례 →</a>{% endif %}
   </header>
   <nav class="bm-routes" aria-label="업무 흐름 선택">
   {% for code, route in j.routes.items() %}<a href="{{ path }}?journey={{ code }}#business-map"{% if code==j.route %} aria-current="page"{% endif %}>{{ route[0] }}</a>{% endfor %}
   </nav>
+  <details class="panel" {% if j.route=='art' %}open{% endif %}>
+    <summary><strong>신규·시변 승인 기준</strong> · 업무 개정안</summary>
+    <p>01 디자인팀 원화 접수·시안등록 → 02 영업팀 제품 기본정보 입력 → 03 디자인팀 제품기획·인쇄사양 설정</p>
+    <ul>
+      <li>신규 제품 → 04 영업·생산·디자인 공동 기획회의 → 05 생산팀 승인·기계 배정 → 06</li>
+      <li>제품 사이즈 변경, 데이터 전체 변경, 인쇄 도수 추가 → 05 생산팀 승인·기계 배정 → 06</li>
+      <li>문구·표기사항만 변경 → 06 영업팀 생산지시 및 발주 등록으로 바로 진행</li>
+    </ul>
+    <p><strong>승인 대상은 미승인·반려 시 생산지시 불가</strong> · 디자인팀이 재검토한 후 생산팀에 다시 검토를 요청합니다.</p>
+    <p>06 영업팀 생산지시·발주 → 07 디자인팀 인쇄 데이터 제작·외주 발주 → 08 개발실 제판·목형·표준 확인 → 09 개발실 판 부착·기계 전달 → 10 생산팀 준비 완료·인쇄</p>
+    <small>신규 지시는 제품기획 05 단계에서 PPM을 검토하고 영업팀이 06에서 발행합니다. 기존 발행분은 작업 준비 화면에서 관리합니다.</small>
+  </details>
   {% include "_map_canvas.html" %}
   {% if j.trail %}<nav class="bm-trail" aria-label="선택한 경로">{% for key in j.trail %}{% if not loop.first %}<span>→</span>{% endif %}<a href="{{ jump(key) }}"{% if key==j.selected %} aria-current="step"{% endif %}>{{ j.steps[key].title }}</a>{% endfor %}</nav>
   {% else %}<p class="bm-key">업무를 선택하면 연결된 일이 강조됩니다. 점선은 원인을 추적하거나 계획을 다시 검토하는 흐름입니다.</p>{% endif %}

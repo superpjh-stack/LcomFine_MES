@@ -15,7 +15,7 @@ SCHEMA_SQL = Path(__file__).resolve().parents[1] / "src" / "lcomfine" / "db" / "
 EXPECTED_TABLES = {
     "BAS": "item customer warehouse location customer_item_name customer_ship_to",
     "STD": "spec_sheet standard plate plate_usage artwork sample_sheet exception_item outsource_order",
-    "WO": "production_request work_order work_sequence work_preflight",
+    "WO": "production_request work_order work_sequence work_preflight product_plan",
     "MAT": "material_receipt material_lot material_receipt_close material_receipt_correction "
            "material_issue material_issue_line product_receipt product_lot",
     "PRD": "production_daily",
@@ -41,7 +41,7 @@ def _names(kind: str) -> set[str]:
 
 def test_schema_has_expected_tables():
     want = {t for ts in EXPECTED_TABLES.values() for t in ts.split()}
-    assert len(want) == 60   # + customer_item_name (D-535) · customer_ship_to (D-537)
+    assert len(want) == 61   # + customer_item_name (D-535) · customer_ship_to (D-537)
     tables = _names("BASE TABLE")
     assert want <= tables, f"DB 에 없는 테이블 {sorted(want - tables)}"
     assert tables == want, f"계약 밖 테이블 {sorted(tables - want)}"

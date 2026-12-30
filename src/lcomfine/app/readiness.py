@@ -11,7 +11,7 @@ def visible(user):
     return rbac.can(user, "WO-030") or (rbac.can(user, "WO-010") and rbac.can(user, "STD-030"))
 
 
-def evaluate(data, equipment, actual=None):
+def evaluate(data, equipment, actual=None, stage=None):
     plate, start, ppm = (data.get(k, {}) for k in ("plate", "start", "ppm"))
     decision = ppm.get("decision", "미검토")
     if ppm.get("review"):
@@ -19,6 +19,8 @@ def evaluate(data, equipment, actual=None):
     elif ppm and ppm.get("equipment") != equipment:
         decision = "설비 변경 · 재검토"
     issues = []
+    if stage and stage != "ready":
+        issues.append("판 인계 미완료")
     if not equipment:
         issues.append("설비 미배정")
     elif actual and actual != equipment:
@@ -39,8 +41,8 @@ def evaluate(data, equipment, actual=None):
 
 
 def checks(ids=None, actual=None, cur=None):
-    sql = """select w.id,w.equipment_code,w.work_order_no,h.data
-             from work_order w left join lateral (
+    sql = """select w.id,w.equipment_code,w.work_order_no,h.data,p.stage
+             from work_order w left join product_plan p on p.work_order_id=w.id left join lateral (
                select jsonb_object_agg(area,payload) data from (
                  select distinct on (area) area,payload from work_preflight
                   where work_order_id=w.id order by area,revision desc
@@ -53,7 +55,7 @@ def checks(ids=None, actual=None, cur=None):
     else:
         cur.execute(sql, params)
         rows = cur.fetchall()
-    return {w["id"]: evaluate(w["data"] or {}, w["equipment_code"], actual) for w in rows}
+    return {w["id"]: evaluate(w["data"] or {}, w["equipment_code"], actual, w["stage"]) for w in rows}
 
 
 def alert(cur, wid, number, message):
@@ -71,6 +73,8 @@ def invalidate(cur, wid, number, reason, user):
     if not old and reason == "제품 사양 변경":
         alert(cur, wid, number, reason + " · 판 준비 확인")
         return
+    from .routers.product_plan import return_for_review
+    return_for_review(cur,wid,reason,user)
     data = dict(old["payload"] if old else {}, decision="미검토", review=reason, reason="")
     cur.execute("""insert into work_preflight(work_order_id,revision,area,payload,author)
                    select %s,coalesce(max(revision),0)+1,'ppm',%s,%s from work_preflight
@@ -80,6 +84,12 @@ def invalidate(cur, wid, number, reason, user):
 
 def source_changed(cur, column, source_id, user):
     reason = {"spec_sheet_id":"제조사양 변경", "artwork_id":"시안 변경"}[column]
+    from .routers.product_plan import record
+    field = "artwork_id" if column=="artwork_id" else "(details->>'sheet')::bigint"
+    cur.execute(f"""select * from product_plan where {field}=%s and work_order_id is null
+                    and stage in ('meeting','review','issue') order by id for update""",(source_id,))
+    for plan in cur.fetchall():
+        record(cur,plan,"design",reason,{"decision":"재검토","force_review":True},user)
     cur.execute(f"""select id,work_order_no from work_order where {column}=%s
                     and status in ('발행','진행') order by id for update""", (source_id,))
     for row in cur.fetchall():

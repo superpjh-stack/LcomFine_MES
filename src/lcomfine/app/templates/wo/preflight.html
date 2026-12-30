@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% set names = {'start':'생산 · 착수 조건','design':'디자인 · 담당자','plate':'개발 · 판 준비','ppm':'생산 · PPM 검토'} %}
 {% block body %}
+{% if user.role_code in ('PR','DS','SL','ADM') and screen_visible('WO-010') %}<a class="btn btn-primary" href="/wo/plans">제품기획 · 승인 및 발주</a>{% endif %}
 <h2>작업 준비 · PPM</h2>
 {% if has_docs %}<details><summary>업무 자료 다운로드 · 저장 후 브라우저에서 열기</summary><a class="btn" href="/wo/preflight/documents/simulation">생산 시뮬레이션 기획서</a> <a class="btn" href="/wo/preflight/documents/map">부서 간 업무 관계도</a> <a class="btn" href="/wo/preflight/documents/requirements">부서별 요구사항</a></details>{% endif %}
 <p>발행·진행 중인 지시의 설비 순번과 생산일보 양품 기준 잔량입니다. 원단과 공정검수는 생산부가 직접 확인합니다. 준비 경고는 착수나 실적 기록을 차단하지 않습니다.</p>
@@ -13,13 +14,14 @@
 <button class="btn btn-primary">조회</button><a href="/wo/preflight">초기화</a></form>
 {% if selected %}
 {% set w=selected %}
+{% if w.plan_id %}<a class="btn" href="/wo/plans?plan={{ w.plan_id }}">제품기획 #{{ w.plan_id }} · PPM 및 판 인계</a>{% endif %}
 <h3>{{ w.work_order_no }} · {{ w.item_name }} / {{ w.equipment_code or '미배정' }} · {{ w.decision }}</h3>
 <p>자재 불출 기록 · {{ "있음" if w.issued else "없음" }}　/　원단 준비는 실제 수량과 상태 확인 후 기록하세요.</p>
 <p role="status"><strong>{{ w.level }}</strong>　{{ w.issues|join(" · ") }} {{ w.values_by_area.get("plate",{}).get("wait","") }} {{ w.values_by_area.get("start",{}).get("note","") }}</p>
 {% for area, group in fields.items() %}
 {% set values=w.values_by_area.get(area,{}) %}
 <details class="card" open><summary><strong>{{ names[area] }}</strong> · {{ '수정 가능' if area in writable else '조회' }}</summary>
-{% if area=='ppm' %}<p>검토 예시 · 사이즈 변경, 데이터 전체 수정, 도수 추가는 검토 대상이며 문구만 변경하면 면제 후보입니다. 승인에는 설비·규격·실린더·도수·판수가 필요합니다.</p>{% endif %}
+{% if area=='ppm' and w.plan_id %}<p>05 제품기획에서 검토한 결과입니다. 여기서는 승인 상태를 변경할 수 없습니다.</p>{% elif area=='ppm' %}<p>검토 예시 · 사이즈 변경, 데이터 전체 수정, 도수 추가는 검토 대상이며 문구만 변경하면 면제 후보입니다. 승인에는 설비·규격·실린더·도수·판수가 필요합니다.</p>{% endif %}
 <form method="post" action="/wo/preflight/{{ w.id }}/{{ area }}" class="filters">
 <input type="hidden" name="revision" value="{{ w.rev or 0 }}"><input type="hidden" name="equipment" value="{{ w.equipment_code or '' }}">
 {% for k,label in group.items() %}

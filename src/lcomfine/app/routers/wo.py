@@ -394,22 +394,23 @@ def order_create(request: Request, request_id: str | None = Form(None), request_
             raise bad("생산의뢰", f"{rq['status']} 의뢰로는 지시서를 만들 수 없습니다 ({rq['request_no']})")
         _spec_art(cur, rq["item_id"], spec, art)
         eq = _equipment(cur, s(equipment_code, "설비"))
-        no = numbering.next(numbering.WO, cur)
-        cur.execute("""insert into work_order (work_order_no, request_id, item_id, spec_sheet_id, artwork_id, qty,
-                                               equipment_code, planned_on, note, created_by)
-                       values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
-                    (no, rq["id"], rq["item_id"], spec, art, q_, eq, planned, s(note, "비고"), user.login_id))
-        new_id = cur.fetchone()["id"]
-        cur.execute("""update production_request set status = '지시완료', updated_at = now(), updated_by = %s
-                        where id = %s and status in ('확인대기', '확정')""", (user.login_id, rq["id"]))
-        readiness.alert(cur, new_id, no, "새 작업 · 판·칼·원단·공정검수·PPM 확인")
-        notify.emit(cur, "order_issued", link=order_link(no), dedupe_key=f"order_issued:{no}",
-                    text=f"생산지시 발행 {no} · 의뢰 {rq['request_no']} — 불출 준비")
-        notify.handle_by_link(cur, request_link(rq["request_no"]), user)
-    resp = http.saved(request, f"생산지시서를 작성했습니다 ({no}) — 아래에서 바로 출력할 수 있습니다", back=f"{nav.path_of('WO-020')}?q={quote(no)}",
-                      data={"id": new_id, "work_order_no": no, "request_no": rq["request_no"]})
-    audit.log_change(request, user, "F-WO-021", f"work_order:{no}", f"생산지시 작성 · 의뢰 {rq['request_no']}")
-    return resp
+        raise bad("제품기획", "영업팀이 제품기획 06 단계에서만 생산지시를 등록할 수 있습니다.")
+
+
+def issue_planned(cur, user, rq, spec, art, q_, eq, planned, note):
+    no = numbering.next(numbering.WO, cur)
+    cur.execute("""insert into work_order (work_order_no, request_id, item_id, spec_sheet_id, artwork_id, qty,
+                                           equipment_code, planned_on, note, created_by)
+                   values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
+                (no, rq["id"], rq["item_id"], spec, art, q_, eq, planned, s(note, "비고"), user.login_id))
+    new_id = cur.fetchone()["id"]
+    cur.execute("""update production_request set status = '지시완료', updated_at = now(), updated_by = %s
+                    where id = %s and status in ('확인대기', '확정')""", (user.login_id, rq["id"]))
+    readiness.alert(cur, new_id, no, "새 작업 · 판·칼·원단·공정검수·PPM 확인")
+    notify.emit(cur, "order_issued", link=order_link(no), dedupe_key=f"order_issued:{no}",
+                text=f"생산지시 발행 {no} · 의뢰 {rq['request_no']} — 불출 준비")
+    notify.resolve_by_link(cur, request_link(rq["request_no"]), user)
+    return new_id, no
 
 
 @router.post("/wo/orders/{id}")
@@ -426,7 +427,7 @@ def order_update(request: Request, id: str, work_order_no: str | None = Form(Non
     st = choice(status, "상태", ORDER_STATUSES)
     with conn.tx() as cur:
         row = exists_or_404(cur, "work_order", wid, "id, work_order_no, request_id, item_id, spec_sheet_id, artwork_id, "
-                                                    "equipment_code, status, planned_on")
+                                                    "equipment_code, status, planned_on, qty")
         if s(work_order_no, "지시번호") is not None and s(work_order_no, "지시번호") != row["work_order_no"]:
             raise bad("지시번호", "지시번호는 바꾸지 않습니다", "지시번호는 바꿀 수 없습니다")
         if s(request_no, "의뢰번호") is not None:
@@ -435,6 +436,17 @@ def order_update(request: Request, id: str, work_order_no: str | None = Form(Non
                 raise bad("의뢰번호", "의뢰번호는 바꾸지 않습니다", "지시의 의뢰번호는 바꿀 수 없습니다")
         _spec_art(cur, row["item_id"], spec, art, keep_spec=row["spec_sheet_id"], keep_art=row["artwork_id"])
         eq = _equipment(cur, s(equipment_code, "설비"), allow=row["equipment_code"])
+        cur.execute("select * from product_plan where work_order_id=%s for update",(wid,))
+        linked = cur.fetchone()
+        if linked:
+            if (art,spec,q_) != (row["artwork_id"],row["spec_sheet_id"],row["qty"]):
+                raise bad("발행 지시","시안·사양·수량 변경은 기획을 다시 진행하세요.")
+            if linked["stage"]=="closed" and st in ORDER_ACTIVE:
+                raise bad("지시","종료된 기획은 다시 발행하세요.")
+            if st in ("진행","완료") and st != row["status"] and (linked["stage"]!="ready" or eq!=row["equipment_code"]):
+                raise bad("판 인계","기획 승인과 해당 기계 판 인계를 완료하세요.")
+            if st not in ORDER_ACTIVE and linked["stage"]!="closed":
+                product_plan.record(cur,linked,"closed",st,{},user)
         cur.execute("""update work_order set spec_sheet_id = %s, artwork_id = %s, qty = %s, equipment_code = %s,
                               planned_on = %s, note = %s, status = %s, updated_at = now(), updated_by = %s
                         where id = %s""", (spec, art, q_, eq, planned, s(note, "비고"), st, user.login_id, wid))
@@ -635,5 +647,6 @@ def status(request: Request, q: str | None = None, equipment: str | None = None,
                                        "due": due or ""}},
                              screen_id="WO-040")
 
-from . import preflight
+from . import preflight, product_plan
 router.include_router(preflight.router)
+router.include_router(product_plan.router)

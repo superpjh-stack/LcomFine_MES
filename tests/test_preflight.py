@@ -40,6 +40,10 @@ def test_outsource():
         ds, pr = client("ds"), client("pr")
         data = dict(발주일="2026-12-01", 업체=prefix, 제품코드=item["item_code"], 유형="목형", 발주코드=prefix)
         assert pr.post(url,data=data).status_code == 403
+        assert ds.post(url,data=data).status_code == 422
+        rq=make_request(prefix,customer_id=make_customer(prefix)["id"],item_id=item["id"])
+        job=make_order(prefix,request_id=rq["id"],item_id=item["id"])
+        data["지시번호"]=job["work_order_no"]
         result = ds.post(url,data=data)
         assert result.status_code == 200
         receive = f"{url}/{result.json()['id']}/receive"

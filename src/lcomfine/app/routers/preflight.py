@@ -70,6 +70,10 @@ async def save(request: Request, wid: str, area: str, user=Depends(rbac.require_
         row = cur.fetchone()
         if not row or row["status"] not in ("발행", "진행"):
             raise http.not_found("진행 가능한 작업이 없습니다.")
+        cur.execute("select id from product_plan where work_order_id=%s",(order_id,))
+        linked = cur.fetchone()
+        if linked and area=="ppm":
+            raise bad("PPM","연결된 제품기획에서 검토하세요.")
         cur.execute("select coalesce(max(revision),0) as rev from work_preflight where work_order_id=%s", (order_id,))
         if revision != cur.fetchone()["rev"] or (row["equipment_code"] or "") != form.get("equipment", ""):
             raise bad("변경 충돌", "설비 또는 준비 정보가 바뀌었습니다. 새로고침 후 확인하세요.")
@@ -81,7 +85,7 @@ async def save(request: Request, wid: str, area: str, user=Depends(rbac.require_
         changed = [label for key,label in FIELDS[area].items() if before.get(key,"") != data[key]]
         cur.execute("insert into work_preflight(work_order_id,revision,area,payload,author) values (%s,%s,%s,%s,%s)",
                     (order_id, revision + 1, area, Jsonb(data), user.login_id))
-        if area == "plate" and any(before.get(k,"") != data[k] for k in readiness.SPEC):
+        if area == "plate" and any(before.get(k,"") != data[k] and (not linked or before.get(k)) for k in readiness.SPEC):
             readiness.invalidate(cur, order_id, row["work_order_no"], "제품 사양 변경", user)
         elif changed or before.get("review"):
             detail = data["decision"] if area == "ppm" else ", ".join(changed)
@@ -105,7 +109,7 @@ def board(request: Request, job: int = 0, designer: str = "", q: str = "", eq: s
           left join work_sequence ws on ws.work_order_id=w.id and ws.equipment_code=w.equipment_code
           where w.status in ('발행','진행')
         )
-        select queue.*, h.rev, h.data from queue left join lateral (
+        select queue.*, p.id plan_id,p.stage,h.rev,h.data from queue left join product_plan p on p.work_order_id=queue.id left join lateral (
           select max(revision) rev, jsonb_object_agg(area,payload) data from (
             select distinct on (area) area, payload, revision from work_preflight
             where work_order_id=queue.id order by area,revision desc
@@ -120,7 +124,7 @@ def board(request: Request, job: int = 0, designer: str = "", q: str = "", eq: s
         machine = row["equipment_code"] or ""
         owners.add(owner)
         machines.add(machine)
-        row.update(readiness.evaluate(data, row["equipment_code"]))
+        row.update(readiness.evaluate(data, row["equipment_code"],stage=row["stage"]))
         row["remaining"] = max(0, row["qty"] - row["daily_good_qty"])
         if job == row["id"]:
             selected = row
@@ -132,6 +136,8 @@ def board(request: Request, job: int = 0, designer: str = "", q: str = "", eq: s
             shown.append(row)
     if job and not selected:
         raise http.not_found()
+    if selected and selected["plan_id"]:
+        writable.discard("ppm")
     if selected:
         selected["issued"] = bool(conn.q1("""select 1 from material_issue_line l join material_issue m on m.id=l.issue_id
                                               where l.work_order_id=%s and m.canceled_at is null limit 1""", (job,)))
@@ -152,7 +158,7 @@ def purchases(request: Request, month: str = "", q: str = "", pending: bool = Fa
               user=rbac.require_screen("STD-040")):
     start = day(month + "-01", "발주월") if month else None
     orders = conn.q("""
-        select o.*,i.item_name,i.item_code from outsource_order o join item i on i.id=o.item_id
+        select o.*,i.item_name,i.item_code,w.work_order_no from outsource_order o join item i on i.id=o.item_id left join work_order w on w.id=o.work_order_id
         where (%s::date is null or (ordered_on >= %s and ordered_on < %s::date + interval '1 month'))
           and (not %s or received_on is null)
           and strpos(lower(concat_ws(' ',vendor,vendor_code,item_name,item_code,category)),lower(%s))>0
@@ -176,11 +182,17 @@ async def purchase(request: Request, user=rbac.require_fn("F-STD-041")):
         product = cur.fetchone()
         if not product:
             raise bad("제품코드", "사용 중인 제품코드를 확인하세요.")
+        cur.execute("""select w.id,p.stage from work_order w left join product_plan p on p.work_order_id=w.id
+                       where w.work_order_no=%s and w.item_id=%s and w.status in ('발행','진행') for update of w""",
+                    (field("지시번호"),product["id"]))
+        order=cur.fetchone()
+        if not order or order["stage"] not in (None,"final","plate","handover","ready"):
+            raise bad("지시번호","기획 승인 후 발행된 해당 제품의 지시번호를 확인하세요.")
         cur.execute("""insert into outsource_order
-            (item_id,ordered_on,vendor,category,vendor_code,memo,ordered_by)
-            values (%s,%s,%s,%s,%s,%s,%s) returning id""",
+            (item_id,ordered_on,vendor,category,vendor_code,memo,ordered_by,work_order_id)
+            values (%s,%s,%s,%s,%s,%s,%s,%s) returning id""",
             (product["id"],day(form.get("발주일"),"발주일"),field("업체"),
-             choice(form.get("유형"),"유형",CATEGORIES),field("발주코드"),s(form.get("비고"),"비고"),user.login_id))
+             choice(form.get("유형"),"유형",CATEGORIES),field("발주코드"),s(form.get("비고"),"비고"),user.login_id,order["id"]))
         oid = cur.fetchone()["id"]
     return http.saved(request, "외주 발주를 기록했습니다.", back=OUT, data={"id": oid})
 

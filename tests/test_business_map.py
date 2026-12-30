@@ -28,3 +28,14 @@ def test_explore_and_permissions():
     assert nav.path_of("PRD-010") not in page.split('class="bm-open"')[1].split('</div>')[0]
     page = client.get("/guide/ontology?journey=unknown&step=unknown").text
     assert business_map.STEPS["sale"].question in page
+
+
+def test_revised_art_handoffs():
+    trail = business_map.ROUTES["art"][1]
+    assert trail == ("design", "sale", "order", "plate", "make")
+    links = {(a,b) for a,b,_ in business_map.EDGES}
+    assert all(pair in links for pair in zip(trail,trail[1:]))
+    page = login("sl").get("/guide/ontology?journey=art").text
+    assert "미승인·반려 시 생산지시 불가" in page
+    assert "문구·표기사항만 변경 → 06" in page
+    assert "09 개발실 판 부착·기계 전달" in page

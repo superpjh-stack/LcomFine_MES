@@ -21,6 +21,7 @@
 </div>
 {% endmacro %}
 {% block body %}
+{% if user.role_code in ('PR','DS','SL','ADM') and screen_visible('WO-010') %}<a class="btn btn-primary" href="/wo/plans">제품기획 · 승인 및 발주</a>{% endif %}
 <a class="btn" href="/std/outsource">외주 발주 목록</a>
 {% call ui.screen_head(screen.name) %}
   {% if can_new and not edit and not new and view != "todo" %}<a class="btn btn-primary" href="{{ path }}?view=todo">＋ 시안 등록</a>{% endif %}
@@ -105,6 +106,8 @@
       <small class="muted">{{ (r.updated_at or r.created_at) | dt }}</small>
       <div class="item-actions">
         {{ rel.item_links(r.item_id, "STD-040", r.title) }}
+        {% if can_new and user.role_code in ('DS','ADM') and r.use_yn=='Y' and r.item_use=='Y' %}
+        <form class="inline" method="post" action="/wo/plans?artwork={{ r.id }}"><button class="btn btn-sm">01 기획 접수</button></form>{% endif %}
         {% if r.prev_id %}<a class="btn btn-sm" href="{{ path }}?{{ keep | urlencode }}&amp;compare={{ r.prev_id }}&amp;compare={{ r.id }}#art-compare">이전과 비교</a>{% endif %}
         {% if can_new and r.use_yn == "Y" and r.item_use == "Y" %}{{ act("새 차수", "new:" ~ r.item_id, r.title) }}{% endif %}
         {% if can_edit %}{{ act("수정", r.id, r.title) }}{% endif %}
