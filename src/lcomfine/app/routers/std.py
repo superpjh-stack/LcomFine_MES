@@ -133,6 +133,8 @@ def spec_sheet_update(request: Request, id: str, title: str | None = Form(None),
         cur.execute("""update spec_sheet set title = %s, content = %s, note = %s, use_yn = %s, updated_at = now(),
                               updated_by = %s where id = %s""",
                     (ttl, Jsonb(body), s(note, "비고"), use, user.login_id, sid))
+        from .. import readiness
+        readiness.source_changed(cur, "spec_sheet_id", sid, user)
     return _saved(request, user, "F-STD-012", "STD-010", "제조사양기준서를 수정했습니다",
                   f"spec_sheet:{sid}#{row['revision']}", f"사양 수정 · 사용 {use}", data={"id": sid})
 
@@ -580,6 +582,8 @@ async def artwork_update(request: Request, id: str, title: str | None = Form(Non
         if new_image:
             cur.execute("update artwork set file_name = %s, content_type = %s, image = %s where id = %s",
                         (*new_image, aid))
+        from .. import readiness
+        readiness.source_changed(cur, "artwork_id", aid, user)
     return _saved(request, user, "F-STD-042", "STD-040", "시안을 수정했습니다", f"artwork:{aid}#{row['version']}",
                   f"시안 수정 · 사용 {use}" + (" · 이미지 교체" if new_image else ""), data={"id": aid})
 

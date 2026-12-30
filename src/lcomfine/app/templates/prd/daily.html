@@ -42,6 +42,9 @@
 <section class="panel issue-order" id="daily-form">
   <h2>{{ '등록된 일보 수정' if existing else '생산 실적 입력' }} <a class="btn btn-sm" href="{{ path }}?date={{ f.date }}">다른 작업 고르기</a></h2>
   <p class="item-cell">{{ order_head(selected) }}</p>
+  {% if precheck %}<div role="status"><strong class="chip chip--{{ 'bad' if precheck.level=='보류' else 'warn' if precheck.issues else 'ok' }}">착수 전 확인 · {{ precheck.level }}</strong>
+  {{ precheck.issues | join(' · ') if precheck.issues else '판·칼·원단·공정검수 확인 / PPM ' ~ precheck.decision }}
+  {% if can_prepare %}<a class="btn btn-sm" href="/wo/preflight?job={{ selected.id }}">준비 내역</a>{% endif %}</div>{% endif %}
   <dl class="product-qty">
     <div><dt>지시 수량</dt><dd>{{ u.q(selected.qty) }}</dd></div>
     <div><dt>생산 누계</dt><dd>{{ u.q(selected.produced_total) }}</dd></div>

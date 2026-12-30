@@ -10,9 +10,10 @@
 {% macro move(r, dirn, label, disabled) -%}
 <form method="post" action="/wo/sequence/{{ r.id }}/move" class="inline"><input type="hidden" name="direction" value="{{ dirn }}"><button type="submit" class="btn btn-sm"{% if disabled %} disabled{% endif %} aria-label="{{ r.work_order_no }} {{ label }}">{{ label }}</button></form>
 {%- endmacro %}
-{% macro product(r) %}<strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}</small><small class="muted">지시 {{ r.work_order_no }} · 의뢰 {{ r.request_no }}</small>
+{% macro product(r) %}{% set c=readiness.get(r.id) %}{% if c %}<a href="/wo/preflight?job={{ r.id }}"><span class="chip chip--{{ 'bad' if c.level=='보류' else 'warn' if c.issues else 'ok' }}">{{ c.level }}</span> PPM {{ c.decision }}</a><small>{{ c.issues|join(' · ') }}</small>{% endif %}<strong>{{ r.item_name }}</strong><small>{{ r.customer_name }}</small><small class="muted">지시 {{ r.work_order_no }} · 의뢰 {{ r.request_no }}</small>
 {% if screen_visible("WO-040") %}<a href="{{ nav.path_of('WO-040') }}?wo={{ r.work_order_no | urlencode }}" aria-label="{{ r.work_order_no }} 공정상태">공정상태 보기</a>{% endif %}{% endmacro %}
 {% block body %}
+{% if screen_visible("WO-030") or (screen_visible("WO-010") and screen_visible("STD-030")) %}<a class="btn" href="/wo/preflight">작업 준비 · PPM</a>{% endif %}
 {{ ui.screen_head(screen.name) }}
 {% include "wo/_steps.html" %}
 

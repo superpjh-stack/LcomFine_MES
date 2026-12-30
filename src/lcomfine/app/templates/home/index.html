@@ -85,6 +85,9 @@
 {% for a in assigned %}<article class="task-inbox__row"><div><strong>{{ a.action_text.split('\n')[0] }}</strong><p class="muted">기한 {{ a.due_date | dt }} · {{ a.status }}</p></div><a class="btn btn-sm" href="{{ nav.path_of('MGT-030') }}?scope=mine#action-{{ a.id }}">확인·인계</a></article>{% endfor %}<small class="muted">기한순 최대 5건 · 위험·조치에 연결된 업무</small>
 </section>{% endif %}
 
+{% if preparation_count %}<section class="panel"><h2>착수 전 확인 · {{ preparation_count }}건</h2>
+<p>진행 중인 지시를 포함해 준비 미완료 또는 PPM 재검토가 필요한 작업입니다.</p>
+<a class="btn" href="/wo/preflight?pending=true">미완료 작업 확인 →</a></section>{% endif %}
 <details class="panel panel--fold task-inbox" id="pending-tasks">
   <summary><h2>바로 열 수 있는 부서 알림</h2><small class="muted">{{ task_count | num }}건</small></summary>
   <div class="fold-body">

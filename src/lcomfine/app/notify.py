@@ -17,6 +17,7 @@ from ..db import conn
 
 #: 이벤트 키 → 수신 부서 코드 (D-511 표 · 구성은 D-523). 이 표가 원본이다.
 EVENTS: dict[str, tuple[str, ...]] = {
+    "work_preparation": ("PR", "DS"),
     "request_created": ("PR", "DS"),      # 의뢰 등록 → 생산부·디자인실
     "order_issued": ("PR",),              # 지시 발행 → 생산부(불출 준비)
     "material_received": ("PR",),         # 원자재 입고 → 생산부(입고검사)

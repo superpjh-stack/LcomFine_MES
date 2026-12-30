@@ -172,8 +172,11 @@ def daily(request: Request, user: rbac.User = rbac.require_screen("PRD-010")):
                                   on h.id = l.issue_id where l.work_order_id = w.id and h.canceled_at is null)),
                                  coalesce(t.good, 0) >= w.qty, w.equipment_code nulls last, ws.seq_no nulls last, r.due_date, w.id
                         limit %(lim)s""", {"day": day, "first": f["first"] == "1", "q": f"%{f['pq']}%" if f["pq"] else None, "lim": PRD_PICK})
+    from .. import readiness
     sel, ex = pick["selected"], pick["existing"]
     return templating.render(request, "prd/daily.html", {
+        "precheck": readiness.checks([sel["id"]], f["equipment"]).get(sel["id"]) if sel else None,
+        "can_prepare": readiness.visible(user),
         "rows": rows, "f": f, "day": day, "equipments": eqs, "found": found, "pick_limit": PRD_PICK, **pick,
         "sum": _sum(rows, "produced_qty", "good_qty", "loss_qty"),
         "prev_day": (day - timedelta(days=1)).isoformat(), "next_day": (day + timedelta(days=1)).isoformat(),
@@ -200,12 +203,18 @@ def create_daily(request: Request, work_order_id: str = Form(""), work_order_no:
                (wo["id"], d, eq)):
         raise _bad("일보", f"{wo['work_order_no']} · {d} · {eq} 일보가 이미 있습니다 — 그 행을 고칩니다")
     with conn.tx() as cur:
+        from .. import readiness
+        cur.execute("select id from work_order where id=%s for update", (wo["id"],))
+        issues = readiness.checks([wo["id"]], eq, cur)[wo["id"]]["issues"]
         cur.execute("""insert into production_daily (work_order_id, work_date, equipment_code, produced_qty, good_qty, loss_qty,
                                                      run_minutes, stop_minutes, note, created_by)
                        values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
                     (wo["id"], d, eq, q["produced_qty"], q["good_qty"], q["loss_qty"], run, stop, memo, user.login_id))
         did = cur.fetchone()["id"]
-    resp = http.saved(request, f"생산일보를 등록했습니다 — {wo['work_order_no']} · {d} · {eq}", data={"daily_id": did},
+        if issues:
+            readiness.alert(cur, wo["id"], wo["work_order_no"], "준비 확인 전 실적 등록 · " + ", ".join(issues))
+    caution = " · 착수 조건 확인: " + ", ".join(issues) if issues else ""
+    resp = http.saved(request, f"생산일보를 등록했습니다 — {wo['work_order_no']} · {d} · {eq}{caution}", data={"daily_id": did, "warnings": issues},
                       back=f"{nav.path_of('PRD-010')}?{urlencode({'date': d.isoformat(), 'done': did})}")
     audit.log_change(request, user, "F-PRD-011", f"production_daily:{wo['work_order_no']}/{d}/{eq}",
                      f"생산 {q['produced_qty']} 양품 {q['good_qty']} 로스 {q['loss_qty']}")

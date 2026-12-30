@@ -21,6 +21,7 @@
 </div>
 {% endmacro %}
 {% block body %}
+<a class="btn" href="/std/outsource">외주 발주 목록</a>
 {% call ui.screen_head(screen.name) %}
   {% if can_new and not edit and not new and view != "todo" %}<a class="btn btn-primary" href="{{ path }}?view=todo">＋ 시안 등록</a>{% endif %}
 {% endcall %}

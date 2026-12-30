@@ -13,7 +13,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
 from ...db import conn
-from .. import nav, notify, numbering, rbac, templating
+from .. import readiness, nav, notify, numbering, rbac, templating
 from ..util import audit, barcode, http, screen
 from ..util.forms import bad, choice, day, integer, like, pk, qty, ref_id, s
 from ..lookups import edit_row, exists_or_404, item_choice, item_ref
@@ -402,6 +402,7 @@ def order_create(request: Request, request_id: str | None = Form(None), request_
         new_id = cur.fetchone()["id"]
         cur.execute("""update production_request set status = '지시완료', updated_at = now(), updated_by = %s
                         where id = %s and status in ('확인대기', '확정')""", (user.login_id, rq["id"]))
+        readiness.alert(cur, new_id, no, "새 작업 · 판·칼·원단·공정검수·PPM 확인")
         notify.emit(cur, "order_issued", link=order_link(no), dedupe_key=f"order_issued:{no}",
                     text=f"생산지시 발행 {no} · 의뢰 {rq['request_no']} — 불출 준비")
         notify.handle_by_link(cur, request_link(rq["request_no"]), user)
@@ -425,7 +426,7 @@ def order_update(request: Request, id: str, work_order_no: str | None = Form(Non
     st = choice(status, "상태", ORDER_STATUSES)
     with conn.tx() as cur:
         row = exists_or_404(cur, "work_order", wid, "id, work_order_no, request_id, item_id, spec_sheet_id, artwork_id, "
-                                                    "equipment_code, status")
+                                                    "equipment_code, status, planned_on")
         if s(work_order_no, "지시번호") is not None and s(work_order_no, "지시번호") != row["work_order_no"]:
             raise bad("지시번호", "지시번호는 바꾸지 않습니다", "지시번호는 바꿀 수 없습니다")
         if s(request_no, "의뢰번호") is not None:
@@ -437,6 +438,14 @@ def order_update(request: Request, id: str, work_order_no: str | None = Form(Non
         cur.execute("""update work_order set spec_sheet_id = %s, artwork_id = %s, qty = %s, equipment_code = %s,
                               planned_on = %s, note = %s, status = %s, updated_at = now(), updated_by = %s
                         where id = %s""", (spec, art, q_, eq, planned, s(note, "비고"), st, user.login_id, wid))
+        if st in ORDER_ACTIVE:
+            if (spec, art, eq) != (row["spec_sheet_id"], row["artwork_id"], row["equipment_code"]):
+                reason = "설비 변경" if eq != row["equipment_code"] else "사양·시안 변경"
+                readiness.invalidate(cur, wid, row["work_order_no"], reason, user)
+            elif planned != row["planned_on"]:
+                readiness.alert(cur, wid, row["work_order_no"], "생산 예정일 변경")
+        else:
+            notify.resolve_by_link(cur, f"/wo/preflight?job={wid}", user)
     resp = http.saved(request, f"생산지시서를 수정했습니다 ({row['work_order_no']})", back=nav.path_of("WO-020"),
                       data={"id": wid, "status": st})
     audit.log_change(request, user, "F-WO-022", f"work_order:{row['work_order_no']}",
@@ -519,7 +528,7 @@ def sequence(request: Request, eq: str | None = None, q: str | None = None, user
         simulation = dict(capacity=capacity, fallback=fallback, sample=sample,
                           result=planning.analyze(planning.schedule, picked, sample, capacity, fallback))
     return templating.render(request, "wo/sequence.html",
-                             {"simulation": simulation, "groups": [g for g in groups.values() if g["rows"] or g["use_yn"] == "Y"], "picked": picked,
+                             {"readiness": readiness.checks(), "simulation": simulation, "groups": [g for g in groups.values() if g["rows"] or g["use_yn"] == "Y"], "picked": picked,
                               "q": s(q, "검색") or "", "found": found, "unassigned": unassigned,
                               "can_order": rbac.can(user, "WO-020", "W")},
                              screen_id="WO-030")
@@ -559,6 +568,9 @@ def sequence_move(request: Request, id: str, direction: str | None = Form(None),
         for n, oid in enumerate(ids, 1):
             cur.execute("insert into work_sequence (work_order_id, equipment_code, seq_no, created_by) "
                         "values (%s, %s, %s, %s)", (oid, eq, n, user.login_id))
+        for old_pos, work in enumerate(rows, 1):
+            if ids[old_pos-1] != work["id"]:
+                readiness.alert(cur, work["id"], work["work_order_no"], f"{eq} 작업 순서 변경 · 기존 {old_pos}번")
     msg = f"{eq}의 작업 순서를 납기 빠른 순으로 바꿨습니다" if dirn == "due" else f"작업 순서를 옮겼습니다 ({row['work_order_no']} → {j + 1}번째)"
     resp = http.saved(request, msg, back=nav.path_of("WO-030") + ("" if dirn == "due" else f"#wo-{wid}"),
                       data={"id": wid, "seq_no": j + 1, "order": ids})
@@ -622,3 +634,6 @@ def status(request: Request, q: str | None = None, equipment: str | None = None,
                               "form": {"wo": params["wo"], "q": q or "", "status": st or "", "equipment": equipment or "", "stage": stage or "",
                                        "due": due or ""}},
                              screen_id="WO-040")
+
+from . import preflight
+router.include_router(preflight.router)

@@ -16,7 +16,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
 from ...db import conn
-from .. import nav, notify, rbac, stats, templating
+from .. import readiness, nav, notify, rbac, stats, templating
 from . import trk
 from ..util import audit, http, screen
 from ..util.forms import bad, pk
@@ -257,6 +257,9 @@ def pending_tasks(user: rbac.User) -> list[dict]:
     tasks = []
     for row in notify.grouped(notify.unread(user)):
         link = urlsplit(row["link"] or "")
+        if link.path == "/wo/preflight" and not link.scheme and not link.netloc and readiness.visible(user):
+            tasks.append({**row, "screen_name":"작업 준비", "urgent":False})
+            continue
         sc = screens.get(link.path)
         if link.scheme or link.netloc or not sc or not rbac.can(user, sc.screen_id):
             continue
@@ -418,8 +421,9 @@ def my_work(request: Request, task: str | None = None, q: str = "", due: str = "
                          join management_issue i on i.id=a.issue_id
                          where a.owner_user_id=%s and a.owner_role=%s and a.status in ('대기','진행')
                            and i.status <> '해결' order by a.due_date,a.id limit 5""", (user.id,user.role_code)) if rbac.can(user,"MGT-030") else []
+    pending = sum(bool(c["issues"]) for c in readiness.checks().values()) if readiness.visible(user) else 0
     return templating.render(request, "home/index.html",
-                             {"groups": groups, "listing": listing, "picked": picked, "due": due_soon(), "today": today,
+                             {"preparation_count": pending, "groups": groups, "listing": listing, "picked": picked, "due": due_soon(), "today": today,
                               "tasks": tasks[:3], "task_count": len(tasks), "assigned": assigned,
                               "can_due": rbac.can(user, "TRK-020"), "can_trk": rbac.can(user, "TRK-010")},
                              screen_id="HOME-010")
@@ -431,6 +435,7 @@ INBOX_KINDS: tuple[tuple[str, str, str], ...] = (
     ("due_d3_unshipped", "납기 임박·지연", "어느 단계에서 멈췄는지 확인하세요"),
     ("erp_upload_error", "ERP 업로드 오류", "오류 행과 미매핑 거래처를 확인하세요"),
     ("shipment_ordered", "출하 지시", "출하를 확정하세요"),
+    ("work_preparation", "작업 준비·PPM 변경", "준비 상태와 재검토 사유를 확인하세요"),
     ("request_created", "새 생산의뢰", "의뢰 내용을 확인하고 준비하세요"),
     ("order_issued", "새 생산지시", "자재 불출을 준비하세요"),
     ("material_received", "원자재 입고", "입고검사를 하세요"),
@@ -457,6 +462,9 @@ def inbox(user: rbac.User, rows: list[dict]) -> list[dict]:
     for r in merged:
         link = urlsplit(r["link"] or "")
         sc = None if link.scheme or link.netloc else screens.get(link.path)
+        if link.path == "/wo/preflight" and not link.scheme and not link.netloc and readiness.visible(user):
+            r.update(ago=_ago(r["created_at"]), href=r["link"], screen_name="작업 준비")
+            continue
         ok = sc is not None and rbac.can(user, sc.screen_id)
         r.update(ago=_ago(r["created_at"]), href=r["link"] if ok else None, screen_name=sc.name if ok else None)
     known = {k for k, _, _ in INBOX_KINDS}
@@ -508,6 +516,7 @@ def notification_handle(request: Request, id: str, upto: str = Form(""),
 # ── HOME-030 알림 설정 ──────────────────────────────────────────────────
 #: 이벤트 키 → 화면에 보일 이름 (D-511 표의 정본 문장)
 EVENT_NAMES: dict[str, str] = {
+    "work_preparation": "작업 준비·PPM 변경 → 생산부·디자인개발실",
     "request_created": "의뢰 등록 → 생산부·디자인실",
     "order_issued": "지시 발행 → 생산부(불출 준비)",
     "material_received": "원자재 입고 → 생산부(입고검사)",

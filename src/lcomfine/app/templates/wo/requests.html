@@ -22,6 +22,7 @@
 <form method="post" action="/wo/requests/{{ r.id }}" class="inline">{% for k, v in {"customer_id": r.customer_id, "item_id": r.item_id, "qty": plain(r.qty), "due_date": r.due_date, "note": r.note or "", "status": status}.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<button type="submit" class="btn btn-sm {{ cls }}" data-confirm="{{ confirm }}">{{ label }}</button></form>
 {% endmacro %}
 {% block body %}
+{% if screen_visible("WO-030") or (screen_visible("WO-010") and screen_visible("STD-030")) %}<a class="btn" href="/wo/preflight">작업 준비 · PPM</a>{% endif %}
 {% call ui.screen_head(screen.name) %}
   {% if can_new and not edit and not new and not picking %}<a class="btn btn-primary" href="{{ path }}?edit=new#req-form">＋ 의뢰 등록</a>{% endif %}
 {% endcall %}

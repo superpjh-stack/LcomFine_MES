@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% set names = {'start':'생산 · 착수 조건','design':'디자인 · 담당자','plate':'개발 · 판 준비','ppm':'생산 · PPM 검토'} %}
+{% block body %}
+<h2>작업 준비 · PPM</h2>
+<details><summary>업무 자료 다운로드 · 저장 후 브라우저에서 열기</summary><a class="btn" href="/wo/preflight/documents/simulation">생산 시뮬레이션 기획서</a> <a class="btn" href="/wo/preflight/documents/map">부서 간 업무 관계도</a> <a class="btn" href="/wo/preflight/documents/requirements">부서별 요구사항</a></details>
+<p>발행·진행 중인 지시의 설비 순번과 생산일보 양품 기준 잔량입니다. 원단과 공정검수는 생산부가 직접 확인합니다. 준비 경고는 착수나 실적 기록을 차단하지 않습니다.</p>
+<form method="get" class="filters" action="/wo/preflight">
+<label>제품·지시·의뢰 <input name="q" value="{{ q }}"></label>
+<label>디자인 담당자 <select name="designer"><option value="">전체</option>{% for v in owners %}<option {{ 'selected' if designer==v }}>{{ v }}</option>{% endfor %}</select></label>
+<label>설비 <select name="eq"><option value="">전체</option>{% for v in machines %}<option {{ 'selected' if eq==v }}>{{ v }}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="warning" value="true" {{ 'checked' if warning }}> 승인 확인 필요</label>
+<label><input type="checkbox" name="pending" value="true" {{ 'checked' if pending }}> 착수 조건 미완료</label>
+<button class="btn btn-primary">조회</button><a href="/wo/preflight">초기화</a></form>
+{% if selected %}
+{% set w=selected %}
+<h3>{{ w.work_order_no }} · {{ w.item_name }} / {{ w.equipment_code or '미배정' }} · {{ w.decision }}</h3>
+<p>자재 불출 기록 · {{ "있음" if w.issued else "없음" }}　/　원단 준비는 실제 수량과 상태 확인 후 기록하세요.</p>
+<p role="status"><strong>{{ w.level }}</strong>　{{ w.issues|join(" · ") }} {{ w.values_by_area.get("plate",{}).get("wait","") }} {{ w.values_by_area.get("start",{}).get("note","") }}</p>
+{% for area, group in fields.items() %}
+{% set values=w.values_by_area.get(area,{}) %}
+<details class="card" open><summary><strong>{{ names[area] }}</strong> · {{ '수정 가능' if area in writable else '조회' }}</summary>
+{% if area=='ppm' %}<p>검토 예시 · 사이즈 변경, 데이터 전체 수정, 도수 추가는 검토 대상이며 문구만 변경하면 면제 후보입니다. 승인에는 설비·규격·실린더·도수·판수가 필요합니다.</p>{% endif %}
+<form method="post" action="/wo/preflight/{{ w.id }}/{{ area }}" class="filters">
+<input type="hidden" name="revision" value="{{ w.rev or 0 }}"><input type="hidden" name="equipment" value="{{ w.equipment_code or '' }}">
+{% for k,label in group.items() %}
+<label>{{ label }}
+{% if area not in writable %}<strong>{{ values.get(k) or '—' }}</strong>
+{% elif k in options %}<select name="{{ k }}">{% for v in options[k] %}<option {{ 'selected' if values.get(k)==v }}>{{ v }}</option>{% endfor %}</select>
+{% else %}<input name="{{ k }}" maxlength="160" value="{{ values.get(k,'') }}" {% if k in ['designer','reason'] %}required{% elif k in ['colors','plates'] %}type="number" min="1"{% elif k=='visit' %}type="datetime-local"{% endif %}>{% endif %}</label>
+{% endfor %}
+{% if area in writable %}<button class="btn btn-primary">{{ names[area] }} 저장</button>{% endif %}
+</form></details>
+{% endfor %}
+<details><summary>변경 이력 {{ history|length }}건</summary>{% for h in history %}<p><strong>{{ h.recorded_at.strftime('%Y-%m-%d %H:%M') }} · {{ h.author }} · {{ names[h.area] }}</strong><br>{% for k,v in h.payload.items() if v %}{{ fields[h.area].get(k,'설비') }} {{ v }}　{% endfor %}</p>{% endfor %}</details>
+{% endif %}
+<h3>작업 목록 · {{ rows|length }}건</h3>
+<div style="overflow:auto"><table><thead><tr><th>설비 / 순번</th><th>지시 · 제품</th><th>디자인</th><th>납기</th><th>상태 / 대기 사유</th><th>양품 / 잔량</th><th>후렉소 / 실크</th><th>PPM</th><th>통합 준비</th></tr></thead><tbody>
+{% for r in rows %}{% set p=r.values_by_area.get('plate',{}) %}
+<tr><td>{{ r.equipment_code or '미배정' }}{% if r.equipment_code %} · {{ r.pos }}번{% endif %}</td>
+<td><a href="?job={{ r.id }}&amp;pending={{ 'true' if pending else 'false' }}&amp;q={{ q|urlencode }}&amp;designer={{ designer|urlencode }}&amp;eq={{ eq|urlencode }}&amp;warning={{ 'true' if warning else 'false' }}">{{ r.work_order_no }} · {{ r.item_name }}</a></td>
+<td>{{ r.values_by_area.get('design',{}).get('designer','—') }}</td><td>{{ r.due_date }}</td><td>{{ '대기' if r.status=='발행' else r.status }} {{ p.get('wait','') }}</td><td>{{ r.daily_good_qty }} / {{ r.remaining }}</td>
+<td>{{ p.get('flex','—') }} / {{ p.get('silk','—') }}</td><td>{% if r.warning %}<strong>⚠ 확인 필요 · </strong>{% endif %}{{ r.decision }}</td><td><span class="chip chip--{{ 'ok' if not r.issues else 'bad' if r.level=='보류' else 'warn' }}">{{ r.level }}</span><small>{{ r.issues|join(" · ") }}</small></td></tr>
+{% else %}<tr><td colspan="9">조건에 맞는 작업이 없습니다.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}
