@@ -1,4 +1,5 @@
 """Shared production preparation register. Separate revisions per work order."""
+from pathlib import Path
 from fastapi import APIRouter, Depends, Request
 from psycopg.types.json import Jsonb
 
@@ -136,6 +137,7 @@ def board(request: Request, job: int = 0, designer: str = "", q: str = "", eq: s
                                               where l.work_order_id=%s and m.canceled_at is null limit 1""", (job,)))
     history = conn.q("select * from work_preflight where work_order_id=%s order by revision desc", (job,)) if job else []
     return templating.render(request, "wo/preflight.html", dict(
+        has_docs=all((docs_dir()/name).is_file() for name in DOCUMENTS.values()),
         rows=shown, selected=selected, history=history, fields=FIELDS, options=OPTIONS, writable=writable,
         owners=sorted(owners-{""}), machines=sorted(machines-{""}), designer=designer, eq=eq, q=q, warning=warning, pending=pending,
     ), screen_id="WO-030" if rbac.can(user,"WO-030") else "WO-010")
@@ -195,15 +197,21 @@ async def receive(request: Request, oid: str, user=rbac.require_fn("F-STD-041"))
 
 @router.get("/wo/preflight/documents/{key}")
 def document(key: str, user=Depends(rbac.require_login)):
-    from pathlib import Path
     from fastapi.responses import FileResponse
     access(user)
-    names = {"simulation": "MES-production-simulation-plan.html",
-             "map": "MES-department-map.html", "requirements": "new-MES-20261228.html"}
+    names = DOCUMENTS
     if key not in names:
         raise http.not_found()
-    file = Path(__file__).resolve().parents[4] / "docs" / names[key]
+    file = docs_dir() / names[key]
     if not file.is_file():
         raise http.not_found()
     return FileResponse(file, filename=file.name, media_type="application/octet-stream",
                         headers={"Cache-Control": "private, no-store"})
+
+
+def docs_dir():
+    return Path(__file__).resolve().parents[4] / "docs"
+
+
+DOCUMENTS = {"simulation": "MES-production-simulation-plan.html",
+             "map": "MES-department-map.html", "requirements": "new-MES-20261228.html"}

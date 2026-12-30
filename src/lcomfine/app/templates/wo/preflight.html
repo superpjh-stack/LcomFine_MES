@@ -2,7 +2,7 @@
 {% set names = {'start':'생산 · 착수 조건','design':'디자인 · 담당자','plate':'개발 · 판 준비','ppm':'생산 · PPM 검토'} %}
 {% block body %}
 <h2>작업 준비 · PPM</h2>
-<details><summary>업무 자료 다운로드 · 저장 후 브라우저에서 열기</summary><a class="btn" href="/wo/preflight/documents/simulation">생산 시뮬레이션 기획서</a> <a class="btn" href="/wo/preflight/documents/map">부서 간 업무 관계도</a> <a class="btn" href="/wo/preflight/documents/requirements">부서별 요구사항</a></details>
+{% if has_docs %}<details><summary>업무 자료 다운로드 · 저장 후 브라우저에서 열기</summary><a class="btn" href="/wo/preflight/documents/simulation">생산 시뮬레이션 기획서</a> <a class="btn" href="/wo/preflight/documents/map">부서 간 업무 관계도</a> <a class="btn" href="/wo/preflight/documents/requirements">부서별 요구사항</a></details>{% endif %}
 <p>발행·진행 중인 지시의 설비 순번과 생산일보 양품 기준 잔량입니다. 원단과 공정검수는 생산부가 직접 확인합니다. 준비 경고는 착수나 실적 기록을 차단하지 않습니다.</p>
 <form method="get" class="filters" action="/wo/preflight">
 <label>제품·지시·의뢰 <input name="q" value="{{ q }}"></label>
