@@ -388,3 +388,6 @@ def loss_rate(request: Request, user: rbac.User = rbac.require_screen("PRD-040")
         "sorts": LOSS_SORTS, "states": LOSS_STATES,
         "counts": {"open": counts.get("open", 0), "done": counts.get("done", 0), "all": sum(counts.values())},
         "totals": _sum(rows, "order_qty", "produced_qty", "good_qty", "loss_qty")}, screen_id="PRD-040")
+
+from . import press_board
+router.include_router(press_board.router)

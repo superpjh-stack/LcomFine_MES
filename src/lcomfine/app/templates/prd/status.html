@@ -6,6 +6,7 @@
 {% set base = {} %}{% for k in ("period", "from", "to", "item", "equipment", "wo") if f[k] %}{% set _ = base.update({k: f[k]}) %}{% endfor %}
 {% macro href(extra={}, drop=()) %}{% set qd = {} %}{% for k, v in base.items() if k not in drop %}{% set _ = qd.update({k: v}) %}{% endfor %}{% for k, v in extra.items() if v %}{% set _ = qd.update({k: v}) %}{% endfor %}{{ path }}{% if qd %}?{{ qd | urlencode }}{% endif %}{% endmacro %}
 {% block body %}
+{% if screen_visible("PRD-010") %}<a class="btn" href="/prd/presses">후렉소 8대 · 설비 운영</a>{% endif %}
 {{ ui.screen_head(screen.name) }}
 {% include "prd/_steps.html" %}
 

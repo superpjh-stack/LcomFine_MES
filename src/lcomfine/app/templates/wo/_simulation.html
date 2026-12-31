@@ -14,6 +14,7 @@
 <div>기존 순서 지연 합계<strong>{{ plan.before }}분</strong></div>
 <div>추천 순서 지연 합계<strong>{{ plan.after }}분</strong></div>
 <div>예상 단축<strong>{{ plan.before-plan.after }}분</strong></div>
+<div>하루 가동분 대비 대상 작업 부하<strong>{{ plan.load }}%</strong></div>
 <div>가정 시간 사용<strong>{{ plan.assumed }}건</strong></div>
 </div>
 {% if plan.rows %}
@@ -22,7 +23,7 @@
 {% for h in ['추천 순번','원래 위치','작업지시','납기','소요 시간','예상 완료','예상 지연','권장 조치'] %}<th>{{ h }}</th>{% endfor %}
 </tr></thead><tbody>
 {% for j in plan.rows %}<tr><th>{{ loop.index }}</th><td>{{ j.pos }}</td><td>{{ j.no }}</td><td>{{ j.due }}</td>
-<td>{{ j.duration }}분{{ ' (가정)' if j.estimated }}</td><td>{{ '오늘' if not j.finish else j.finish|string ~ '일 후' }}</td>
+<td>{{ j.duration }}분{{ ' (실측 속도 추정)' if j.measured else ' (가정)' if j.estimated else '' }}</td><td>{{ '오늘' if not j.finish else j.finish|string ~ '일 후' }}</td>
 <td>{{ j.late }}분</td><td>{{ '진행 유지' if j.running else ('대체 설비·추가 가동 검토' if j.late else '자재 준비 확인') }}</td></tr>
 {% endfor %}</tbody></table></div>
 {% else %}<p>모의 배치 대상이 없습니다.</p>{% endif %}

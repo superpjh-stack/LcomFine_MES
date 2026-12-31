@@ -42,7 +42,7 @@ def collection_plan() -> dict:
         "io_network": "X2X Link",
         "external_transport": "Ethernet TCP/IP",
         "mode": "읽기 전용",
-        "fields": [field.__dict__ for field in FIELDS],
+        "fields": [{**field.__dict__, "availability": "제조사 답변 대기" if field.availability=="수집 가능" else field.availability} for field in FIELDS],
         "station_registers": "인쇄 스테이션(색상 유닛)별 Register 확장 가능",
         "pending": ("TCP 포트", "프레임 형식", "Register 주소", "바이트 순서", "폴링 주기"),
     }

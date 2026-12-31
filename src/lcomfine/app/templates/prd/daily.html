@@ -6,6 +6,7 @@
 {% macro order_head(w) %}<strong>{{ w.item_name }}</strong><small>{{ w.customer_name }}{% if w.equipment_code %} · {{ w.equipment_code }}{% endif %}</small><small class="muted">지시 {{ w.work_order_no }} · 의뢰 {{ w.request_no }}</small>{% endmacro %}
 {% macro progress(w) %}{% set pct = ((w.good_total / w.qty * 100) if w.qty else 0) | round | int %}<span class="prd-bar" title="양품 누계 ÷ 지시 수량"><i style="width:{{ [pct, 100] | min }}%"></i></span><small class="muted">양품 {{ u.q(w.good_total) }} / {{ u.q(w.qty) }} ({{ pct }}%)</small>{% endmacro %}
 {% block body %}
+{% if screen_visible("PRD-010") %}<a class="btn" href="/prd/presses">후렉소 8대 · 설비 운영</a>{% endif %}
 {% call ui.screen_head(screen.name) %}
   {% if screen_visible("PRD-020") %}<a class="btn" href="{{ nav.path_of('PRD-020') }}?date={{ f.date }}" target="_blank" rel="noopener">이 날 출력</a>{% endif %}
 {% endcall %}

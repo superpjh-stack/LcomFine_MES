@@ -200,19 +200,24 @@ def optimize(jobs, start=0):
 def schedule(cur, picked, sample, capacity, fallback):
     cur.execute(DURATIONS, dict(eq=picked["code"], sample=sample, re=intelligence.SAMPLE))
     records = {r["id"]: r for r in cur.fetchall()}
+    from . import presses
+    live = presses.snapshot(cur,picked["code"]) if picked["code"] in presses.PRESSES else None
     active, waiting = [], []
     deferred = 0
     for row in picked["rows"]:
         rec = records.get(row["id"])
         if not rec or rec["units"] <= 0:
             continue
-        running = rec["status"] == "진행"
+        measured = bool(live and live["job"]["id"]==row["id"] and live["minutes"])
+        running = measured or rec["status"] == "진행"
         if rec["future"] and not running:
             deferred += 1
             continue
         duration = max(1, ceil(float(rec["units"])*rec["minutes"])) if rec["minutes"] else fallback
-        job = dict(no=row["work_order_no"], pos=row["pos"], duration=duration, running=running,
-                   due=row["due_date"], estimated=not rec["minutes"], deadline=(rec["days"]+1)*capacity)
+        if measured:
+            duration = live["minutes"]
+        job = dict(measured=measured,no=row["work_order_no"], pos=row["pos"], duration=duration, running=running,
+                   due=row["due_date"], estimated=not measured and not rec["minutes"], deadline=(rec["days"]+1)*capacity)
         (active if running else waiting).append(job)
     before = active+waiting
     after = active+optimize(waiting, sum(j["duration"] for j in active))
@@ -221,7 +226,7 @@ def schedule(cur, picked, sample, capacity, fallback):
         elapsed += j["duration"]
         j["late"] = max(0, elapsed-j["deadline"])
         j["finish"] = (elapsed-1)//capacity
-    return dict(rows=after, before=cost(before), after=cost(after), exact=len(waiting)<=12,
+    return dict(rows=after, load=round(100*elapsed/capacity,1), before=cost(before), after=cost(after), exact=len(waiting)<=12,
                 assumed=sum(j["estimated"] for j in after), deferred=deferred)
 
 
