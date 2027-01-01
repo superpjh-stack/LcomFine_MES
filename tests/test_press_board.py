@@ -49,6 +49,9 @@ def test_hybrid_and_schedule(job):
     page=c.get(URL,params=dict(eq=eq))
     assert page.status_code==200 and "인압 설정" in page.text and w["work_order_no"] in page.text
     assert "Gallus EMS 430" in page.text and "Nilpeter FA 17" in page.text
+    assert 'href="/prd/presses" aria-current="page">설비운영관리</a>' in page.text
+    assert 'class="side__press"' in c.get("/").text
+    assert 'class="side__press"' not in client("sl").get("/").text
     assert client("sl").get(URL).status_code==403
     assert client("sl").post(URL,data={}).status_code==403
     a=dict(equipment=eq,work_order_no=w["work_order_no"],observed=now.replace(tzinfo=None).isoformat(),

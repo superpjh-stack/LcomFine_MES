@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set press_active = true %}
 {% block head %}<script defer src="/static/presses.js?v={{ asset_v }}"></script>{% endblock %}
 {% macro show(key,v) %}
 {% if key=='stations' %}{% for r in v %}<div>{{ r.station }} · {{ r.color }} · 인압 {{ r.pressure }} {{ r.unit }}</div>{% endfor %}

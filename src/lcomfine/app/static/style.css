@@ -3080,3 +3080,11 @@ a.quick__btn[aria-current=true] { border-color:currentColor; box-shadow:inset 0 
 .decision meter { width:7em; vertical-align:middle; }
 .decision summary { cursor:pointer; color:var(--brand); }
 .decision .profile-wrap { margin-block:12px; }
+
+.side .side__press {
+  display:flex; align-items:center; padding:9px 12px; min-height:44px;
+  color:inherit; font-weight:600; border-radius:7px; text-decoration:none;
+}
+.side .side__press:hover, .side .side__press[aria-current="page"] {
+  background:var(--brand-soft); color:var(--brand);
+}

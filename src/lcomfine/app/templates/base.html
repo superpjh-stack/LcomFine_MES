@@ -88,10 +88,13 @@
         <h3 class="side__menu-title"><button type="button" data-submenu-toggle aria-controls="submenu-{{ m.code }}" aria-expanded="{{ 'true' if screen and screen.menu_code == m.code else 'false' }}">{{ m.name }}<span class="side__chevron" aria-hidden="true">›</span></button></h3>
         <div class="side__submenu" id="submenu-{{ m.code }}"{% if not (screen and screen.menu_code == m.code) %} inert{% endif %}><div class="side__submenu-inner"><ul>
           {% for s in m.screens %}
-          <li><a href="{{ s.path }}" data-screen="{{ s.screen_id }}"{% if s.screen_id == screen_id %} aria-current="page"{% endif %}{% if "SSO" in s.kind %} target="_blank" rel="noopener" data-external{% endif %}>{{ s.name }}{% if "SSO" in s.kind %}<span class="sr-only"> (새 창)</span>{% endif %}</a></li>
+          <li><a href="{{ s.path }}" data-screen="{{ s.screen_id }}"{% if s.screen_id == screen_id and not press_active %} aria-current="page"{% endif %}{% if "SSO" in s.kind %} target="_blank" rel="noopener" data-external{% endif %}>{{ s.name }}{% if "SSO" in s.kind %}<span class="sr-only"> (새 창)</span>{% endif %}</a></li>
           {% endfor %}
         </ul></div></div>
       </div>
+      {% if m.code == 'PRD' and screen_visible('PRD-010') %}
+      <a class="side__press" href="/prd/presses"{% if press_active %} aria-current="page"{% endif %}>설비운영관리</a>
+      {% endif %}
       {% endfor %}
     </section>
     {% else %}
@@ -103,13 +106,13 @@
   <main class="main" id="main">
     {% if screen and screen.menu_code == 'RPT' and dash_screens | length > 1 %}
     <nav class="dash-tabs" aria-label="대시보드">
-      {% for s in dash_screens if s.screen_id == 'RPT-080' %}<a href="{{ s.path }}{% if tab_queries and tab_queries.get(s.screen_id) %}?{{ tab_queries[s.screen_id] | urlencode }}{% endif %}"{% if s.screen_id == screen_id %} aria-current="page"{% endif %}>{{ s.name | replace(" 리포트", "") }}</a>{% endfor %}
-      {% for s in dash_screens if s.screen_id != 'RPT-080' %}<a href="{{ s.path }}{% if tab_queries and tab_queries.get(s.screen_id) %}?{{ tab_queries[s.screen_id] | urlencode }}{% endif %}"{% if s.screen_id == screen_id %} aria-current="page"{% endif %}>{{ s.name | replace(" 리포트", "") }}</a>{% endfor %}
+      {% for s in dash_screens if s.screen_id == 'RPT-080' %}<a href="{{ s.path }}{% if tab_queries and tab_queries.get(s.screen_id) %}?{{ tab_queries[s.screen_id] | urlencode }}{% endif %}"{% if s.screen_id == screen_id and not press_active %} aria-current="page"{% endif %}>{{ s.name | replace(" 리포트", "") }}</a>{% endfor %}
+      {% for s in dash_screens if s.screen_id != 'RPT-080' %}<a href="{{ s.path }}{% if tab_queries and tab_queries.get(s.screen_id) %}?{{ tab_queries[s.screen_id] | urlencode }}{% endif %}"{% if s.screen_id == screen_id and not press_active %} aria-current="page"{% endif %}>{{ s.name | replace(" 리포트", "") }}</a>{% endfor %}
     </nav>
     {% elif screen and not screen.common and not has_workflow and menu_screens and menu_screens | length > 1 %}
     {% if screen.menu_code == "INS" and f is defined %}{% import "ins/_tabs.html" as ins_tabs with context %}{% set tab_queries = ins_tabs.tab_queries %}{% endif %}
     <nav class="dash-tabs" aria-label="{{ screen.menu }} 하위 화면 바로가기">
-      {% for s in menu_screens %}<a href="{{ s.path }}{% if tab_queries and tab_queries.get(s.screen_id) %}?{{ tab_queries[s.screen_id] | urlencode }}{% endif %}"{% if s.screen_id == screen_id %} aria-current="page"{% endif %}{% if "SSO" in s.kind %} target="_blank" rel="noopener"{% endif %}>{{ s.name }}</a>{% endfor %}
+      {% for s in menu_screens %}<a href="{{ s.path }}{% if tab_queries and tab_queries.get(s.screen_id) %}?{{ tab_queries[s.screen_id] | urlencode }}{% endif %}"{% if s.screen_id == screen_id and not press_active %} aria-current="page"{% endif %}{% if "SSO" in s.kind %} target="_blank" rel="noopener"{% endif %}>{{ s.name }}</a>{% endfor %}
     </nav>
     {% endif %}
     {% if work_hint %}
